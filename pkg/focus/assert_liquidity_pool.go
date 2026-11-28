@@ -1,56 +1,63 @@
 package focus
 
 import (
-	"fmt"
-	"math/big"
-	"strings"
-
 	"github.com/stellar/go-stellar-sdk/xdr"
 )
 
-// assertLiquidityPoolDepositOperation checks the pool and all deposit limits
-// on an operation.
-func assertLiquidityPoolDepositOperation(t TB, op xdr.Operation, poolID xdr.PoolId, maxA, maxB xdr.Int64, minPrice, maxPrice xdr.Price, opts ...Option) bool {
+// AssertLiquidityPoolWithdraw checks a LiquidityPoolWithdrawOp operation
+// directly: the pool it withdraws from, the pool shares it burns, and the
+// minimum amounts of each reserve asset it will accept in return.
+//
+// This reads the operation as submitted, not the ledger's record of what the
+// protocol actually paid out — for that, see AssertLiquidityPoolWithdrawal,
+// which measures the movement in the meta.
+func AssertLiquidityPoolWithdraw(
+	t TB, op xdr.Operation, poolID xdr.PoolId, shares xdr.Int64, minA, minB xdr.Int64, opts ...Option,
+) bool {
 	t.Helper()
-	const assertion = "AssertLiquidityPoolDeposit"
-	if op.Body.Type != xdr.OperationTypeLiquidityPoolDeposit {
-		t.Errorf("%s: operation is %s, want LiquidityPoolDeposit", assertion, op.Body.Type)
-		return false
-	}
-	deposit, ok := op.Body.GetLiquidityPoolDepositOp()
-	if !ok {
-		t.Errorf("%s: liquidity pool deposit operation has no parameters", assertion)
-		return false
-	}
-	var differences []string
-	if deposit.LiquidityPoolId != poolID {
-		differences = append(differences, fmt.Sprintf("poolID: %x != %x", poolID, deposit.LiquidityPoolId))
-	}
-	if deposit.MaxAmountA != maxA {
-		differences = append(differences, fmt.Sprintf("maxAmountA: want %s, got %s", formatPoolAmount(int64(maxA)), formatPoolAmount(int64(deposit.MaxAmountA))))
-	}
-	if deposit.MaxAmountB != maxB {
-		differences = append(differences, fmt.Sprintf("maxAmountB: want %s, got %s", formatPoolAmount(int64(maxB)), formatPoolAmount(int64(deposit.MaxAmountB))))
-	}
-	if deposit.MinPrice != minPrice {
-		differences = append(differences, fmt.Sprintf("minPrice: want %s, got %s", formatPoolPrice(minPrice), formatPoolPrice(deposit.MinPrice)))
-	}
-	if deposit.MaxPrice != maxPrice {
-		differences = append(differences, fmt.Sprintf("maxPrice: want %s, got %s", formatPoolPrice(maxPrice), formatPoolPrice(deposit.MaxPrice)))
-	}
-	_ = opts
-	if len(differences) != 0 {
-		t.Errorf("%s: %s", assertion, strings.Join(differences, "; "))
-		return false
-	}
-	return true
-}
+	const assertion = "AssertLiquidityPoolWithdraw"
+	_ = newConfig(opts...)
 
-func formatPoolAmount(stroops int64) string {
-	units := new(big.Rat).SetFrac(big.NewInt(stroops), big.NewInt(10_000_000)).FloatString(7)
-	return fmt.Sprintf("%d stroops (%s units)", stroops, units)
-}
+	if op.Body.Type != xdr.OperationTypeLiquidityPoolWithdraw || op.Body.LiquidityPoolWithdrawOp == nil {
+		t.Errorf("%s: operation is %s, want LiquidityPoolWithdraw",
+			assertion, operationTypeName(op.Body.Type))
+		return false
+	}
+	withdraw := op.Body.LiquidityPoolWithdrawOp
 
-func formatPoolPrice(price xdr.Price) string {
-	return fmt.Sprintf("%d/%d", price.N, price.D)
+	if withdraw.LiquidityPoolId != poolID {
+		t.Errorf("%s: operation withdraws from pool %s, want %s",
+			assertion, shortenID(describePoolID(withdraw.LiquidityPoolId)), shortenID(describePoolID(poolID)))
+		return false
+	}
+
+	var diffs []fieldDifference
+	if withdraw.Amount != shares {
+		diffs = append(diffs, fieldDifference{
+			field: "shares",
+			want:  amountStroops(shares, ""),
+			got:   amountStroops(withdraw.Amount, ""),
+		})
+	}
+	if withdraw.MinAmountA != minA {
+		diffs = append(diffs, fieldDifference{
+			field: "minAmountA",
+			want:  amountStroops(minA, ""),
+			got:   amountStroops(withdraw.MinAmountA, ""),
+		})
+	}
+	if withdraw.MinAmountB != minB {
+		diffs = append(diffs, fieldDifference{
+			field: "minAmountB",
+			want:  amountStroops(minB, ""),
+			got:   amountStroops(withdraw.MinAmountB, ""),
+		})
+	}
+	if len(diffs) == 0 {
+		return true
+	}
+
+	t.Errorf("%s: withdrawal from pool %s does not match\n\n%s",
+		assertion, shortenID(describePoolID(poolID)), indent(renderFieldDiffs(diffs)))
+	return false
 }
