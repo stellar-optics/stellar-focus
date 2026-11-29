@@ -1,6 +1,10 @@
 // Package ledgerkey builds the base64-encoded LedgerKey XDR that
 // `focus capture ledger-entry` and capture.Source expect.
 //
+// For a full guide on using these helpers in state-archival tests — including
+// TTL extension assertions and rent-fee verification — see
+// docs/guides/state_archival_testing.md.
+//
 // Constructing a LedgerKey directly with the generated SDK types means filling
 // in nested union arms and pointers for each entry kind. These helpers take
 // the values a test already has — an address, an asset, a contract id — and
