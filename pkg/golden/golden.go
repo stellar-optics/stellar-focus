@@ -21,13 +21,16 @@ package golden
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
@@ -37,10 +40,20 @@ import (
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 )
 
+// streamThreshold is the fixture size in bytes above which Assert switches
+// from the in-memory diff to the streaming diff implemented in stream_diff.go.
+// 1 MB matches the requirement from issue #349.
+const streamThreshold = 1 << 20 // 1 MiB
+
 // updateFlag is registered on the default command line so any test binary
 // importing this package accepts -focus.update.
 var updateFlag = flag.Bool("focus.update", false,
 	"rewrite stellar-focus golden files instead of comparing against them")
+
+// pruneIgnoresFlag is registered on the default command line so any test binary
+// importing this package accepts -focus.prune-ignores.
+var pruneIgnoresFlag = flag.Bool("focus.prune-ignores", false,
+	"evaluate and warn about unused ignore rules in golden fixtures")
 
 // Update reports whether the suite was run with -focus.update.
 //
@@ -48,6 +61,9 @@ var updateFlag = flag.Bool("focus.update", false,
 // is exported for suites that generate fixtures in some other way and want to
 // follow the same convention.
 func Update() bool { return *updateFlag }
+
+// PruneIgnores reports whether the suite was run with -focus.prune-ignores.
+func PruneIgnores() bool { return *pruneIgnoresFlag }
 
 // FormatVersion identifies the golden file layout, so a future change can be
 // detected rather than silently misread.
@@ -99,10 +115,17 @@ type Golden struct {
 	suffix           string
 	format           Format
 	opts             []focus.Option
+	trackedRules     []*TrackedIgnoreRule
 	noiseSuppression bool
 	desc             string
 	typeHnt          string
 	vars             any
+	// diffContext is how many unchanged sibling fields a failure diff shows
+	// around each difference. nil means the focus default.
+	diffContext *int
+	// normalizers run over the decoded value tree before it is compared or
+	// written to a golden file. See WithCustomNormalizer.
+	normalizers []NormalizerFunc
 }
 
 // Opt configures a Golden.
@@ -133,6 +156,20 @@ func WithFormat(f Format) Opt {
 // to every comparison this Golden makes.
 func WithOptions(opts ...focus.Option) Opt {
 	return func(g *Golden) { g.opts = append(g.opts, opts...) }
+}
+
+// WithDiffContext sets how many unchanged sibling fields a golden mismatch
+// shows around each changed field. The default is three; zero disables the
+// surrounding context and shows only the differences themselves.
+//
+// A large fixture that differs by one field should not bury that field in
+// hundreds of lines of unchanged output, so the context is trimmed around the
+// difference and any omitted fields are noted in the message.
+func WithDiffContext(lines int) Opt {
+	return func(g *Golden) {
+		n := max(lines, 0)
+		g.diffContext = &n
+	}
 }
 
 // WithNoiseSuppression controls automatic normalization of volatile XDR fields.
@@ -266,6 +303,17 @@ func (g *Golden) assert(
 		typeName = want.Type
 	}
 
+	// A custom normalizer redacts or transforms parts of the decoded tree
+	// (an ephemeral salt, a user id) that should never be XDR-equal across
+	// runs, so the comparison itself has to move onto the normalized
+	// decoded tree instead of the raw XDR for this call.
+	if len(g.normalizers) > 0 {
+		return g.assertNormalized(tb, path, want, actual, typeName)
+	}
+	if len(g.trackedRules) > 0 {
+		g.checkTrackedRules(typeName, want.XDR, actual)
+	}
+
 	// The comparison is against the stored XDR, never the decoded rendering:
 	// the decoded form exists for humans reading diffs, and treating it as
 	// authoritative would make the assertion depend on lens's formatting.
@@ -273,8 +321,156 @@ func (g *Golden) assert(
 	if !ok {
 		tb.Errorf("golden: %s is out of date.\n"+
 			"If the change above is intended, re-record it with:\n\n    go test ./... -focus.update\n", path)
+
+		// For large fixtures, also emit a streaming diff so the terminal
+		// does not have to hold two full copies of the fixture in memory.
+		g.maybeStreamDiff(tb, path, want.XDR, actual, typeName)
 	}
+
+	if PruneIgnores() && len(g.trackedRules) > 0 {
+		stale := DetectStaleRules(g.trackedRules)
+		for _, r := range stale {
+			g.logf("%s", FormatStaleRuleWarning(r.Pattern, r.Location))
+		}
+		if Update() && len(stale) > 0 {
+			g.logf("%s", PruneReport(stale))
+		}
+	}
+
 	return ok
+}
+
+// assertNormalized compares want and actual on their normalized decoded
+// trees rather than on XDR equality, for a Golden configured with one or
+// more WithCustomNormalizer options. See normalize.go.
+func (g *Golden) assertNormalized(tb focus.TB, path string, want *Fixture, actual focus.Value, typeName string) bool {
+	g.t.Helper()
+	tb.Helper()
+
+	var wantTree any
+	if err := json.Unmarshal(want.Decoded, &wantTree); err != nil {
+		tb.Errorf("golden: decoding stored fixture %s for custom normalization: %v", path, err)
+		return false
+	}
+	gotFixture, err := Build(actual, typeName, "", nil)
+	if err != nil {
+		tb.Errorf("golden: encoding actual value for custom normalization: %v", err)
+		return false
+	}
+	var gotTree any
+	if err := json.Unmarshal(gotFixture.Decoded, &gotTree); err != nil {
+		tb.Errorf("golden: decoding actual value for custom normalization: %v", err)
+		return false
+	}
+
+	wantTree = applyNormalizers("", wantTree, g.normalizers)
+	gotTree = applyNormalizers("", gotTree, g.normalizers)
+
+	wantJSON, err := json.MarshalIndent(wantTree, "", "  ")
+	if err != nil {
+		tb.Errorf("golden: rendering normalized fixture %s: %v", path, err)
+		return false
+	}
+	gotJSON, err := json.MarshalIndent(gotTree, "", "  ")
+	if err != nil {
+		tb.Errorf("golden: rendering normalized actual value: %v", err)
+		return false
+	}
+	if bytes.Equal(wantJSON, gotJSON) {
+		return true
+	}
+
+	tb.Errorf("golden: %s is out of date after custom normalization.\n"+
+		"want:\n%s\n\ngot:\n%s\n\n"+
+		"If the change above is intended, re-record it with:\n\n    go test ./... -focus.update\n",
+		path, wantJSON, gotJSON)
+	return false
+}
+
+func (g *Golden) trackIgnoreRule(pattern, location string) {
+	g.trackedRules = append(g.trackedRules, &TrackedIgnoreRule{
+		Pattern:  pattern,
+		Location: location,
+		Hits:     0,
+	})
+}
+
+// TrackedRules returns the ignore rules tracked by this Golden instance.
+func (g *Golden) TrackedRules() []*TrackedIgnoreRule {
+	return g.trackedRules
+}
+
+// checkTrackedRules evaluates differences between stored and fresh payloads and counts rule hits.
+func (g *Golden) checkTrackedRules(typeName, wantXDR string, actual focus.Value) {
+	stored, err1 := lens.DecodeAs(wantXDR, typeName)
+	encodedActual, _, encErr := focus.Encode(actual, typeName)
+	if encErr != nil {
+		return
+	}
+	fresh, err2 := lens.DecodeAs(encodedActual, typeName)
+	if err1 != nil || err2 != nil {
+		return
+	}
+	diff, err := lens.Diff(stored, fresh)
+	if err != nil || len(diff.Changes) == 0 {
+		return
+	}
+	for _, ch := range diff.Changes {
+		for _, r := range g.trackedRules {
+			if focus.MatchPath(r.Pattern, ch.Path) {
+				r.Hits++
+			}
+		}
+	}
+}
+
+// maybeStreamDiff emits a streaming diff when the serialized fixture exceeds
+// streamThreshold bytes. It is a best-effort hint: errors are logged but do
+// not cause the test to fail twice.
+func (g *Golden) maybeStreamDiff(tb focus.TB, path, wantXDR string, actual focus.Value, typeName string) {
+	ser := SerializerForPath(path)
+	var r1 io.Reader
+
+	if fi, err := os.Stat(path); err == nil && fi.Size() >= streamThreshold {
+		f1, err := os.Open(path)
+		if err == nil {
+			defer f1.Close()
+			if strings.HasSuffix(path, GzipSuffix) {
+				gz, gzErr := gzip.NewReader(f1)
+				if gzErr == nil {
+					defer gz.Close()
+					r1 = gz
+				}
+			} else {
+				r1 = f1
+			}
+		}
+	}
+
+	if r1 == nil {
+		wantFixture := &Fixture{Format: FormatVersion, Type: typeName, XDR: wantXDR}
+		wantBytes, err := ser.Marshal(wantFixture)
+		if err != nil || len(wantBytes) < streamThreshold {
+			return
+		}
+		r1 = bytes.NewReader(wantBytes)
+	}
+
+	gotFixture, err := Build(actual, typeName, "", nil)
+	if err != nil {
+		return
+	}
+	gotBytes, err := ser.Marshal(gotFixture)
+	if err != nil {
+		return
+	}
+
+	var out bytes.Buffer
+	differed, err := StreamDiff(r1, bytes.NewReader(gotBytes), &out, DefaultMaxStreamDifferences)
+	if err != nil || !differed {
+		return
+	}
+	tb.Errorf("golden: streaming diff for %s (fixture >1 MB):\n%s", path, out.String())
 }
 
 // options merges the suite's assertion options with a case's own.
@@ -283,12 +479,15 @@ func (g *Golden) assert(
 // asks for. focus options accumulate rather than replace one another, so
 // nothing is overridden by the order; the order is only about reading.
 func (g *Golden) options(extra []focus.Option) []focus.Option {
-	opts := make([]focus.Option, 0, len(g.opts)+len(extra))
+	opts := make([]focus.Option, 0, len(g.opts)+len(extra)+1)
 	if g.noiseSuppression {
 		opts = append(opts, noiseSuppressionOptions()...)
 	}
 	opts = append(opts, g.opts...)
 	opts = append(opts, extra...)
+	if g.diffContext != nil {
+		opts = append(opts, focus.WithDiffContext(*g.diffContext))
+	}
 	return opts
 }
 
@@ -343,10 +542,25 @@ func (g *Golden) write(path string, actual focus.Value, description string) erro
 	if err != nil {
 		return err
 	}
+	if len(g.normalizers) > 0 {
+		var tree any
+		if err := json.Unmarshal(fixture.Decoded, &tree); err != nil {
+			return fmt.Errorf("normalizing decoded form of %s: %w", path, err)
+		}
+		tree = applyNormalizers("", tree, g.normalizers)
+		normalized, err := json.Marshal(tree)
+		if err != nil {
+			return fmt.Errorf("normalizing decoded form of %s: %w", path, err)
+		}
+		fixture.Decoded = normalized
+	}
 	return SaveAs(path, fixture, g.format)
 }
 
 // Case is one entry of a table-driven golden test.
+//
+// See docs/guides/table_driven_golden.md for table construction and runner
+// behavior.
 //
 // The description and the options travel with the entry rather than with the
 // suite, so a failure can say which entry failed and what it was for — the
@@ -380,8 +594,24 @@ type Case struct {
 //
 // and each failure is repeated with the entry's index, name and description
 // attached, so the diff that follows says which entry it belongs to.
+//
+// A case whose fixture the .focusignore file at the fixture root excludes is
+// left out of the table entirely, in update mode as well as when comparing: a
+// draft that is not ready to be verified should neither fail the suite nor be
+// re-recorded by -focus.update.
 func (g *Golden) AssertAll(cases []Case) bool {
 	g.t.Helper()
+
+	ignores, err := LoadIgnore(g.dir)
+	if err != nil {
+		g.t.Errorf("golden: %v", err)
+		return false
+	}
+	cases, skipped := g.unignored(cases, ignores)
+	if skipped > 0 {
+		g.logf("golden: %d of %d case(s) skipped by %s",
+			skipped, skipped+len(cases), IgnoreFileName)
+	}
 
 	results := make([]caseResult, 0, len(cases))
 	failed := 0
@@ -405,7 +635,93 @@ func (g *Golden) AssertAll(cases []Case) bool {
 			g.t.Errorf("golden: %s failed:\n%s", r.label(len(results)), msg)
 		}
 	}
+
+	// Print the structured summary table so a reviewer can see at a glance
+	// which fixtures failed and which fields changed (issue #346).
+	var tableBuf bytes.Buffer
+	RenderSummaryTable(&tableBuf, results, failed)
+	if tableBuf.Len() > 0 {
+		g.t.Errorf("%s", tableBuf.String())
+	}
+
 	return false
+}
+
+// AssertAllParallel compares every case of a table against its golden file
+// in parallel.
+//
+// Each case runs concurrently in its own goroutine while results are collected
+// and reported in table order. When any case fails, the summary table and
+// individual failure diffs are printed.
+func (g *Golden) AssertAllParallel(cases []Case) bool {
+	g.t.Helper()
+
+	ignores, err := LoadIgnore(g.dir)
+	if err != nil {
+		g.t.Errorf("golden: %v", err)
+		return false
+	}
+	cases, skipped := g.unignored(cases, ignores)
+	if skipped > 0 {
+		g.logf("golden: %d of %d case(s) skipped by %s",
+			skipped, skipped+len(cases), IgnoreFileName)
+	}
+
+	results := make([]caseResult, len(cases))
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	failed := 0
+
+	for i, c := range cases {
+		wg.Add(1)
+		go func(idx int, cs Case) {
+			defer wg.Done()
+			res := g.runCase(idx+1, cs)
+			mu.Lock()
+			results[idx] = res
+			if !res.ok {
+				failed++
+			}
+			mu.Unlock()
+		}(i, c)
+	}
+	wg.Wait()
+
+	summary := tableSummary(results, failed)
+	if failed == 0 {
+		g.logf("%s", summary)
+		return true
+	}
+
+	g.t.Errorf("%s", summary)
+	for _, r := range results {
+		for _, msg := range r.messages {
+			g.t.Errorf("golden: %s failed:\n%s", r.label(len(results)), msg)
+		}
+	}
+
+	var tableBuf bytes.Buffer
+	RenderSummaryTable(&tableBuf, results, failed)
+	if tableBuf.Len() > 0 {
+		g.t.Errorf("%s", tableBuf.String())
+	}
+
+	return false
+}
+
+// unignored drops the cases whose fixture .focusignore excludes, and reports
+// how many were dropped.
+func (g *Golden) unignored(cases []Case, ignores *Ignore) ([]Case, int) {
+	kept := make([]Case, 0, len(cases))
+	skipped := 0
+	for _, c := range cases {
+		if ignores.Matches(g.Path(c.Name)) {
+			skipped++
+			continue
+		}
+		kept = append(kept, c)
+	}
+	return kept, skipped
 }
 
 // runCase runs one case of a table and collects what it reported.

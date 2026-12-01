@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
@@ -9,6 +11,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	protocol "github.com/stellar/go-stellar-sdk/protocols/rpc"
+	"github.com/stellar/go-stellar-sdk/xdr"
 
 	"github.com/stellar-optics/stellar-focus/internal/fakesource"
 	"github.com/stellar-optics/stellar-focus/pkg/capture"
@@ -65,6 +70,94 @@ func sourceWithTx(t *testing.T) *fakesource.Source {
 			Ledger: 1234, TxHash: testHash},
 	}
 	return src
+}
+
+func TestCaptureSimulateWritesTheResponse(t *testing.T) {
+	src := fakesource.New(capture.NetworkTestnet, "https://fake.example")
+	src.Simulations["envelopeXDR"] = &protocol.SimulateTransactionResponse{
+		LatestLedger:   777,
+		MinResourceFee: 42,
+	}
+	withFake(t, src)
+	dir := t.TempDir()
+
+	stdout, _, err := run(t, "capture", "simulate", "envelopeXDR", "--out", dir)
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+
+	path := filepath.Join(dir, "simulation.json")
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("simulation capture was not written: %v", err)
+	}
+	loaded, err := capture.LoadCaptureSimulation(path)
+	if err != nil {
+		t.Fatalf("LoadCaptureSimulation: %v", err)
+	}
+	if loaded.Resp.LatestLedger != 777 || loaded.Resp.MinResourceFee != 42 {
+		t.Errorf("recorded response is wrong: %+v", loaded.Resp)
+	}
+	if loaded.Request == nil || loaded.Request.Transaction != "envelopeXDR" {
+		t.Errorf("recorded request is wrong: %+v", loaded.Request)
+	}
+	if !strings.Contains(stdout, "wrote") {
+		t.Errorf("simulate printed nothing useful:\n%s", stdout)
+	}
+}
+
+func TestCaptureWASMWritesBinaryAndMetadata(t *testing.T) {
+	const contractID = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+	wasm := []byte{0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00}
+	sum := sha256.Sum256(wasm)
+	var hash xdr.Hash
+	copy(hash[:], sum[:])
+
+	entry := xdr.LedgerEntryData{
+		Type: xdr.LedgerEntryTypeContractCode,
+		ContractCode: &xdr.ContractCodeEntry{
+			Ext:  xdr.ContractCodeEntryExt{V: 0},
+			Hash: hash,
+			Code: wasm,
+		},
+	}
+	raw, err := entry.MarshalBinary()
+	if err != nil {
+		t.Fatalf("marshalling entry: %v", err)
+	}
+
+	key, err := capture.ContractCodeKey(contractID)
+	if err != nil {
+		t.Fatalf("ContractCodeKey: %v", err)
+	}
+	src := fakesource.New(capture.NetworkTestnet, "https://fake.example")
+	src.Entries[key] = []capture.Record{{
+		Name: "wasm", Type: "ContractCode", Ledger: 55,
+		XDR: base64.StdEncoding.EncodeToString(raw),
+	}}
+	withFake(t, src)
+	dir := t.TempDir()
+
+	stdout, _, err := run(t, "capture", "wasm", contractID, "--out", dir)
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+
+	metadataPath, wasmPath := (&capture.WASMCapture{ContractID: contractID}).Paths(dir)
+	for _, path := range []string{metadataPath, wasmPath} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s was not written: %v", path, err)
+		}
+	}
+	saved, err := os.ReadFile(wasmPath)
+	if err != nil {
+		t.Fatalf("reading saved WASM: %v", err)
+	}
+	if string(saved) != string(wasm) {
+		t.Error("saved WASM differs from the captured bytes")
+	}
+	if !strings.Contains(stdout, "wrote") {
+		t.Errorf("wasm printed nothing useful:\n%s", stdout)
+	}
 }
 
 func TestCaptureTxWritesFixtures(t *testing.T) {
@@ -1016,5 +1109,203 @@ func TestVerifyAcceptsAPattern(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "2 checked: 2 ok") {
 		t.Errorf("pattern did not match the fixtures:\n%s", stdout)
+	}
+}
+
+// unformattedFixture writes a canonical fixture, then damages its encoding the
+// way a hand-edit or a Windows checkout does, returning the canonical bytes it
+// should be restored to.
+func unformattedFixture(t *testing.T) (path string, canonical []byte) {
+	t.Helper()
+
+	path = filepath.Join(t.TempDir(), "envelope.golden.json")
+	if err := golden.Save(path, staleFixture(t)); err != nil {
+		t.Fatalf("Save() error = %v", err)
+	}
+	canonical, err := golden.CanonicalBytes(path)
+	if err != nil {
+		t.Fatalf("CanonicalBytes() error = %v", err)
+	}
+
+	// CRLF line endings plus trailing spaces: valid JSON, non-canonical
+	// bytes.
+	mangled := strings.ReplaceAll(string(canonical), "\n", "  \r\n")
+	if err := os.WriteFile(path, []byte(mangled), 0o600); err != nil {
+		t.Fatalf("writing the unformatted fixture: %v", err)
+	}
+	return path, canonical
+}
+
+// TestFmtCanonicalizesAFixtureInPlace is the command's contract: the file is
+// rewritten with canonical whitespace and nothing else about it changes.
+func TestFmtCanonicalizesAFixtureInPlace(t *testing.T) {
+	path, canonical := unformattedFixture(t)
+
+	stdout, _, err := run(t, "fmt", path)
+	if err != nil {
+		t.Fatalf("fmt failed: %v", err)
+	}
+	if !strings.Contains(stdout, "updated") {
+		t.Errorf("fmt did not report the rewrite:\n%s", stdout)
+	}
+
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading the formatted fixture: %v", err)
+	}
+	if !bytes.Equal(after, canonical) {
+		t.Errorf("formatted bytes differ from canonical form:\n--- got ---\n%s\n--- want ---\n%s", after, canonical)
+	}
+	if strings.ContainsAny(string(after), "\r") {
+		t.Error("formatted fixture still carries CR line endings")
+	}
+
+	// The data is untouched: formatting is not a refresh.
+	formatted, err := golden.Load(path)
+	if err != nil {
+		t.Fatalf("loading the formatted fixture: %v", err)
+	}
+	if formatted.XDR == "" || formatted.Type != "TransactionEnvelope" {
+		t.Errorf("formatting lost fixture data: %+v", formatted)
+	}
+	if !strings.Contains(string(formatted.Decoded), "stale") {
+		t.Errorf("formatting refreshed the decoded section:\n%s", formatted.Decoded)
+	}
+}
+
+// TestFmtLeavesCanonicalFixturesAlone checks that running fmt over a clean
+// directory produces no diff.
+func TestFmtLeavesCanonicalFixturesAlone(t *testing.T) {
+	path, canonical := unformattedFixture(t)
+	if _, _, err := run(t, "fmt", path); err != nil {
+		t.Fatalf("fmt failed: %v", err)
+	}
+
+	stdout, _, err := run(t, "fmt", path)
+	if err != nil {
+		t.Fatalf("fmt on a canonical fixture failed: %v", err)
+	}
+	if !strings.Contains(stdout, "unchanged") {
+		t.Errorf("canonical fixture was not reported unchanged:\n%s", stdout)
+	}
+
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading the fixture: %v", err)
+	}
+	if !bytes.Equal(after, canonical) {
+		t.Error("a canonical fixture was rewritten")
+	}
+}
+
+// TestFmtCheckFailsOnAnUnformattedFixture is the CI contract: --check exits
+// with status 1 and writes nothing.
+func TestFmtCheckFailsOnAnUnformattedFixture(t *testing.T) {
+	path, _ := unformattedFixture(t)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading the fixture: %v", err)
+	}
+
+	stdout, _, err := run(t, "fmt", "--check", path)
+	if err == nil {
+		t.Fatal("fmt --check passed for an unformatted fixture")
+	}
+	if code, _ := ExitCode(err); code != ExitFailure {
+		t.Errorf("exit code = %d, want %d", code, ExitFailure)
+	}
+	if !strings.Contains(stdout, "would change") {
+		t.Errorf("--check did not name the fixture as unformatted:\n%s", stdout)
+	}
+
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading the fixture: %v", err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Error("--check wrote to the fixture")
+	}
+}
+
+// TestFmtCheckAcceptsCanonicalFixtures checks the other half of --check: a
+// formatted tree exits zero so CI can trust it.
+func TestFmtCheckAcceptsCanonicalFixtures(t *testing.T) {
+	path, _ := unformattedFixture(t)
+	if _, _, err := run(t, "fmt", path); err != nil {
+		t.Fatalf("fmt failed: %v", err)
+	}
+
+	stdout, _, err := run(t, "fmt", "--check", path)
+	if err != nil {
+		t.Fatalf("fmt --check failed for a canonical fixture: %v", err)
+	}
+	if !strings.Contains(stdout, "unchanged") {
+		t.Errorf("--check did not report the fixture as canonical:\n%s", stdout)
+	}
+}
+
+// TestFmtSortsYAMLKeys checks that canonicalization applies the format's key
+// order rather than preserving a hand-edit's.
+func TestFmtSortsYAMLKeys(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "envelope.golden.yaml")
+	if err := golden.SaveAs(path, staleFixture(t), golden.YAML); err != nil {
+		t.Fatalf("SaveAs() error = %v", err)
+	}
+	canonical, err := golden.CanonicalBytes(path)
+	if err != nil {
+		t.Fatalf("CanonicalBytes() error = %v", err)
+	}
+
+	// Move the xdr line above the format line: the reader accepts any key
+	// order, the writer emits one.
+	lines := strings.Split(string(canonical), "\n")
+	var reordered []string
+	var xdrLine string
+	for _, line := range lines {
+		if strings.HasPrefix(line, "xdr: ") {
+			xdrLine = line
+			continue
+		}
+		reordered = append(reordered, line)
+	}
+	if xdrLine == "" {
+		t.Fatal("fixture has no xdr line")
+	}
+	mangled := xdrLine + "\n" + strings.Join(reordered, "\n")
+	if err := os.WriteFile(path, []byte(mangled), 0o600); err != nil {
+		t.Fatalf("writing the reordered fixture: %v", err)
+	}
+
+	if _, _, err := run(t, "fmt", path); err != nil {
+		t.Fatalf("fmt failed: %v", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading the fixture: %v", err)
+	}
+	if !bytes.Equal(after, canonical) {
+		t.Errorf("YAML keys were not restored to canonical order:\n--- got ---\n%s\n--- want ---\n%s", after, canonical)
+	}
+}
+
+// TestFmtReportsABrokenFixture checks that a fixture fmt cannot parse is an
+// error with a non-zero exit, not a silent skip.
+func TestFmtReportsABrokenFixture(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "broken.golden.json")
+	if err := os.WriteFile(path, []byte(`{"format": "focus/v1",`), 0o600); err != nil {
+		t.Fatalf("writing the broken fixture: %v", err)
+	}
+
+	_, stderr, err := run(t, "fmt", dir)
+	if err == nil {
+		t.Fatal("fmt succeeded for an unparseable fixture")
+	}
+	if code, _ := ExitCode(err); code != ExitFailure {
+		t.Errorf("exit code = %d, want %d", code, ExitFailure)
+	}
+	if !strings.Contains(stderr, "ERROR") {
+		t.Errorf("the broken fixture was not reported:\n%s", stderr)
 	}
 }

@@ -259,6 +259,150 @@ func AssertTradeExecuted(t TB, value Value, want Trade) bool {
 	return false
 }
 
+// AssertTradeVolume checks the total amount a seller's offers settled for in
+// one transaction.
+//
+// AssertTradeExecuted answers whether *a* match happened, with the assets and
+// both amounts of a single claim atom. This answers how much happened: it
+// sums every claim atom the seller matched, across all successful operations,
+// and compares the totals with the expected volume. It is the assertion for a
+// taker that filled several of one maker's offers, where asserting each atom
+// separately says nothing about the transaction's total.
+//
+// resultInput must be a transaction result. A claim atom is the protocol's own
+// record of a match, carrying both halves, while a transaction meta records
+// only the offers that changed and not what they were paid, so a meta cannot
+// establish a settled volume and is reported as the wrong input rather than
+// totalled misleadingly. Trades against a liquidity pool have no seller, so
+// they are not part of any seller's volume.
+//
+// The amounts are from the matched offers' point of view, the way the protocol
+// records them: soldAsset is what the seller's offers gave up and boughtAsset
+// what they received. A zero expected amount is checked like any other, so a
+// caller that means any volume should use AssertTradeExecuted.
+func AssertTradeVolume(
+	t TestingT,
+	resultInput any,
+	sellerAccount string,
+	soldAsset, boughtAsset string,
+	wantSoldAmount, wantBoughtAmount int64,
+	opts ...Option,
+) bool {
+	t.Helper()
+	cfg := newConfig(opts...)
+	assertion := cfg.assertionName("AssertTradeVolume")
+
+	if sellerAccount == "" {
+		t.Errorf("%s: sellerAccount is empty; pass the account whose offers were matched",
+			assertion)
+		return false
+	}
+	if wantSoldAmount < 0 || wantBoughtAmount < 0 {
+		t.Errorf("%s: expected amounts cannot be negative: want %d sold and %d bought",
+			assertion, wantSoldAmount, wantBoughtAmount)
+		return false
+	}
+
+	seller, ok := resolveAccount(t, assertion, "sellerAccount", sellerAccount)
+	if !ok {
+		return false
+	}
+	sold, ok := resolveAsset(t, assertion, "soldAsset", soldAsset)
+	if !ok {
+		return false
+	}
+	bought, ok := resolveAsset(t, assertion, "boughtAsset", boughtAsset)
+	if !ok {
+		return false
+	}
+
+	trades, source, ok := tradesFrom(t, assertion, resultInput)
+	if !ok {
+		return false
+	}
+	if source != tradeSourceResult {
+		t.Errorf("%s: a transaction meta records the offers that changed, not what they "+
+			"were paid, so a settled volume cannot be totalled from one; "+
+			"pass the transaction result, whose claim atoms carry both amounts",
+			assertion)
+		return false
+	}
+
+	var (
+		matched     []tradeMatch
+		totalSold   int64
+		totalBought int64
+	)
+	for _, tr := range trades {
+		if tr.seller != seller || tr.sold != sold.id || tr.bought != bought.id {
+			continue
+		}
+		matched = append(matched, tr)
+		totalSold += tr.amountSold
+		totalBought += tr.amountBought
+	}
+
+	if len(matched) == 0 {
+		t.Errorf("%s: no claim atom in this transaction result matched account %s "+
+			"selling %s for %s; want a total of %s sold and %s bought\n\n%s",
+			assertion, shorten(seller), sold.id, bought.id,
+			amountStroops(xdr.Int64(wantSoldAmount), ""),
+			amountStroops(xdr.Int64(wantBoughtAmount), ""),
+			indent(describeTrades(trades)))
+		return false
+	}
+
+	if totalSold == wantSoldAmount && totalBought == wantBoughtAmount {
+		return true
+	}
+
+	diffs := make([]string, 0, 2)
+	if totalSold != wantSoldAmount {
+		diffs = append(diffs, fmt.Sprintf("~ sold total is %s %s, want %s %s",
+			amountStroops(xdr.Int64(totalSold), ""), sold.id,
+			amountStroops(xdr.Int64(wantSoldAmount), ""), sold.id))
+	}
+	if totalBought != wantBoughtAmount {
+		diffs = append(diffs, fmt.Sprintf("~ bought total is %s %s, want %s %s",
+			amountStroops(xdr.Int64(totalBought), ""), bought.id,
+			amountStroops(xdr.Int64(wantBoughtAmount), ""), bought.id))
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s: the offers of account %s settled the wrong totals — %s\n\n",
+		assertion, shorten(seller), pluralChanges(len(diffs)))
+	for _, d := range diffs {
+		fmt.Fprintf(&b, "  %s\n", d)
+	}
+	b.WriteString("\n")
+	b.WriteString(indent(describeTradeVolume(matched, totalSold, totalBought, sold.id, bought.id)))
+	t.Errorf("%s", b.String())
+	return false
+}
+
+// describeTradeVolume lists the claim atoms a volume total was built from, so
+// a failure shows both the per-match amounts and the total they produced.
+func describeTradeVolume(matched []tradeMatch, totalSold, totalBought int64, sold, bought string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "claim atoms totalled (%d) selling %s for %s:\n", len(matched), sold, bought)
+	for i, tr := range matched {
+		fmt.Fprintf(&b, "  [%d] account %s", i, shorten(tr.seller))
+		if tr.offerID != 0 {
+			fmt.Fprintf(&b, " offer #%d", tr.offerID)
+		}
+		if tr.opIndex >= 0 {
+			fmt.Fprintf(&b, " (operation %d)", tr.opIndex)
+		}
+		fmt.Fprintf(&b, " sold %s for %s\n",
+			amountStroops(xdr.Int64(tr.amountSold), ""),
+			amountStroops(xdr.Int64(tr.amountBought), ""))
+	}
+	fmt.Fprintf(&b, "  total sold %s, bought %s",
+		amountStroops(xdr.Int64(totalSold), ""),
+		amountStroops(xdr.Int64(totalBought), ""))
+	return b.String()
+}
+
 // offerQuery is a resolved Offer: every field reduced to the canonical form a
 // sanitised entry carries, so matching is comparison rather than coercion.
 type offerQuery struct {
@@ -932,4 +1076,221 @@ func orAny(label string) string {
 		return "any asset"
 	}
 	return label
+}
+
+// AssertPassiveOffer verifies whether a DEX offer operation or entry represents a passive offer.
+//
+// opInput accepts CreatePassiveSellOfferOp, ManageSellOfferOp, ManageBuyOfferOp,
+// OfferEntry, LedgerEntry, Operation, TransactionEnvelope, or base64/bytes/*lens.Value of those.
+func AssertPassiveOffer(t TestingT, opInput any, wantPassive bool, opts ...Option) bool {
+	t.Helper()
+	const assertion = "AssertPassiveOffer"
+	_ = newConfig(opts...)
+
+	isPassive, _, ok := extractOfferInfo(t, opInput)
+	if !ok {
+		return false
+	}
+
+	if isPassive == wantPassive {
+		return true
+	}
+
+	t.Errorf("%s: offer passive status mismatch: got passive=%v, want passive=%v",
+		assertion, isPassive, wantPassive)
+	return false
+}
+
+// AssertOfferPriceRatio verifies that the price ratio of an offer operation or entry
+// matches the expected fraction numerator and denominator through exact fraction arithmetic.
+//
+// opInput accepts CreatePassiveSellOfferOp, ManageSellOfferOp, ManageBuyOfferOp,
+// OfferEntry, LedgerEntry, Operation, TransactionEnvelope, or base64/bytes/*lens.Value of those.
+func AssertOfferPriceRatio(t TestingT, opInput any, wantNumerator, wantDenominator int32, opts ...Option) bool {
+	t.Helper()
+	const assertion = "AssertOfferPriceRatio"
+	_ = newConfig(opts...)
+
+	if wantDenominator <= 0 {
+		t.Errorf("%s: wantDenominator must be positive, got %d", assertion, wantDenominator)
+		return false
+	}
+
+	_, price, ok := extractOfferInfo(t, opInput)
+	if !ok {
+		return false
+	}
+	if price.D <= 0 {
+		t.Errorf("%s: offer price has non-positive denominator %d", assertion, price.D)
+		return false
+	}
+
+	// Exact fraction arithmetic: a/b == c/d <=> a*d == c*b
+	if int64(price.N)*int64(wantDenominator) == int64(wantNumerator)*int64(price.D) {
+		return true
+	}
+
+	gotRatio := float64(price.N) / float64(price.D)
+	wantRatio := float64(wantNumerator) / float64(wantDenominator)
+
+	t.Errorf("%s: offer price ratio mismatch: got %d/%d (%.7f), want %d/%d (%.7f)",
+		assertion, price.N, price.D, gotRatio, wantNumerator, wantDenominator, wantRatio)
+	return false
+}
+
+func extractOfferInfo(t TB, opInput any) (isPassive bool, price xdr.Price, ok bool) {
+	t.Helper()
+	const assertion = "extractOfferInfo"
+	if opInput == nil {
+		t.Errorf("%s: opInput is nil", assertion)
+		return false, xdr.Price{}, false
+	}
+
+	switch v := opInput.(type) {
+	case xdr.CreatePassiveSellOfferOp:
+		return true, v.Price, true
+	case *xdr.CreatePassiveSellOfferOp:
+		if v == nil {
+			t.Errorf("%s: opInput is a nil *xdr.CreatePassiveSellOfferOp", assertion)
+			return false, xdr.Price{}, false
+		}
+		return true, v.Price, true
+	case xdr.ManageSellOfferOp:
+		return false, v.Price, true
+	case *xdr.ManageSellOfferOp:
+		if v == nil {
+			t.Errorf("%s: opInput is a nil *xdr.ManageSellOfferOp", assertion)
+			return false, xdr.Price{}, false
+		}
+		return false, v.Price, true
+	case xdr.ManageBuyOfferOp:
+		return false, v.Price, true
+	case *xdr.ManageBuyOfferOp:
+		if v == nil {
+			t.Errorf("%s: opInput is a nil *xdr.ManageBuyOfferOp", assertion)
+			return false, xdr.Price{}, false
+		}
+		return false, v.Price, true
+	case xdr.OfferEntry:
+		passive := (uint32(v.Flags) & uint32(xdr.OfferEntryFlagsPassiveFlag)) != 0
+		return passive, v.Price, true
+	case *xdr.OfferEntry:
+		if v == nil {
+			t.Errorf("%s: opInput is a nil *xdr.OfferEntry", assertion)
+			return false, xdr.Price{}, false
+		}
+		passive := (uint32(v.Flags) & uint32(xdr.OfferEntryFlagsPassiveFlag)) != 0
+		return passive, v.Price, true
+	case xdr.LedgerEntry:
+		if v.Data.Type == xdr.LedgerEntryTypeOffer && v.Data.Offer != nil {
+			passive := (uint32(v.Data.Offer.Flags) & uint32(xdr.OfferEntryFlagsPassiveFlag)) != 0
+			return passive, v.Data.Offer.Price, true
+		}
+		t.Errorf("%s: ledger entry is type %s, want Offer", assertion, v.Data.Type.String())
+		return false, xdr.Price{}, false
+	case *xdr.LedgerEntry:
+		if v == nil {
+			t.Errorf("%s: opInput is a nil *xdr.LedgerEntry", assertion)
+			return false, xdr.Price{}, false
+		}
+		return extractOfferInfo(t, *v)
+	case xdr.Operation:
+		return extractOfferInfoFromOp(t, v)
+	case *xdr.Operation:
+		if v == nil {
+			t.Errorf("%s: opInput is a nil *xdr.Operation", assertion)
+			return false, xdr.Price{}, false
+		}
+		return extractOfferInfoFromOp(t, *v)
+	case xdr.TransactionEnvelope:
+		return extractOfferInfoFromEnvelope(t, &v)
+	case *xdr.TransactionEnvelope:
+		if v == nil {
+			t.Errorf("%s: opInput is a nil *xdr.TransactionEnvelope", assertion)
+			return false, xdr.Price{}, false
+		}
+		return extractOfferInfoFromEnvelope(t, v)
+	default:
+		decoded, err := coerce(opInput, "")
+		if err == nil && decoded != nil && decoded.Raw != nil {
+			switch raw := decoded.Raw.(type) {
+			case *xdr.TransactionEnvelope:
+				return extractOfferInfoFromEnvelope(t, raw)
+			case *xdr.Operation:
+				return extractOfferInfoFromOp(t, *raw)
+			case *xdr.CreatePassiveSellOfferOp:
+				return true, raw.Price, true
+			case *xdr.ManageSellOfferOp:
+				return false, raw.Price, true
+			case *xdr.ManageBuyOfferOp:
+				return false, raw.Price, true
+			case *xdr.OfferEntry:
+				passive := (uint32(raw.Flags) & uint32(xdr.OfferEntryFlagsPassiveFlag)) != 0
+				return passive, raw.Price, true
+			case *xdr.LedgerEntry:
+				return extractOfferInfo(t, *raw)
+			}
+		}
+		t.Errorf("%s: unsupported opInput type %T", assertion, opInput)
+		return false, xdr.Price{}, false
+	}
+}
+
+func extractOfferInfoFromOp(t TB, op xdr.Operation) (isPassive bool, price xdr.Price, ok bool) {
+	t.Helper()
+	const assertion = "extractOfferInfo"
+	switch op.Body.Type {
+	case xdr.OperationTypeCreatePassiveSellOffer:
+		if op.Body.CreatePassiveSellOfferOp != nil {
+			return true, op.Body.CreatePassiveSellOfferOp.Price, true
+		}
+	case xdr.OperationTypeManageSellOffer:
+		if op.Body.ManageSellOfferOp != nil {
+			return false, op.Body.ManageSellOfferOp.Price, true
+		}
+	case xdr.OperationTypeManageBuyOffer:
+		if op.Body.ManageBuyOfferOp != nil {
+			return false, op.Body.ManageBuyOfferOp.Price, true
+		}
+	}
+	t.Errorf("%s: operation %s is not an offer operation", assertion, op.Body.Type.String())
+	return false, xdr.Price{}, false
+}
+
+func extractOfferInfoFromEnvelope(t TB, env *xdr.TransactionEnvelope) (isPassive bool, price xdr.Price, ok bool) {
+	t.Helper()
+	const assertion = "extractOfferInfo"
+	var ops []xdr.Operation
+	switch env.Type {
+	case xdr.EnvelopeTypeEnvelopeTypeTxV0:
+		if env.V0 != nil {
+			ops = env.V0.Tx.Operations
+		}
+	case xdr.EnvelopeTypeEnvelopeTypeTx:
+		if env.V1 != nil {
+			ops = env.V1.Tx.Operations
+		}
+	case xdr.EnvelopeTypeEnvelopeTypeTxFeeBump:
+		if env.FeeBump != nil && env.FeeBump.Tx.InnerTx.V1 != nil {
+			ops = env.FeeBump.Tx.InnerTx.V1.Tx.Operations
+		}
+	}
+	for _, op := range ops {
+		switch op.Body.Type {
+		case xdr.OperationTypeCreatePassiveSellOffer:
+			if op.Body.CreatePassiveSellOfferOp != nil {
+				return true, op.Body.CreatePassiveSellOfferOp.Price, true
+			}
+		case xdr.OperationTypeManageSellOffer:
+			if op.Body.ManageSellOfferOp != nil {
+				return false, op.Body.ManageSellOfferOp.Price, true
+			}
+		case xdr.OperationTypeManageBuyOffer:
+			if op.Body.ManageBuyOfferOp != nil {
+				return false, op.Body.ManageBuyOfferOp.Price, true
+			}
+		}
+	}
+	t.Errorf("%s: envelope contains no offer operation", assertion)
+	return false, xdr.Price{}, false
 }

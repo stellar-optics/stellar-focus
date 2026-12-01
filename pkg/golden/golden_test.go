@@ -1,6 +1,7 @@
 package golden_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -157,6 +158,70 @@ func TestAssertFailureShowsDiffAndRemedy(t *testing.T) {
 	}
 }
 
+// TestWithCustomNormalizerRedactsAMatchingPath checks that a normalizer
+// which blanks out every node whose path mentions "amount" makes two
+// envelopes that genuinely differ only in that amount compare equal.
+func TestWithCustomNormalizerRedactsAMatchingPath(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	stored := buildEnvelope(t, 100)
+	actual := buildEnvelope(t, 200)
+
+	fixture, err := golden.Build(stored, "TransactionEnvelope", "", nil)
+	if err != nil {
+		t.Fatalf("Build() error = %v", err)
+	}
+	if err := golden.Save(filepath.Join(dir, "env.golden.json"), fixture); err != nil {
+		t.Fatalf("Save() error = %v", err)
+	}
+
+	redactAmounts := golden.WithCustomNormalizer(func(path string, value any) any {
+		if strings.Contains(strings.ToLower(path), "amount") {
+			return "REDACTED"
+		}
+		return value
+	})
+
+	tb := faketb.New()
+	g := golden.New(tb, golden.WithDir(dir), redactAmounts)
+	if !g.Assert("env", actual) {
+		t.Errorf("custom normalizer did not redact the differing amount:\n%s", tb.Output())
+	}
+}
+
+// TestWithCustomNormalizerStillCatchesOtherDifferences checks that a
+// normalizer narrowly targeting one path leaves every other difference to
+// fail the comparison as usual.
+func TestWithCustomNormalizerStillCatchesOtherDifferences(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	stored := buildEnvelopeSeq(t, 111, 100)
+	actual := buildEnvelopeSeq(t, 222, 200)
+
+	fixture, err := golden.Build(stored, "TransactionEnvelope", "", nil)
+	if err != nil {
+		t.Fatalf("Build() error = %v", err)
+	}
+	if err := golden.Save(filepath.Join(dir, "env.golden.json"), fixture); err != nil {
+		t.Fatalf("Save() error = %v", err)
+	}
+
+	redactSequence := golden.WithCustomNormalizer(func(path string, value any) any {
+		if strings.Contains(strings.ToLower(path), "seqnum") {
+			return "REDACTED"
+		}
+		return value
+	})
+
+	tb := faketb.New()
+	g := golden.New(tb, golden.WithDir(dir), redactSequence)
+	if g.Assert("env", actual) {
+		t.Fatal("Assert() passed even though the amount, which the normalizer does not touch, differs")
+	}
+}
+
 // TestRequireStopsTheTestOnFailure is the fatal counterpart of Assert: the
 // same diagnostic, delivered as one fatal message so a test that stops
 // still shows the reader everything.
@@ -285,6 +350,46 @@ func TestAssertSuppressesSequenceNoiseByDefault(t *testing.T) {
 	tb := faketb.New()
 	if !golden.New(tb, golden.WithDir(dir)).Assert("env", actual) {
 		t.Errorf("default noise suppression did not normalize sequence number:\n%s", tb.Output())
+	}
+}
+
+// TestWithDiffContextControlsFailureContext checks that a golden mismatch
+// shows only the requested number of unchanged fields around the difference,
+// and says how many were left out.
+func TestWithDiffContextControlsFailureContext(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeGolden(t, dir, "env", buildEnvelope(t, 100))
+
+	tb := faketb.New()
+	g := golden.New(tb, golden.WithDir(dir), golden.WithDiffContext(1))
+	if g.Assert("env", buildEnvelope(t, 200)) {
+		t.Fatal("Assert() passed against a stale golden file")
+	}
+
+	out := tb.Output()
+	if !strings.Contains(out, "Body.PaymentOp.Asset = native") {
+		t.Errorf("one context line does not show the neighboring asset field:\n%s", out)
+	}
+	if strings.Contains(out, "Body.PaymentOp.Destination =") {
+		t.Errorf("one context line showed a field beyond the window:\n%s", out)
+	}
+	if !strings.Contains(out, "unchanged field(s) omitted") {
+		t.Errorf("the message does not note the omitted context:\n%s", out)
+	}
+
+	tb = faketb.New()
+	g = golden.New(tb, golden.WithDir(dir), golden.WithDiffContext(0))
+	if g.Assert("env", buildEnvelope(t, 200)) {
+		t.Fatal("Assert() passed against a stale golden file")
+	}
+	out = tb.Output()
+	if strings.Contains(out, "Body.PaymentOp.Asset = native") {
+		t.Errorf("zero context lines still showed a neighboring field:\n%s", out)
+	}
+	if !strings.Contains(out, "Body.PaymentOp.Amount") {
+		t.Errorf("zero context lines dropped the difference itself:\n%s", out)
 	}
 }
 
@@ -505,6 +610,64 @@ func TestAssertAllReportsAMissingFixturePerCase(t *testing.T) {
 	}
 	if !strings.Contains(out, "does not exist yet") {
 		t.Errorf("the missing fixture does not say how to create it:\n%s", out)
+	}
+}
+
+// TestAssertAllSkipsFocusignoredFixtures checks that a fixture still being
+// worked on can sit beside the real ones without being verified: the fixture
+// root's .focusignore lists it, and the table leaves it out.
+func TestAssertAllSkipsFocusignoredFixtures(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeGolden(t, dir, "payment_v1", buildEnvelope(t, 100))
+	writeGolden(t, dir, "payment_v2", buildEnvelope(t, 100))
+	writeGolden(t, filepath.Join(dir, "records"), "payment_draft", buildEnvelope(t, 100))
+	writeGolden(t, filepath.Join(dir, "experimental"), "payment_v3", buildEnvelope(t, 100))
+
+	// A literal rule, a wildcard that has to match a name at any depth, and a
+	// path rule reaching into a directory.
+	ignores := "# fixtures not ready for CI\n" +
+		"payment_v2.golden.json\n" +
+		"*_draft.golden.json\n" +
+		"experimental/**\n"
+	if err := os.WriteFile(filepath.Join(dir, ".focusignore"), []byte(ignores), 0o600); err != nil {
+		t.Fatalf("writing .focusignore: %v", err)
+	}
+
+	// Every ignored fixture would fail if it were checked, so a table that
+	// passes is a table that left them out.
+	tb := faketb.New()
+	g := golden.New(tb, golden.WithDir(dir))
+	if !g.AssertAll([]golden.Case{
+		{Name: "payment_v1", Value: buildEnvelope(t, 100)},
+		{Name: "payment_v2", Value: buildEnvelope(t, 900)},
+		{Name: "records/payment_draft", Value: buildEnvelope(t, 900)},
+		{Name: "experimental/payment_v3", Value: buildEnvelope(t, 900)},
+	}) {
+		t.Fatalf("AssertAll() checked a fixture listed in .focusignore:\n%s", tb.Output())
+	}
+	if out := tb.Output(); strings.Contains(out, "payment_v2") ||
+		strings.Contains(out, "payment_draft") || strings.Contains(out, "payment_v3") {
+		t.Errorf("an ignored fixture was checked:\n%s", out)
+	}
+
+	// The fixtures that are not ignored are still verified, and the ignored
+	// ones do not even take up a place in the table's summary.
+	tb = faketb.New()
+	g = golden.New(tb, golden.WithDir(dir))
+	if g.AssertAll([]golden.Case{
+		{Name: "payment_v1", Value: buildEnvelope(t, 200)},
+		{Name: "experimental/payment_v3", Value: buildEnvelope(t, 900)},
+	}) {
+		t.Fatal("AssertAll() passed with a drifted fixture that is not ignored")
+	}
+	out := tb.Output()
+	if !strings.Contains(out, "[1/1] payment_v1: DRIFTED") {
+		t.Errorf("the non-ignored fixture was not verified on its own:\n%s", out)
+	}
+	if strings.Contains(out, "payment_v3") {
+		t.Errorf("the ignored case was still counted in the table:\n%s", out)
 	}
 }
 
@@ -768,5 +931,123 @@ func TestPassphraseIsWrittenAndReadBack(t *testing.T) {
 	}
 	if loaded.Captured == nil || loaded.Captured.NetworkPassphrase != passphrase {
 		t.Errorf("loaded provenance = %+v, want passphrase %q", loaded.Captured, passphrase)
+	}
+}
+
+// TestSummaryTableWithColor verifies that red ANSI color codes are applied to
+// DRIFTED and MISSING statuses when useColor is true (issue #346).
+func TestSummaryTableWithColor(t *testing.T) {
+	t.Parallel()
+
+	rows := []golden.SummaryRow{
+		{Name: "payment_v20.json", Status: "DRIFTED", Paths: "tx.fee, tx.signatures[0].hint"},
+		{Name: "soroban_invoke.json", Status: "MISSING", Paths: "<file not found on disk>"},
+		{Name: "claimable_bal.json", Status: "DRIFTED", Paths: "meta.v3.changes[2].amount"},
+	}
+
+	var buf bytes.Buffer
+	golden.RenderSummaryRows(&buf, rows, 45, 3, true)
+
+	out := buf.String()
+	if !strings.Contains(out, "FAILED GOLDEN FIXTURES (3 / 45):") {
+		t.Errorf("output missing header:\n%s", out)
+	}
+	if !strings.Contains(out, "\033[31m") {
+		t.Errorf("expected ANSI red code in colored table output:\n%s", out)
+	}
+	if !strings.Contains(out, "\033[0m") {
+		t.Errorf("expected ANSI reset code in colored table output:\n%s", out)
+	}
+	if !strings.Contains(out, "payment_v20.json") {
+		t.Errorf("missing fixture name in output:\n%s", out)
+	}
+	if !strings.Contains(out, "tx.fee, tx.signatures[0].hint") {
+		t.Errorf("missing differing field paths in output:\n%s", out)
+	}
+}
+
+// TestSummaryTableWithoutColor verifies that no ANSI escape codes are emitted
+// when useColor is false (issue #346).
+func TestSummaryTableWithoutColor(t *testing.T) {
+	t.Parallel()
+
+	rows := []golden.SummaryRow{
+		{Name: "payment_v20.json", Status: "DRIFTED", Paths: "tx.fee"},
+		{Name: "soroban_invoke.json", Status: "MISSING", Paths: "<file not found on disk>"},
+	}
+
+	var buf bytes.Buffer
+	golden.RenderSummaryRows(&buf, rows, 45, 2, false)
+
+	out := buf.String()
+	if strings.Contains(out, "\033[") {
+		t.Errorf("ANSI escape codes found in uncolored table output:\n%s", out)
+	}
+	if !strings.Contains(out, "DRIFTED") || !strings.Contains(out, "MISSING") {
+		t.Errorf("expected plain status text in uncolored table output:\n%s", out)
+	}
+}
+
+// TestAssertAllSummaryTableOnFailure verifies that AssertAll emits the
+// FAILED GOLDEN FIXTURES table when assertions fail (issue #346).
+func TestAssertAllSummaryTableOnFailure(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	tb := faketb.New()
+	g := golden.New(tb, golden.WithDir(dir))
+
+	env := buildEnvelope(t, 100)
+
+	cases := []golden.Case{
+		{Name: "payment_v20", Value: env},
+		{Name: "soroban_invoke", Value: env},
+	}
+	ok := g.AssertAll(cases)
+	if ok {
+		t.Fatal("AssertAll() returned true; want false (both fixtures are missing)")
+	}
+
+	out := tb.Output()
+	if !strings.Contains(out, "FAILED GOLDEN FIXTURES (2 / 2):") {
+		t.Errorf("output does not contain summary table header:\n%s", out)
+	}
+	if !strings.Contains(out, "payment_v20") || !strings.Contains(out, "soroban_invoke") {
+		t.Errorf("output does not contain fixture names:\n%s", out)
+	}
+	if !strings.Contains(out, "MISSING") {
+		t.Errorf("output does not contain MISSING status:\n%s", out)
+	}
+	if !strings.Contains(out, "Run 'go test -focus.update' to accept new values.") {
+		t.Errorf("output does not contain re-record hint:\n%s", out)
+	}
+}
+
+// TestAssertAllParallelSummaryTableOnFailure verifies that AssertAllParallel
+// emits the summary table on failure (issue #346).
+func TestAssertAllParallelSummaryTableOnFailure(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	tb := faketb.New()
+	g := golden.New(tb, golden.WithDir(dir))
+
+	env := buildEnvelope(t, 100)
+
+	cases := []golden.Case{
+		{Name: "parallel_case_1", Value: env},
+		{Name: "parallel_case_2", Value: env},
+	}
+	ok := g.AssertAllParallel(cases)
+	if ok {
+		t.Fatal("AssertAllParallel() returned true; want false")
+	}
+
+	out := tb.Output()
+	if !strings.Contains(out, "FAILED GOLDEN FIXTURES (2 / 2):") {
+		t.Errorf("output does not contain summary table header:\n%s", out)
+	}
+	if !strings.Contains(out, "parallel_case_1") || !strings.Contains(out, "parallel_case_2") {
+		t.Errorf("output does not contain fixture names:\n%s", out)
 	}
 }
