@@ -84,7 +84,7 @@ func TestAssertClaimableBalanceCreated(t *testing.T) {
 		for name, m := range map[string]string{
 			"v0": metaV0(t, changes),
 			"v1": metaV1(t, nil, changes),
-			"v3": metaV3WithTx(t, nil, nil, changes),
+			"v3": metaV3WithTx(t, changes),
 		} {
 			tb := faketb.New()
 			if !focus.AssertClaimableBalanceCreated(tb, m, testDest, 5_000_000) {

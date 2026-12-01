@@ -1015,17 +1015,17 @@ func TestAssertContractDataDurabilityPasses(t *testing.T) {
 	counter := scSymbol("counter")
 	cache := scSymbol("cache")
 
-	meta := metaV3WithTx(t, nil, nil, []xdr.LedgerEntryChange{
+	meta := metaV3WithTx(t, []xdr.LedgerEntryChange{
 		createdChange(contractDataEntry(t, contractID, counter, scU32(1), xdr.ContractDataDurabilityPersistent)),
 		createdChange(contractDataEntry(t, contractID, cache, scU32(2), xdr.ContractDataDurabilityTemporary)),
 	})
 
-	updated := metaV3WithTx(t, nil, nil, []xdr.LedgerEntryChange{
+	updated := metaV3WithTx(t, []xdr.LedgerEntryChange{
 		stateChange(contractDataEntry(t, contractID, counter, scU32(1), xdr.ContractDataDurabilityPersistent)),
 		updatedChange(contractDataEntry(t, contractID, counter, scU32(2), xdr.ContractDataDurabilityPersistent)),
 	})
 
-	restored := metaV3WithTx(t, nil, nil, []xdr.LedgerEntryChange{
+	restored := metaV3WithTx(t, []xdr.LedgerEntryChange{
 		restoredChange(contractDataEntry(t, contractID, counter, scU32(3), xdr.ContractDataDurabilityTemporary)),
 	})
 
@@ -1110,7 +1110,7 @@ func TestAssertContractDataDurabilityFailures(t *testing.T) {
 	counter := scSymbol("counter")
 	cache := scSymbol("cache")
 
-	meta := metaV3WithTx(t, nil, nil, []xdr.LedgerEntryChange{
+	meta := metaV3WithTx(t, []xdr.LedgerEntryChange{
 		createdChange(contractDataEntry(t, contractID, counter, scU32(1), xdr.ContractDataDurabilityPersistent)),
 		createdChange(contractDataEntry(t, contractID, cache, scU32(2), xdr.ContractDataDurabilityTemporary)),
 	})
@@ -1217,7 +1217,7 @@ func TestContractDataDurabilityRequiresFatalf(t *testing.T) {
 
 	contractID := constructorContractID(t, 0x12)
 	counter := scSymbol("counter")
-	meta := metaV3WithTx(t, nil, nil, []xdr.LedgerEntryChange{
+	meta := metaV3WithTx(t, []xdr.LedgerEntryChange{
 		createdChange(contractDataEntry(t, contractID, counter, scU32(1), xdr.ContractDataDurabilityPersistent)),
 	})
 

@@ -163,7 +163,7 @@ func instanceStorage(entries ...xdr.ScMapEntry) *xdr.ScMap {
 // transaction meta, which is where a real deployment transaction puts them.
 func deploymentMeta(t *testing.T, changes ...xdr.LedgerEntryChange) string {
 	t.Helper()
-	return metaV3WithTx(t, nil, nil, changes)
+	return metaV3WithTx(t, changes)
 }
 
 // richContract builds the deployment every passing test starts from: an owner
