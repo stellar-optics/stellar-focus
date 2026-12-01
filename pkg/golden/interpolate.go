@@ -83,7 +83,7 @@ func sub(a, b any) (int, error) {
 // timeOffset parses a duration string (or takes a time.Duration) and offsets the base time or current time.
 func timeOffset(args ...any) (string, error) {
 	var durationStr string
-	var base time.Time = time.Unix(0, 0).UTC() // Deterministic base time if not provided
+	base := time.Unix(0, 0).UTC() // Deterministic base time if not provided
 
 	if len(args) == 1 {
 		switch v := args[0].(type) {
@@ -91,7 +91,7 @@ func timeOffset(args ...any) (string, error) {
 			durationStr = v
 		case time.Duration:
 			return base.Add(v).Format(time.RFC3339),
-			nil
+				nil
 		default:
 			arrayVal, err := toInt(v)
 			if err == nil {
@@ -117,7 +117,7 @@ func timeOffset(args ...any) (string, error) {
 			durationStr = v
 		case time.Duration:
 			return base.Add(v).Format(time.RFC3339),
-			nil
+				nil
 		}
 	}
 
@@ -249,7 +249,7 @@ func interpolateTree(value any, data any) (any, error) {
 		for key := range typed {
 			keys = append(keys, key)
 		}
-	sort.Strings(keys)
+		sort.Strings(keys)
 		for _, key := range keys {
 			child := typed[key]
 			renderedKey, err := Interpolate(key, data)

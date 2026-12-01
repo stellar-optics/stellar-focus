@@ -254,7 +254,7 @@ func (g *Golden) assert(
 	extra []focus.Option,
 ) bool {
 	g.t.Helper()
-	b.Helper()
+	tb.Helper()
 	path := g.Path(name)
 
 	if Update() {
@@ -478,7 +478,7 @@ func (g *Golden) AssertAll(cases []Case) bool {
 
 	ignores, err := LoadIgnore(g.dir)
 	if err != nil {
-		tg.t.Errorf("golden: %v", err)
+		g.t.Errorf("golden: %v", err)
 		return false
 	}
 	cases, skipped := g.unignored(cases, ignores)
@@ -506,7 +506,7 @@ func (g *Golden) AssertAll(cases []Case) bool {
 	g.t.Errorf("%s", summary)
 	for _, r := range results {
 		for _, msg := range r.messages {
-			tg.t.Errorf("golden: %s failed:\n%s", r.label(len(results)), msg)
+			g.t.Errorf("golden: %s failed:\n%s", r.label(len(results)), msg)
 		}
 	}
 
@@ -515,7 +515,7 @@ func (g *Golden) AssertAll(cases []Case) bool {
 	var tableBuf bytes.Buffer
 	RenderSummaryTable(&tableBuf, results, failed)
 	if tableBuf.Len() > 0 {
-		tg.t.Errorf("%s", tableBuf.String())
+		g.t.Errorf("%s", tableBuf.String())
 	}
 
 	return false
@@ -532,7 +532,7 @@ func (g *Golden) AssertAllParallel(cases []Case) bool {
 
 	ignores, err := LoadIgnore(g.dir)
 	if err != nil {
-		tg.t.Errorf("golden: %v", err)
+		g.t.Errorf("golden: %v", err)
 		return false
 	}
 	cases, skipped := g.unignored(cases, ignores)
@@ -570,14 +570,14 @@ func (g *Golden) AssertAllParallel(cases []Case) bool {
 	g.t.Errorf("%s", summary)
 	for _, r := range results {
 		for _, msg := range r.messages {
-			tg.t.Errorf("golden: %s failed:\n%s", r.label(len(results)), msg)
+			g.t.Errorf("golden: %s failed:\n%s", r.label(len(results)), msg)
 		}
 	}
 
 	var tableBuf bytes.Buffer
 	RenderSummaryTable(&tableBuf, results, failed)
 	if tableBuf.Len() > 0 {
-		tg.t.Errorf("%s", tableBuf.String())
+		g.t.Errorf("%s", tableBuf.String())
 	}
 
 	return false
@@ -675,7 +675,7 @@ func tableSummary(results []caseResult, failed int) string {
 // be added by intercepting that channel.
 type recorder struct {
 	tb     focus.TB
-	errrs   []string
+	errs   []string
 	fatals []string
 }
 
@@ -888,7 +888,7 @@ var KnownPassphrases = map[string]string{
 }
 
 // PassphraseFor returns the passphrase of a known network, or an empty
-	// string for a network it does not recognise.
+// string for a network it does not recognise.
 func PassphraseFor(networkName string) string {
 	return KnownPassphrases[networkName]
 }
