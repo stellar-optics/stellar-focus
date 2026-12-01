@@ -50,12 +50,20 @@ const streamThreshold = 1 << 20 // 1 MiB
 var updateFlag = flag.Bool("focus.update", false,
 	"rewrite stellar-focus golden files instead of comparing against them")
 
+// pruneIgnoresFlag is registered on the default command line so any test binary
+// importing this package accepts -focus.prune-ignores.
+var pruneIgnoresFlag = flag.Bool("focus.prune-ignores", false,
+	"evaluate and warn about unused ignore rules in golden fixtures")
+
 // Update reports whether the suite was run with -focus.update.
 //
 // Tests rarely need this directly — Assert already honours the flag — but it
 // is exported for suites that generate fixtures in some other way and want to
 // follow the same convention.
 func Update() bool { return *updateFlag }
+
+// PruneIgnores reports whether the suite was run with -focus.prune-ignores.
+func PruneIgnores() bool { return *pruneIgnoresFlag }
 
 // FormatVersion identifies the golden file layout, so a future change can be
 // detected rather than silently misread.
@@ -102,19 +110,22 @@ type Provenance struct {
 
 // Golden compares values against golden files on disk.
 type Golden struct {
-	t                 focus.TB
-	dir               string
-	suffix            string
-	format            Format
-	opts              []focus.Option
-	noiseSuppression  bool
-	desc              string
-	typeHnt           string
-	vars              any
-	customNormalizers []NormalizerFunc
+	t                focus.TB
+	dir              string
+	suffix           string
+	format           Format
+	opts             []focus.Option
+	trackedRules     []*TrackedIgnoreRule
+	noiseSuppression bool
+	desc             string
+	typeHnt          string
+	vars             any
 	// diffContext is how many unchanged sibling fields a failure diff shows
 	// around each difference. nil means the focus default.
 	diffContext *int
+	// normalizers run over the decoded value tree before it is compared or
+	// written to a golden file. See WithCustomNormalizer.
+	normalizers []NormalizerFunc
 }
 
 // Opt configures a Golden.
@@ -292,6 +303,17 @@ func (g *Golden) assert(
 		typeName = want.Type
 	}
 
+	// A custom normalizer redacts or transforms parts of the decoded tree
+	// (an ephemeral salt, a user id) that should never be XDR-equal across
+	// runs, so the comparison itself has to move onto the normalized
+	// decoded tree instead of the raw XDR for this call.
+	if len(g.normalizers) > 0 {
+		return g.assertNormalized(tb, path, want, actual, typeName)
+	}
+	if len(g.trackedRules) > 0 {
+		g.checkTrackedRules(typeName, want.XDR, actual)
+	}
+
 	// The comparison is against the stored XDR, never the decoded rendering:
 	// the decoded form exists for humans reading diffs, and treating it as
 	// authoritative would make the assertion depend on lens's formatting.
@@ -304,7 +326,102 @@ func (g *Golden) assert(
 		// does not have to hold two full copies of the fixture in memory.
 		g.maybeStreamDiff(tb, path, want.XDR, actual, typeName)
 	}
+
+	if PruneIgnores() && len(g.trackedRules) > 0 {
+		stale := DetectStaleRules(g.trackedRules)
+		for _, r := range stale {
+			g.logf("%s", FormatStaleRuleWarning(r.Pattern, r.Location))
+		}
+		if Update() && len(stale) > 0 {
+			g.logf("%s", PruneReport(stale))
+		}
+	}
+
 	return ok
+}
+
+// assertNormalized compares want and actual on their normalized decoded
+// trees rather than on XDR equality, for a Golden configured with one or
+// more WithCustomNormalizer options. See normalize.go.
+func (g *Golden) assertNormalized(tb focus.TB, path string, want *Fixture, actual focus.Value, typeName string) bool {
+	g.t.Helper()
+	tb.Helper()
+
+	var wantTree any
+	if err := json.Unmarshal(want.Decoded, &wantTree); err != nil {
+		tb.Errorf("golden: decoding stored fixture %s for custom normalization: %v", path, err)
+		return false
+	}
+	gotFixture, err := Build(actual, typeName, "", nil)
+	if err != nil {
+		tb.Errorf("golden: encoding actual value for custom normalization: %v", err)
+		return false
+	}
+	var gotTree any
+	if err := json.Unmarshal(gotFixture.Decoded, &gotTree); err != nil {
+		tb.Errorf("golden: decoding actual value for custom normalization: %v", err)
+		return false
+	}
+
+	wantTree = applyNormalizers("", wantTree, g.normalizers)
+	gotTree = applyNormalizers("", gotTree, g.normalizers)
+
+	wantJSON, err := json.MarshalIndent(wantTree, "", "  ")
+	if err != nil {
+		tb.Errorf("golden: rendering normalized fixture %s: %v", path, err)
+		return false
+	}
+	gotJSON, err := json.MarshalIndent(gotTree, "", "  ")
+	if err != nil {
+		tb.Errorf("golden: rendering normalized actual value: %v", err)
+		return false
+	}
+	if bytes.Equal(wantJSON, gotJSON) {
+		return true
+	}
+
+	tb.Errorf("golden: %s is out of date after custom normalization.\n"+
+		"want:\n%s\n\ngot:\n%s\n\n"+
+		"If the change above is intended, re-record it with:\n\n    go test ./... -focus.update\n",
+		path, wantJSON, gotJSON)
+	return false
+}
+
+func (g *Golden) trackIgnoreRule(pattern, location string) {
+	g.trackedRules = append(g.trackedRules, &TrackedIgnoreRule{
+		Pattern:  pattern,
+		Location: location,
+		Hits:     0,
+	})
+}
+
+// TrackedRules returns the ignore rules tracked by this Golden instance.
+func (g *Golden) TrackedRules() []*TrackedIgnoreRule {
+	return g.trackedRules
+}
+
+// checkTrackedRules evaluates differences between stored and fresh payloads and counts rule hits.
+func (g *Golden) checkTrackedRules(typeName, wantXDR string, actual focus.Value) {
+	stored, err1 := lens.DecodeAs(wantXDR, typeName)
+	encodedActual, _, encErr := focus.Encode(actual, typeName)
+	if encErr != nil {
+		return
+	}
+	fresh, err2 := lens.DecodeAs(encodedActual, typeName)
+	if err1 != nil || err2 != nil {
+		return
+	}
+	diff, err := lens.Diff(stored, fresh)
+	if err != nil || len(diff.Changes) == 0 {
+		return
+	}
+	for _, ch := range diff.Changes {
+		for _, r := range g.trackedRules {
+			if focus.MatchPath(r.Pattern, ch.Path) {
+				r.Hits++
+			}
+		}
+	}
 }
 
 // maybeStreamDiff emits a streaming diff when the serialized fixture exceeds
@@ -425,9 +542,17 @@ func (g *Golden) write(path string, actual focus.Value, description string) erro
 	if err != nil {
 		return err
 	}
-	fixture.Decoded, err = normalizeDecoded(fixture.Decoded, g.customNormalizers)
-	if err != nil {
-		return fmt.Errorf("normalizing decoded fixture: %w", err)
+	if len(g.normalizers) > 0 {
+		var tree any
+		if err := json.Unmarshal(fixture.Decoded, &tree); err != nil {
+			return fmt.Errorf("normalizing decoded form of %s: %w", path, err)
+		}
+		tree = applyNormalizers("", tree, g.normalizers)
+		normalized, err := json.Marshal(tree)
+		if err != nil {
+			return fmt.Errorf("normalizing decoded form of %s: %w", path, err)
+		}
+		fixture.Decoded = normalized
 	}
 	return SaveAs(path, fixture, g.format)
 }

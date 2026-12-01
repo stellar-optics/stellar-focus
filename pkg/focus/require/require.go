@@ -530,6 +530,13 @@ func ContractOwner(t focus.TB, meta focus.Value, contractID, wantOwner string) {
 	focus.AssertContractOwner(fatal(t), meta, contractID, wantOwner)
 }
 
+// ContractInstanceOwner is focus.AssertContractInstanceOwner, stopping the test
+// on failure.
+func ContractInstanceOwner(t focus.TestingT, metaInput any, contractID, wantOwnerAddress string, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertContractInstanceOwner(fatal(t), metaInput, contractID, wantOwnerAddress, opts...)
+}
+
 // ContractAuthValid is focus.AssertContractAuthValid, stopping the test on
 // failure.
 func ContractAuthValid(t focus.TB, envelope focus.Value, expectedInvoker string, expectedCall focus.ContractCall) {
@@ -613,6 +620,19 @@ func SignersEqual(t focus.TB, meta, account focus.Value, want map[string]uint32)
 func ThresholdsEqual(t focus.TB, meta, account, want focus.Value) {
 	t.Helper()
 	focus.AssertThresholdsEqual(fatal(t), meta, account, want)
+}
+
+// HashSigner is focus.AssertHashSigner, stopping the test on failure.
+func HashSigner(t focus.TestingT, opOrEntry any, hash [32]byte, wantWeight uint32, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertHashSigner(fatal(t), opOrEntry, hash, wantWeight, opts...)
+}
+
+// PreAuthTxSigner is focus.AssertPreAuthTxSigner, stopping the test on
+// failure.
+func PreAuthTxSigner(t focus.TestingT, opOrEntry any, txHash [32]byte, wantWeight uint32, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertPreAuthTxSigner(fatal(t), opOrEntry, txHash, wantWeight, opts...)
 }
 
 // FailedOperations is focus.AssertFailedOperations, stopping the test on
@@ -712,6 +732,20 @@ func ClaimableBalanceCreated(t focus.TB, meta, claimant focus.Value, amount int6
 	focus.AssertClaimableBalanceCreated(fatal(t), meta, claimant, amount)
 }
 
+// ClaimableBalanceID is focus.AssertClaimableBalanceID, stopping the test on
+// failure.
+func ClaimableBalanceID(t focus.TB, result xdr.OperationResult, wantID focus.Value, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertClaimableBalanceID(fatal(t), result, wantID, opts...)
+}
+
+// ContractWasmHash is focus.AssertContractWasmHash, stopping the test on
+// failure.
+func ContractWasmHash(t focus.TB, op xdr.Operation, wantHash [32]byte, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertContractWasmHash(fatal(t), op, wantHash, opts...)
+}
+
 // AccountDataEqual is focus.AssertAccountDataEqual, stopping the test on
 // failure.
 func AccountDataEqual(t focus.TB, meta focus.Value, key string, value focus.Value) {
@@ -735,9 +769,9 @@ func AccountDataDeleted(t focus.TB, meta focus.Value, key string) {
 
 // LiquidityPoolDeposit is focus.AssertLiquidityPoolDeposit, stopping the test
 // on failure.
-func LiquidityPoolDeposit(t focus.TB, meta, pool focus.Value, want focus.PoolChange) {
+func LiquidityPoolDeposit(t focus.TB, input focus.Value, args ...any) {
 	t.Helper()
-	focus.AssertLiquidityPoolDeposit(fatal(t), meta, pool, want)
+	focus.AssertLiquidityPoolDeposit(fatal(t), input, args...)
 }
 
 // LiquidityPoolWithdrawal is focus.AssertLiquidityPoolWithdrawal, stopping the
@@ -757,6 +791,20 @@ func OfferCreated(t focus.TB, meta focus.Value, want focus.Offer) {
 func TradeExecuted(t focus.TB, value focus.Value, want focus.Trade) {
 	t.Helper()
 	focus.AssertTradeExecuted(fatal(t), value, want)
+}
+
+// TradeVolume is focus.AssertTradeVolume, stopping the test on failure.
+func TradeVolume(
+	t focus.TestingT,
+	resultInput any,
+	sellerAccount string,
+	soldAsset, boughtAsset string,
+	wantSoldAmount, wantBoughtAmount int64,
+	opts ...focus.Option,
+) {
+	t.Helper()
+	focus.AssertTradeVolume(fatal(t), resultInput, sellerAccount, soldAsset, boughtAsset,
+		wantSoldAmount, wantBoughtAmount, opts...)
 }
 
 // Snapshot is focus.AssertSnapshot, stopping the test on failure.
@@ -890,6 +938,29 @@ func FootprintContains(t focus.TB, envelope focus.Value, readOnlyKeys, readWrite
 func SignerWeight(t focus.TestingT, opOrEntry any, signerKey string, wantWeight uint32, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertSignerWeight(fatal(t), opOrEntry, signerKey, wantWeight, opts...)
+}
+
+// LiquidityPoolWithdraw is focus.AssertLiquidityPoolWithdraw, stopping the
+// test on failure.
+func LiquidityPoolWithdraw(
+	t focus.TB, op xdr.Operation, poolID xdr.PoolId, shares xdr.Int64, minA, minB xdr.Int64, opts ...focus.Option,
+) {
+	t.Helper()
+	focus.AssertLiquidityPoolWithdraw(fatal(t), op, poolID, shares, minA, minB, opts...)
+}
+
+// LedgerCloseMetaProtocol is focus.AssertLedgerCloseMetaProtocol, stopping
+// the test on failure.
+func LedgerCloseMetaProtocol(t focus.TB, meta xdr.LedgerCloseMeta, wantProtocol uint32, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertLedgerCloseMetaProtocol(fatal(t), meta, wantProtocol, opts...)
+}
+
+// LedgerCloseTime is focus.AssertLedgerCloseTime, stopping the test on
+// failure.
+func LedgerCloseTime(t focus.TB, meta xdr.LedgerCloseMeta, minUnix, maxUnix int64, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertLedgerCloseTime(fatal(t), meta, minUnix, maxUnix, opts...)
 }
 
 // AccountThresholds is focus.AssertAccountThresholds, stopping the test on failure.
