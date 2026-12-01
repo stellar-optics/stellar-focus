@@ -3,9 +3,11 @@ package golden_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1020,6 +1022,84 @@ func TestAssertAllSummaryTableOnFailure(t *testing.T) {
 	}
 	if !strings.Contains(out, "Run 'go test -focus.update' to accept new values.") {
 		t.Errorf("output does not contain re-record hint:\n%s", out)
+	}
+}
+
+// recordingRunner wraps *testing.T and records the subtest names a parallel
+// table asks it to run.
+type recordingRunner struct {
+	*testing.T
+	mu    sync.Mutex
+	names []string
+}
+
+func (r *recordingRunner) Run(name string, f func(*testing.T)) bool {
+	r.mu.Lock()
+	r.names = append(r.names, name)
+	r.mu.Unlock()
+	return r.T.Run(name, f)
+}
+
+func (r *recordingRunner) recordedNames() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.names...)
+}
+
+// TestAssertAllParallelUsesSubtestsWhenSupported checks that a parallel table
+// runs as a subtest group when the test value supports Run, which is what lets
+// go test name the work and schedule it with t.Parallel.
+func TestAssertAllParallelUsesSubtestsWhenSupported(t *testing.T) {
+	dir := t.TempDir()
+	writeGolden(t, dir, "parallel_a", buildEnvelope(t, 100))
+	writeGolden(t, dir, "parallel_b", buildEnvelope(t, 200))
+
+	runner := &recordingRunner{T: t}
+	g := golden.New(runner, golden.WithDir(dir))
+	cases := []golden.Case{
+		{Name: "parallel_a", Value: buildEnvelope(t, 100)},
+		{Name: "parallel_b", Value: buildEnvelope(t, 200)},
+	}
+	if !g.AssertAllParallel(cases) {
+		t.Fatalf("AssertAllParallel() failed for matching fixtures")
+	}
+	names := runner.recordedNames()
+	if len(names) != 1 || names[0] != "golden table" {
+		t.Fatalf("subtest group names = %v, want [golden table]", names)
+	}
+}
+
+// TestAssertAllParallelTracksIgnoreRulesConcurrently exercises the goroutine
+// fallback with shared tracked-rule state. Run under -race, it guards the
+// result collector and hit counter used by parallel tables.
+func TestAssertAllParallelTracksIgnoreRulesConcurrently(t *testing.T) {
+	const casesCount = 16
+
+	dir := t.TempDir()
+	tb := faketb.New()
+	g := golden.New(tb, golden.WithDir(dir),
+		golden.WithNoiseSuppression(false),
+		golden.WithIgnorePaths("**.SeqNum"))
+
+	cases := make([]golden.Case, 0, casesCount)
+	for i := 0; i < casesCount; i++ {
+		name := fmt.Sprintf("parallel_%02d", i)
+		writeGolden(t, dir, name, buildEnvelopeSeq(t, int64(100+i), 100))
+		cases = append(cases, golden.Case{
+			Name:  name,
+			Value: buildEnvelopeSeq(t, int64(200+i), 100),
+		})
+	}
+
+	if !g.AssertAllParallel(cases) {
+		t.Fatalf("AssertAllParallel() failed although every case was ignored:\n%s", tb.Output())
+	}
+	rules := g.TrackedRules()
+	if len(rules) != 1 {
+		t.Fatalf("TrackedRules() returned %d rules, want 1", len(rules))
+	}
+	if rules[0].Hits != casesCount {
+		t.Errorf("tracked rule hits = %d, want %d", rules[0].Hits, casesCount)
 	}
 }
 
