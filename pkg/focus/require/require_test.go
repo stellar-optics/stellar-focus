@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
@@ -15,7 +16,7 @@ import (
 
 func fixture(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", name))
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "pkg", "fuzz", "testdata", name))
 	if err != nil {
 		t.Fatalf("reading %s: %v", name, err)
 	}
@@ -100,8 +101,21 @@ func TestEveryMirrorReportsFatally(t *testing.T) {
 		{"SimulationResourcesWithin", func(tb *faketb.TB) { require.SimulationResourcesWithin(tb, "bad", 1, 1) }},
 		{"EventEmitted", func(tb *faketb.TB) { require.EventEmitted(tb, "bad", focusEvent()) }},
 		{"EventCount", func(tb *faketb.TB) { require.EventCount(tb, "bad", 1) }},
+		{"EventsEqual", func(tb *faketb.TB) { require.EventsEqual(tb, "bad", []focus.Event{}) }},
+		{"Payment", func(tb *faketb.TB) { require.Payment(tb, "bad", 0, "G", 1, "native") }},
+		{"CreateAccount", func(tb *faketb.TB) { require.CreateAccount(tb, "bad", 0, "G", 1) }},
+		{"ChangeTrust", func(tb *faketb.TB) { require.ChangeTrust(tb, "bad", 0, "native", 1) }},
+		{"SorobanResources", func(tb *faketb.TB) { require.SorobanResources(tb, "bad", 1, 1, 1) }},
+		{"ResourceFee", func(tb *faketb.TB) { require.ResourceFee(tb, "bad", 1) }},
 		{"ReturnValue", func(tb *faketb.TB) { require.ReturnValue(tb, "bad", "x") }},
 		{"ContractTrapped", func(tb *faketb.TB) { require.ContractTrapped(tb, "bad") }},
+		{"ContractAuthValid", func(tb *faketb.TB) {
+			require.ContractAuthValid(tb, env,
+				"GCJNHFXJEQEY54NPKU4DBMT5WOBJUHMYSFBDAQF4OMTEGJN4BQU7ZST6", focus.ContractCall{})
+		}},
+		{"ContractTrappedWith", func(tb *faketb.TB) {
+			require.ContractTrappedWith(tb, "bad", "Error(Contract, #4)")
+		}},
 		{"EntryCreated", func(tb *faketb.TB) { require.EntryCreated(tb, "bad", "bad") }},
 		{"EntryModified", func(tb *faketb.TB) { require.EntryModified(tb, "bad", "bad") }},
 		{"EntryDeleted", func(tb *faketb.TB) { require.EntryDeleted(tb, "bad", "bad") }},
@@ -109,8 +123,14 @@ func TestEveryMirrorReportsFatally(t *testing.T) {
 		{"TrustlineModified", func(tb *faketb.TB) { require.TrustlineModified(tb, "bad", "G", "native", 0) }},
 		{"SignersEqual", func(tb *faketb.TB) { require.SignersEqual(tb, "bad", "G", nil) }},
 		{"ThresholdsEqual", func(tb *faketb.TB) { require.ThresholdsEqual(tb, "bad", "G", focus.Thresholds{}) }},
+		{"HashSigner", func(tb *faketb.TB) { require.HashSigner(tb, "bad", [32]byte{}, 1) }},
+		{"PreAuthTxSigner", func(tb *faketb.TB) { require.PreAuthTxSigner(tb, "bad", [32]byte{}, 1) }},
 		{"TimeboundsValid", func(tb *faketb.TB) { require.TimeboundsValid(tb, env, 1, 2) }},
 		{"LedgerboundsValid", func(tb *faketb.TB) { require.LedgerboundsValid(tb, env, 1, 0) }},
+		{"TimeBounds", func(tb *faketb.TB) { require.TimeBounds(tb, env, 1, 2) }},
+		{"TimeBoundsWindow", func(tb *faketb.TB) { require.TimeBoundsWindow(tb, env, time.Minute) }},
+		{"NoTimeBounds", func(tb *faketb.TB) { require.NoTimeBounds(tb, "bad") }},
+		{"LedgerBounds", func(tb *faketb.TB) { require.LedgerBounds(tb, env, 1, 0) }},
 		{"MemoTextEqual", func(tb *faketb.TB) { require.MemoTextEqual(tb, env, "nope") }},
 		{"MemoIDEqual", func(tb *faketb.TB) { require.MemoIDEqual(tb, env, 7) }},
 		{"MemoHashEqual", func(tb *faketb.TB) { require.MemoHashEqual(tb, env, "00") }},
@@ -123,6 +143,25 @@ func TestEveryMirrorReportsFatally(t *testing.T) {
 		}},
 		{"SignatureThreshold", func(tb *faketb.TB) {
 			require.SignatureThreshold(tb, env, 1, "GCJNHFXJEQEY54NPKU4DBMT5WOBJUHMYSFBDAQF4OMTEGJN4BQU7ZST6")
+		}},
+		{"SignatureHints", func(tb *faketb.TB) {
+			require.SignatureHints(tb, env, [4]byte{0xde, 0xad, 0xbe, 0xef})
+		}},
+		{"SignedBy", func(tb *faketb.TB) {
+			require.SignedBy(tb, env, "GCJNHFXJEQEY54NPKU4DBMT5WOBJUHMYSFBDAQF4OMTEGJN4BQU7ZST6")
+		}},
+		{"ContractError", func(tb *faketb.TB) {
+			require.ContractError(tb, "bad", xdr.ScErrorTypeSceContract, 4)
+		}},
+		{"MemoText", func(tb *faketb.TB) { require.MemoText(tb, env, "nope") }},
+		{"MemoID", func(tb *faketb.TB) { require.MemoID(tb, env, 7) }},
+		{"MemoHash", func(tb *faketb.TB) { require.MemoHash(tb, env, [32]byte{}) }},
+		{"NoMemo", func(tb *faketb.TB) { require.NoMemo(tb, "bad") }},
+		{"OperationSourceAccount", func(tb *faketb.TB) {
+			require.OperationSourceAccount(tb, env, 0, "GWRONG")
+		}},
+		{"FeeBumpInner", func(tb *faketb.TB) {
+			require.FeeBumpInner(tb, "bad", func(focus.Value) bool { return false })
 		}},
 	}
 
@@ -159,6 +198,10 @@ func TestMirrorsStaySilentOnSuccess(t *testing.T) {
 	require.OperationTypes(tb, env, "payment")
 	require.OperationSequence(tb, env, []xdr.OperationType{xdr.OperationTypePayment})
 	require.TimeboundsValid(tb, env, 0, 0)
+	require.Payment(tb, env, 0, "GAPB7YMUQ6MPQ23PTFDNBZP7HGGTZPI2DT5JJURUOIXNPLGHW2O3WYXZ", 100, "native")
+	require.TimeBounds(tb, env, 0, 0)
+	require.NoTimeBounds(tb, env)
+	require.LedgerBounds(tb, env, 0, 0)
 
 	if tb.Failed() {
 		t.Errorf("a passing assertion reported a failure:\n%s", tb.Output())
@@ -194,6 +237,78 @@ func TestMessagesMatchTheAssertPackage(t *testing.T) {
 		if !strings.Contains(msg, want) {
 			t.Errorf("require lost %q from the message:\n%s", want, msg)
 		}
+	}
+}
+
+// TestGroupReportsEveryFailureBeforeStopping is the reason Group exists: a
+// group of related field checks reports all of its mismatches in one run and
+// then stops the test, so downstream logic never sees a value that failed a
+// prerequisite.
+func TestGroupReportsEveryFailureBeforeStopping(t *testing.T) {
+	t.Parallel()
+
+	env := envelope(t, 100)
+	tb := faketb.New()
+
+	require.Group(tb, func(g focus.TB) {
+		focus.AssertFee(g, env, 999)
+		focus.AssertSourceAccount(g, env, "GWRONG")
+		focus.AssertOperationCount(g, env, 9)
+		focus.AssertMemo(g, env, "text: invoice-42")
+	})
+
+	if got := tb.ErrorCount(); got != 4 {
+		t.Errorf("Group reported %d errors, want 4; every assertion must be flushed:\n%s",
+			got, tb.Output())
+	}
+	if !tb.FatalfCalled() {
+		t.Error("Group did not stop the test after reporting its failures")
+	}
+	if fatal := tb.LastFatal(); fatal != "group assertions failed" {
+		t.Errorf("Group fatal message = %q, want %q", fatal, "group assertions failed")
+	}
+
+	out := tb.Output()
+	for _, want := range []string{"AssertFee", "AssertSourceAccount", "AssertOperationCount", "AssertMemo"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("Group lost the %s failure:\n%s", want, out)
+		}
+	}
+}
+
+// TestGroupStaysSilentOnSuccess guards against a group that stops the test
+// even when every assertion passed.
+func TestGroupStaysSilentOnSuccess(t *testing.T) {
+	t.Parallel()
+
+	env := envelope(t, 100)
+	tb := faketb.New()
+
+	require.Group(tb, func(g focus.TB) {
+		focus.AssertFee(g, env, 100)
+		focus.AssertSourceAccount(g, env, "GCJNHFXJEQEY54NPKU4DBMT5WOBJUHMYSFBDAQF4OMTEGJN4BQU7ZST6")
+		focus.AssertOperationCount(g, env, 1)
+		focus.AssertNoMemo(g, env)
+	})
+
+	if tb.Failed() {
+		t.Errorf("a passing group reported a failure:\n%s", tb.Output())
+	}
+}
+
+// TestGroupPassesThroughTheTestName checks that the TB handed to the closure
+// still behaves like the caller's test, apart from failure handling.
+func TestGroupPassesThroughTheTestName(t *testing.T) {
+	t.Parallel()
+
+	tb := faketb.New()
+	tb.TestName = "TestSomethingSpecific"
+
+	var name string
+	require.Group(tb, func(g focus.TB) { name = g.Name() })
+
+	if name != tb.TestName {
+		t.Errorf("group TB Name() = %q, want %q", name, tb.TestName)
 	}
 }
 

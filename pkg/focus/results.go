@@ -25,7 +25,7 @@ func AssertSucceeded(t TB, result Value) bool {
 		return false
 	}
 	if !s.Outcome.Success {
-		t.Errorf("AssertSucceeded: transaction failed\n%s", indent(explainOutcome(s), "  "))
+		t.Errorf("AssertSucceeded: transaction failed\n%s", indent(explainOutcome(s)))
 		return false
 	}
 	return true
@@ -47,6 +47,33 @@ func AssertFailed(t TB, result Value) bool {
 		return false
 	}
 	return true
+}
+
+// ResultCodeInfo describes a protocol result code.
+type ResultCodeInfo struct {
+	// Code is the short string form of the code, such as "tx_bad_seq".
+	Code string
+	// Summary is the plain-English explanation.
+	Summary string
+	// Hint is an actionable hint, or empty if none.
+	Hint string
+}
+
+// ValidateResultCode checks whether a result code string is valid and returns
+// its information. This is useful for developers writing custom test assertions,
+// fixture generators, or mock response helpers.
+//
+// The code is validated via lens.ReasonByCode. If the code is not recognized,
+// the second return value is false.
+func ValidateResultCode(code string) (ResultCodeInfo, bool) {
+	if info, ok := lens.ReasonByCode(code); ok {
+		return ResultCodeInfo{
+			Code:    info.Code,
+			Summary: info.Summary,
+			Hint:    info.Hint,
+		}, true
+	}
+	return ResultCodeInfo{}, false
 }
 
 // AssertResultCode checks the transaction-level result code, such as
@@ -101,7 +128,7 @@ func AssertOperationSucceeded(t TB, result Value, index int) bool {
 	}
 	if !op.Result.Success {
 		t.Errorf("AssertOperationSucceeded: operation %d%s failed with %q\n\n  %s\n%s",
-			index, opLabel(op.Type), op.Result.Code, describeReason(*op.Result), indent(explainOutcome(s), "  "))
+			index, opLabel(op.Type), op.Result.Code, describeReason(*op.Result), indent(explainOutcome(s)))
 		return false
 	}
 	return true
@@ -162,7 +189,7 @@ func AssertFailedOperations(t TB, result Value, want ...int) bool {
 		return true
 	}
 	t.Errorf("AssertFailedOperations: operations %v failed, want %v\n%s",
-		got, want, indent(explainOutcome(s), "  "))
+		got, want, indent(explainOutcome(s)))
 	return false
 }
 
