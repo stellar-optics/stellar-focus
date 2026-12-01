@@ -29,6 +29,11 @@ func Validate(f *Fixture) error {
 	return ValidateFixtureSchema(f, false)
 }
 
+// validateFixtureJSON checks a JSON-encoded fixture against the embedded schema.
+func validateFixtureJSON(data []byte) error {
+	return ValidateFixtureSchema(data, false)
+}
+
 // ValidateFixtureSchema validates raw or struct fixture data against the embedded
 // fixture.schema.json, supporting strict mode where unknown fields are disallowed
 // and required top-level attributes (version, type, payload/xdr, metadata, etc.) are verified.
@@ -65,10 +70,9 @@ func ValidateFixtureSchema(input any, strict bool) error {
 	}
 
 	var schema schemaNode
-	if err := json.Unmarshal(fixtureSchemaJSON, &schema);
-		err != nil {
-			return fmt.Errorf("loading embedded fixture schema: %w", err)
-		}
+	if err := json.Unmarshal(fixtureSchemaJSON, &schema); err != nil {
+		return fmt.Errorf("loading embedded fixture schema: %w", err)
+	}
 
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()

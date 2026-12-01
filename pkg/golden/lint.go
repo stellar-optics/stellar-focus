@@ -131,7 +131,19 @@ func parseForLint(path string, raw []byte) (*Fixture, []LintError) {
 
 	var problems []LintError
 
-	// Run strict schema validation against fixture.schema.json
+	for field := range doc {
+		if !fixtureFields[field] {
+			problems = append(problems, LintError{
+				Field:   field,
+				Message: "is not a field of a fixture",
+				Line:    lineOfField(raw, field),
+			})
+		}
+	}
+
+	// Run strict schema validation against fixture.schema.json. Unknown
+	// top-level fields are already reported above with a clearer message, so
+	// the schema error for one of those is skipped.
 	if err := ValidateFixtureSchema(raw, true); err != nil {
 		errStr := err.Error()
 		field := ""
@@ -146,34 +158,23 @@ func parseForLint(path string, raw []byte) (*Fixture, []LintError) {
 				}
 			}
 		}
-		line := 0
-		if field != "" {
-			line = lineOfField(raw, strings.Split(field, ".")[0])
+		duplicate := false
+		for _, p := range problems {
+			if field != "" && p.Field == field {
+				duplicate = true
+				break
+			}
 		}
-		problems = append(problems, LintError{
-			Field:   field,
-			Message: errStr,
-			Line:    line,
-		})
-	}
-
-	for field := range doc {
-		if !fixtureFields[field] {
-			// Avoid duplicate reporting if schema validation already caught it
-			found := false
-			for _, p := range problems {
-				if p.Field == field {
-					found = true
-					break
-				}
+		if !duplicate {
+			line := 0
+			if field != "" {
+				line = lineOfField(raw, strings.Split(field, ".")[0])
 			}
-			if !found {
-				problems = append(problems, LintError{
-					Field:   field,
-					Message: "is not a field of a fixture",
-					Line:    lineOfField(raw, field),
-				})
-			}
+			problems = append(problems, LintError{
+				Field:   field,
+				Message: errStr,
+				Line:    line,
+			})
 		}
 	}
 
