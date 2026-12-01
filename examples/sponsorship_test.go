@@ -89,7 +89,7 @@ func ledgerKeyToFocus(t *testing.T, key xdr.LedgerKey) focus.Value {
 func ledgerEntryChangeCreated(t *testing.T, entry xdr.LedgerEntry) xdr.LedgerEntryChange {
 	t.Helper()
 	return xdr.LedgerEntryChange{
-		Type: xdr.LedgerEntryChangeTypeLedgerEntryCreated,
+		Type:    xdr.LedgerEntryChangeTypeLedgerEntryCreated,
 		Created: &entry,
 	}
 }
@@ -99,7 +99,7 @@ func ledgerEntryChangeCreated(t *testing.T, entry xdr.LedgerEntry) xdr.LedgerEnt
 func ledgerEntryChangeUpdated(t *testing.T, entry xdr.LedgerEntry) xdr.LedgerEntryChange {
 	t.Helper()
 	return xdr.LedgerEntryChange{
-		Type: xdr.LedgerEntryChangeTypeLedgerEntryUpdated,
+		Type:    xdr.LedgerEntryChangeTypeLedgerEntryUpdated,
 		Updated: &entry,
 	}
 }
