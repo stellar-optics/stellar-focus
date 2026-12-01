@@ -1045,6 +1045,8 @@ go test -v ./examples/...
 - [Fake Test Harness Guide](docs/contributing/fake_test_harness.md) — How `stellar-focus` tests its own assertion messages using `faketb` and `fakesource`, and how to adopt the patterns in downstream projects.
 - [CI/CD Integration Playbook](docs/ci/integration_playbook.md) — GitHub Actions and GitLab CI configurations for `focus verify`, exit-code handling, caching, and PR comment summaries.
 - [Inflation and Fee-Pool Guide](docs/guides/inflation_and_fee_pool.md) — Asserting on inflation payouts and ledger fee-pool balance movements for historical indexers and test networks.
+- [Offline Fixture Encoding Guide](docs/guides/offline_fixture_encoding.md) — Generate canonical golden fixtures from raw base64 or hex XDR payloads without touching the network, using `focus encode` or `focus.Encode` in Go tests.
+- [State Archival Testing Guide](docs/guides/state_archival_testing.md) — Build TTL `LedgerKey`s, assert on `liveUntilLedgerSeq` changes in `TransactionMeta`, and verify rent fees charged during `RestoreFootprintOp`.
 
 
 ## Fuzzing

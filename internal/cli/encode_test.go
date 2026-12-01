@@ -248,3 +248,46 @@ func TestEncodeWritesIntoAMissingDirectory(t *testing.T) {
 		t.Errorf("the fixture was not written: %v", err)
 	}
 }
+
+// TestEncodeHexAndBase64ProduceSameFixture verifies the automatic format
+// detection described in docs/guides/offline_fixture_encoding.md: a hex
+// payload and its base64 equivalent must produce identical fixtures.
+// This guards the offline-encoding contract: developers can supply whatever
+// form appears in their debug logs and expect the same canonical output.
+func TestEncodeHexAndBase64ProduceSameFixture(t *testing.T) {
+	xdrBase64 := fixtureXDR(t, "tx_failed.env.txt")
+	raw, err := base64Decode(xdrBase64)
+	if err != nil {
+		t.Fatalf("decoding fixture as base64: %v", err)
+	}
+	hexPayload := hex.EncodeToString(raw)
+
+	dir := t.TempDir()
+	pathFromBase64 := filepath.Join(dir, "from_base64.golden.json")
+	pathFromHex := filepath.Join(dir, "from_hex.golden.json")
+
+	if _, _, err := run(t, "encode", xdrBase64,
+		"--type", "TransactionEnvelope", "--out", pathFromBase64); err != nil {
+		t.Fatalf("encode base64: %v", err)
+	}
+	if _, _, err := run(t, "encode", hexPayload,
+		"--type", "TransactionEnvelope", "--out", pathFromHex); err != nil {
+		t.Fatalf("encode hex: %v", err)
+	}
+
+	fixtureFromBase64, err := golden.Load(pathFromBase64)
+	if err != nil {
+		t.Fatalf("loading base64 fixture: %v", err)
+	}
+	fixtureFromHex, err := golden.Load(pathFromHex)
+	if err != nil {
+		t.Fatalf("loading hex fixture: %v", err)
+	}
+
+	if fixtureFromBase64.XDR != fixtureFromHex.XDR {
+		t.Error("hex and base64 payloads produced different XDR fields in the fixture")
+	}
+	if fixtureFromBase64.Type != fixtureFromHex.Type {
+		t.Errorf("type mismatch: base64=%q hex=%q", fixtureFromBase64.Type, fixtureFromHex.Type)
+	}
+}
