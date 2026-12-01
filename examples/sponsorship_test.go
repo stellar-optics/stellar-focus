@@ -1,12 +1,13 @@
-package main
+package examples_test
 
 import (
 	"strings"
 	"testing"
 
 	"github.com/stellar/go-stellar-sdk/xdr"
-	"github.com/stellar-optics/stellar-focus/pkg/focus"
+
 	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focus"
 )
 
 // test constants (from the project's helpers_test.go)
