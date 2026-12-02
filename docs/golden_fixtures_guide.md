@@ -165,13 +165,15 @@ focus golden resolve --candidate updates/ testdata/
 
 ---
 
-## Compression (`.golden.json.gz`) & Schema Validation
+## Compression (`.golden.json.gz` / `.golden.json.zst`) & Schema Validation
 
 ### Compressed Fixtures
-For large transaction streams or Soroban contract states with thousands of events, fixtures can be compressed with gzip:
+For large transaction streams or Soroban contract states with thousands of events, fixtures can be compressed with gzip or zstd:
 
-- Name your fixture with a `.golden.json.gz` suffix.
-- `pkg/golden` transparently decompresses on read and compresses on write.
+- Name your fixture with a `.golden.json.gz` suffix for gzip, or `.golden.json.zst` for zstd.
+- `pkg/golden` transparently decompresses on read and compresses on write; detection is by magic bytes, so a renamed fixture still loads.
+- Assertions find a compressed fixture under its usual name, so compressing a repository's fixtures needs no test changes.
+- Compression is deterministic: the same content always produces the same bytes, so a re-record does not churn.
 - Normalizes CRLF and LF across Windows, macOS, and Linux to maintain byte-identical results.
 
 ### Schema Validation

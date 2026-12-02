@@ -526,6 +526,44 @@ func TestResolveKeepsCompressedGoldenCompressed(t *testing.T) {
 	}
 }
 
+// TestResolveKeepsZstdGoldenCompressed covers the zstd storage form end to
+// end: the fixture is found in the directory, matched to a plain proposal by
+// name, and written back compressed.
+func TestResolveKeepsZstdGoldenCompressed(t *testing.T) {
+	t.Parallel()
+
+	goldenDir := t.TempDir()
+	candidateDir := t.TempDir()
+	stored := testEnvelope(t, "tx_failed.env.txt")
+	proposed := testEnvelope(t, "tx_success.env.txt")
+	saveFixture(t, goldenDir, "env.golden.json.zst", stored)
+	saveFixture(t, candidateDir, "env.golden.json", proposed)
+
+	out, errOut, err := resolve(t, "y\n", candidateDir, goldenDir)
+	if err != nil {
+		t.Fatalf("resolveGoldenUpdates() error = %v\n%s", err, errOut)
+	}
+	if !strings.Contains(out, "1 accepted") {
+		t.Errorf("proposal was not accepted:\n%s", out)
+	}
+
+	target := filepath.Join(goldenDir, "env.golden.json.zst")
+	raw, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatalf("reading %s: %v", target, err)
+	}
+	if !bytes.HasPrefix(raw, []byte{0x28, 0xb5, 0x2f, 0xfd}) {
+		t.Error("accepting into a zstd repository wrote uncompressed bytes")
+	}
+	loaded, err := golden.Load(target)
+	if err != nil {
+		t.Fatalf("Load(): %v", err)
+	}
+	if loaded.XDR != proposed {
+		t.Error("the proposal did not land in the compressed golden file")
+	}
+}
+
 // TestResolveReportsEmptyInputs keeps both sides of the resolution from
 // silently matching nothing.
 func TestResolveReportsEmptyInputs(t *testing.T) {

@@ -111,7 +111,7 @@ func (f Format) DefaultSuffix() string {
 // working from a path alone. An unrecognised extension is read as JSON, which
 // is what every fixture written before these formats existed is.
 func FormatForPath(path string) Format {
-	path = strings.TrimSuffix(path, GzipSuffix)
+	path = TrimCompressionSuffix(path)
 	base := strings.ToLower(filepath.Base(path))
 	// Compact detection: .min.json and .compact.json take priority over the
 	// single-extension check below.

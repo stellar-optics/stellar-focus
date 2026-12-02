@@ -154,6 +154,12 @@ func TestFormatForPath(t *testing.T) {
 		{path: "testdata/env.golden.toml", want: golden.TOML},
 		{path: "testdata/env.toml", want: golden.TOML},
 		{path: "testdata/ENV.TOML", want: golden.TOML},
+		// A compressed fixture is recognised by the format before the
+		// compression suffix, so storage never changes how it is parsed.
+		{path: "testdata/env.golden.json.gz", want: golden.JSON},
+		{path: "testdata/env.golden.json.zst", want: golden.JSON},
+		{path: "testdata/env.golden.yaml.zst", want: golden.YAML},
+		{path: "testdata/env.golden.toml.gz", want: golden.TOML},
 		// A path written before the other formats existed, or with no
 		// extension at all, is still JSON.
 		{path: "testdata/env", want: golden.JSON},
