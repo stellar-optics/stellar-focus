@@ -119,6 +119,7 @@ type Golden struct {
 	format           Format
 	opts             []focus.Option
 	trackedRules     []*TrackedIgnoreRule
+	trackedMu        sync.Mutex
 	noiseSuppression bool
 	desc             string
 	typeHnt          string
@@ -316,7 +317,7 @@ func (g *Golden) assert(
 	if len(g.normalizers) > 0 {
 		return g.assertNormalized(tb, path, want, actual, typeName)
 	}
-	if len(g.trackedRules) > 0 {
+	if g.hasTrackedRules() {
 		g.checkTrackedRules(typeName, want.XDR, actual)
 	}
 
@@ -333,8 +334,10 @@ func (g *Golden) assert(
 		g.maybeStreamDiff(tb, path, want.XDR, actual, typeName)
 	}
 
-	if PruneIgnores() && len(g.trackedRules) > 0 {
+	if PruneIgnores() && g.hasTrackedRules() {
+		g.trackedMu.Lock()
 		stale := DetectStaleRules(g.trackedRules)
+		g.trackedMu.Unlock()
 		for _, r := range stale {
 			g.logf("%s", FormatStaleRuleWarning(r.Pattern, r.Location))
 		}
@@ -394,6 +397,8 @@ func (g *Golden) assertNormalized(tb focus.TB, path string, want *Fixture, actua
 }
 
 func (g *Golden) trackIgnoreRule(pattern, location string) {
+	g.trackedMu.Lock()
+	defer g.trackedMu.Unlock()
 	g.trackedRules = append(g.trackedRules, &TrackedIgnoreRule{
 		Pattern:  pattern,
 		Location: location,
@@ -401,9 +406,22 @@ func (g *Golden) trackIgnoreRule(pattern, location string) {
 	})
 }
 
+func (g *Golden) hasTrackedRules() bool {
+	g.trackedMu.Lock()
+	defer g.trackedMu.Unlock()
+	return len(g.trackedRules) > 0
+}
+
 // TrackedRules returns the ignore rules tracked by this Golden instance.
 func (g *Golden) TrackedRules() []*TrackedIgnoreRule {
-	return g.trackedRules
+	g.trackedMu.Lock()
+	defer g.trackedMu.Unlock()
+	rules := make([]*TrackedIgnoreRule, len(g.trackedRules))
+	for i, r := range g.trackedRules {
+		clone := *r
+		rules[i] = &clone
+	}
+	return rules
 }
 
 // checkTrackedRules evaluates differences between stored and fresh payloads and counts rule hits.
@@ -421,6 +439,8 @@ func (g *Golden) checkTrackedRules(typeName, wantXDR string, actual focus.Value)
 	if err != nil || len(diff.Changes) == 0 {
 		return
 	}
+	g.trackedMu.Lock()
+	defer g.trackedMu.Unlock()
 	for _, ch := range diff.Changes {
 		for _, r := range g.trackedRules {
 			if focus.MatchPath(r.Pattern, ch.Path) {
@@ -651,9 +671,10 @@ func (g *Golden) AssertAll(cases []Case) bool {
 // AssertAllParallel compares every case of a table against its golden file
 // in parallel.
 //
-// Each case runs concurrently in its own goroutine while results are collected
-// and reported in table order. When any case fails, the summary table and
-// individual failure diffs are printed.
+// When the test value supports subtests, each case runs as a parallel subtest
+// so the go test output names it individually. Otherwise each case runs in its
+// own goroutine. Either way, results are collected thread-safely and reported
+// in table order after every case finishes.
 func (g *Golden) AssertAllParallel(cases []Case) bool {
 	g.t.Helper()
 
@@ -668,25 +689,21 @@ func (g *Golden) AssertAllParallel(cases []Case) bool {
 			skipped, skipped+len(cases), IgnoreFileName)
 	}
 
-	results := make([]caseResult, len(cases))
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	failed := 0
-
-	for i, c := range cases {
-		wg.Add(1)
-		go func(idx int, cs Case) {
-			defer wg.Done()
-			res := g.runCase(idx+1, cs)
-			mu.Lock()
-			results[idx] = res
-			if !res.ok {
-				failed++
-			}
-			mu.Unlock()
-		}(i, c)
+	collector := newCaseResultCollector(len(cases))
+	if runner, ok := g.t.(subtestRunner); ok {
+		g.runParallelSubtests(runner, cases, collector)
+	} else {
+		var wg sync.WaitGroup
+		for i, c := range cases {
+			wg.Add(1)
+			go func(idx int, cs Case) {
+				defer wg.Done()
+				collector.record(idx, g.runCaseWith(g.t, idx+1, cs))
+			}(i, c)
+		}
+		wg.Wait()
 	}
-	wg.Wait()
+	results, failed := collector.snapshot()
 
 	summary := tableSummary(results, failed)
 	if failed == 0 {
@@ -728,8 +745,16 @@ func (g *Golden) unignored(cases []Case, ignores *Ignore) ([]Case, int) {
 // runCase runs one case of a table and collects what it reported.
 func (g *Golden) runCase(index int, c Case) caseResult {
 	g.t.Helper()
+	return g.runCaseWith(g.t, index, c)
+}
 
-	rec := &recorder{tb: g.t}
+// runCaseWith runs one case reporting through tb, so a parallel subtest can
+// collect its own result without sharing the parent test's reporter.
+func (g *Golden) runCaseWith(tb focus.TB, index int, c Case) caseResult {
+	g.t.Helper()
+	tb.Helper()
+
+	rec := &recorder{tb: tb}
 	ok := g.assert(rec, c.Name, c.Value, c.Description, c.Options)
 
 	result := caseResult{index: index, name: c.Name, description: c.Description, ok: ok}

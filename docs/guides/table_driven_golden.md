@@ -60,9 +60,11 @@ invocation reports the whole table rather than stopping at the first drift.
 Use it for ordinary tables, or when row execution has side effects that should
 not overlap.
 
-`AssertAllParallel` runs each row in its own goroutine and collects and reports
-results in table order. Use it when rows are independent and the fixture suite
-is large enough to benefit from concurrent comparisons:
+`AssertAllParallel` runs rows concurrently and collects and reports results in
+table order. When the test value supports subtests, such as a `*testing.T`,
+each row runs as a parallel subtest; otherwise each row runs in its own
+goroutine. Use it when rows are independent and the fixture suite is large
+enough to benefit from concurrent comparisons:
 
 ```go
 g.AssertAllParallel(cases)
