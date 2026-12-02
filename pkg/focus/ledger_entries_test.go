@@ -35,7 +35,7 @@ func TestAssertEntryCreated(t *testing.T) {
 		{"in tx changes after", metaV2WithTx(t, nil, []xdr.LedgerEntryChange{createdChange(acct)}), key},
 		{"version 0 meta", metaV0(t, []xdr.LedgerEntryChange{createdChange(acct)}), key},
 		{"version 1 meta", metaV1(t, []xdr.LedgerEntryChange{createdChange(acct)}), key},
-		{"version 3 meta", metaV3WithTx(t, nil, nil, []xdr.LedgerEntryChange{createdChange(acct)}), key},
+		{"version 3 meta", metaV3WithTx(t, []xdr.LedgerEntryChange{createdChange(acct)}), key},
 	}
 
 	for _, tc := range tests {
