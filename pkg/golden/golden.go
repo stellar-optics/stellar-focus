@@ -13,10 +13,10 @@
 //
 // The flag is namespaced so it never collides with a project's own -update.
 //
-// Fixtures may be stored gzip-compressed (a .golden.json.gz suffix writes
-// them that way), and reads are transparent about it; content is compared
-// after line-ending normalization, so a checkout on Windows asserts the same
-// as one on Linux.
+// Fixtures may be stored compressed — a .golden.json.gz or .golden.json.zst
+// suffix writes them that way — and reads are transparent about it; content is
+// compared after line-ending normalization, so a checkout on Windows asserts
+// the same as one on Linux.
 //
 // Fixtures support dynamic template interpolation via Go templates. When variables
 // are supplied via WithVariables or passed into evaluation contexts, template tokens
@@ -25,7 +25,6 @@ package golden
 
 import (
 	"bytes"
-	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -279,10 +278,13 @@ func (g *Golden) assert(
 
 	want, err := LoadAs(path, g.format)
 	if errors.Is(err, os.ErrNotExist) {
-		// A compressed twin counts: a repository that gzipped its fixtures
+		// A compressed twin counts: a repository that compressed its fixtures
 		// should not have to reconfigure every assertion to keep passing.
-		if gz, gzErr := LoadAs(path+GzipSuffix, g.format); gzErr == nil {
-			path, want, err = path+GzipSuffix, gz, nil
+		for _, suffix := range compressedTwinSuffixes {
+			if twin, twinErr := LoadAs(path+suffix, g.format); twinErr == nil {
+				path, want, err = path+suffix, twin, nil
+				break
+			}
 		}
 	}
 	if err != nil {
@@ -439,14 +441,9 @@ func (g *Golden) maybeStreamDiff(tb focus.TB, path, wantXDR string, actual focus
 		f1, err := os.Open(path)
 		if err == nil {
 			defer f1.Close()
-			if strings.HasSuffix(path, GzipSuffix) {
-				gz, gzErr := gzip.NewReader(f1)
-				if gzErr == nil {
-					defer gz.Close()
-					r1 = gz
-				}
-			} else {
-				r1 = f1
+			if zr, closeFn, zErr := decompressingReader(path, f1); zErr == nil {
+				defer closeFn()
+				r1 = zr
 			}
 		}
 	}
@@ -902,7 +899,10 @@ func Refresh(path string) (bool, error) {
 		return false, fmt.Errorf("rendering %s: %w", path, err)
 	}
 
-	current, err := os.ReadFile(path)
+	// A compressed fixture is compared by its decompressed content and
+	// written back through WriteFile, so refreshing does not silently
+	// replace a .gz or .zst fixture with plain bytes.
+	current, err := storedBytes(path)
 	if err != nil {
 		return false, err
 	}
@@ -910,7 +910,7 @@ func Refresh(path string) (bool, error) {
 		return false, nil
 	}
 
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	if err := WriteFile(path, data); err != nil {
 		return false, fmt.Errorf("writing %s: %w", path, err)
 	}
 	return true, nil

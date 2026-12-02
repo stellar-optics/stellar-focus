@@ -180,7 +180,13 @@ func replayOperationTypes(f *golden.Fixture) ([]string, error) {
 // golden suffix so "payment.golden.json" becomes "payment".
 func fixtureNameFromPath(path string) string {
 	name := filepath.Base(path)
-	for _, suffix := range []string{".golden.json.gz", ".golden.yaml", ".golden.txt", ".golden.json"} {
+	for _, suffix := range []string{
+		".golden.json.gz",
+		".golden.json.zst",
+		".golden.yaml",
+		".golden.txt",
+		".golden.json",
+	} {
 		if strings.HasSuffix(name, suffix) {
 			return strings.TrimSuffix(name, suffix)
 		}
