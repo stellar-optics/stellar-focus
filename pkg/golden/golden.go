@@ -17,6 +17,10 @@
 // them that way), and reads are transparent about it; content is compared
 // after line-ending normalization, so a checkout on Windows asserts the same
 // as one on Linux.
+//
+// Fixtures support dynamic template interpolation via Go templates. When variables
+// are supplied via WithVariables or passed into evaluation contexts, template tokens
+// such as {{add .SeqNum 1}}, {{sub .SeqNum 1}}, and {{timeOffset "-1h"}} are evaluated.
 package golden
 
 import (
