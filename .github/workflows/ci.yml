@@ -132,6 +132,15 @@ jobs:
   fuzz:
     name: Fuzz golden parsers
     runs-on: ubuntu-latest
+    env:
+      # Fuzzing needs a toolchain with the fix for go.dev/issue/75804. With a
+      # duration-based -fuzztime, Go up to 1.27.3 (and 1.25.x) can fail a
+      # healthy target with "context deadline exceeded": when a worker cannot
+      # finish its in-flight input before the deadline, the shutdown race
+      # reports the deadline as the result. The fix landed in Go 1.27.4, so
+      # this job pins a toolchain that has it while the rest of CI stays on
+      # the version the module targets.
+      GO_VERSION: "1.27.x"
     steps:
       - uses: actions/checkout@v7
 
