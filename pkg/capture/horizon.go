@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -143,13 +142,11 @@ func (s *HorizonSource) LedgerEntry(ctx context.Context, key string) ([]Record, 
 			if rec.DataXDR == "" {
 				continue
 			}
-			out = append(out, Record{
-				Name:        name,
-				Type:        "LedgerEntryData",
-				XDR:         rec.DataXDR,
-				Ledger:      rec.Ledger,
-				Description: "ledger entry " + key,
-			})
+			record, err := ledgerEntryRecord(name, key, rec.DataXDR, rec.ExtXDR, rec.Ledger, rec.LiveUntil)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, record)
 		}
 		if len(out) == 0 {
 			return nil, fmt.Errorf("ledger key %s: %w", key, ErrNotFound)
@@ -159,41 +156,30 @@ func (s *HorizonSource) LedgerEntry(ctx context.Context, key string) ([]Record, 
 	return nil, fmt.Errorf("ledger key %s: %w", key, ErrNotFound)
 }
 
-func parseLedgerEntryRecords(data []byte) ([]struct {
-	DataXDR string
-	Ledger  uint32
-}, error) {
+// horizonEntry is one ledger entry in a Horizon response. The extension and
+// TTL are optional: an endpoint that does not send them yields an entry with
+// no extension and no TTL, not an error.
+type horizonEntry struct {
+	DataXDR   string  `json:"data_xdr"`
+	ExtXDR    string  `json:"ext_xdr"`
+	Ledger    uint32  `json:"last_modified_ledger"`
+	LiveUntil *uint32 `json:"live_until_ledger_seq"`
+}
+
+func parseLedgerEntryRecords(data []byte) ([]horizonEntry, error) {
 	var payload struct {
-		Records []struct {
-			DataXDR string `json:"data_xdr"`
-			Ledger  uint32 `json:"last_modified_ledger"`
-		} `json:"records"`
+		Records  []horizonEntry `json:"records"`
 		Embedded struct {
-			Records []struct {
-				DataXDR string `json:"data_xdr"`
-				Ledger  uint32 `json:"last_modified_ledger"`
-			} `json:"records"`
+			Records []horizonEntry `json:"records"`
 		} `json:"_embedded"`
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
 		return nil, err
 	}
-
-	records := payload.Records
-	if len(records) == 0 {
-		records = payload.Embedded.Records
+	if len(payload.Records) > 0 {
+		return payload.Records, nil
 	}
-	out := make([]struct {
-		DataXDR string
-		Ledger  uint32
-	}, 0, len(records))
-	for _, r := range records {
-		out = append(out, struct {
-			DataXDR string
-			Ledger  uint32
-		}{DataXDR: r.DataXDR, Ledger: r.Ledger})
-	}
-	return out, nil
+	return payload.Embedded.Records, nil
 }
 
 // LedgerHeaderAt implements LedgerHeaderSource by reading a ledger from
@@ -239,7 +225,7 @@ func (s *HorizonSource) get(ctx context.Context, endpoint string) ([]byte, error
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := readBody(resp.Body, endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("reading horizon response %s: %w", endpoint, err)
 	}

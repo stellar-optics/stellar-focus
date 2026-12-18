@@ -109,6 +109,9 @@ type VerifyItemResult struct {
 	// of the lines the terminal diff prints, so a pipeline can quote what
 	// changed without parsing coloured text.
 	Diffs []VerifyDiff `json:"diffs,omitempty"`
+	// TTLChange says how a ledger entry's live-until ledger moved, as
+	// "ttl changed: 1234 -> 5678", when it did. It is drift on its own.
+	TTLChange string `json:"ttl_change,omitempty"`
 }
 
 // VerifyDiff is one path-level difference inside a drifted fixture.
@@ -441,7 +444,8 @@ func checkFixture(
 		ch.line = fmt.Sprintf("%-40s GONE    %v\n", path, res.Err)
 		ch.target = stderr
 		ch.counted = true
-	case res.Err != nil && (f.Captured == nil || f.Captured.TxHash == "" || f.Captured.Sanitized):
+	case res.Err != nil && (f.Captured == nil || (f.Captured.TxHash == "" && !capture.IsLedgerEntryType(f.Type)) ||
+		f.Captured.Sanitized || f.Captured.Anonymized):
 		// No capture provenance: there is nothing to re-fetch, so the
 		// fixture is skipped but it was still looked at.
 		ch.item.Status = statusSkipped
@@ -465,6 +469,10 @@ func checkFixture(
 	default:
 		ch.item.Status = statusDrifted
 		ch.line = fmt.Sprintf("%-40s DRIFTED\n", path)
+		if res.TTLChange != nil {
+			ch.item.TTLChange = res.TTLChange.String()
+			ch.line = fmt.Sprintf("%-40s DRIFTED %s\n", path, ch.item.TTLChange)
+		}
 		ch.target = stderr
 		ch.counted = true
 		if res.Diff != nil {

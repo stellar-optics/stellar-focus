@@ -176,6 +176,37 @@ A failure names the path:
     + 5000000
 ```
 
+### Capturing an entry's TTL and watching it drift
+
+`focus capture ledger-entry` records the whole `LedgerEntry` (data, last
+modified ledger and the extension that names a sponsor), and puts the key it
+was fetched by and the entry's `liveUntilLedgerSeq` into the fixture's
+provenance:
+
+```sh
+# the base64 LedgerKey, built with pkg/ledgerkey as shown above
+focus capture ledger-entry AAAABgAAAAG… --out testdata/
+```
+
+```json
+"captured": {
+  "network": "testnet",
+  "ledgerKey": "AAAABgAAAAG…",
+  "liveUntilLedger": 1234
+}
+```
+
+`focus verify` fetches the entry again by that key and reports a TTL change
+on its own line, apart from a change to the data, because a bumped or
+expiring TTL is the most common way contract state drifts:
+
+```
+testdata/entry.golden.json               DRIFTED ttl changed: 1234 -> 5678
+```
+
+Entries captured before keys were recorded are verified by the key their own
+data implies.
+
 ---
 
 ## 3. Rent Fee Verification

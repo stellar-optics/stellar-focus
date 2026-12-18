@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -112,7 +111,7 @@ func (p *S3Provider) ReadObject(ctx context.Context, uri string) ([]byte, error)
 		return nil, fmt.Errorf("S3 request for %s failed with status %d", uri, resp.StatusCode)
 	}
 
-	return io.ReadAll(resp.Body)
+	return readBody(resp.Body, uri)
 }
 
 // GCSProvider implements RemoteStorageProvider for Google Cloud Storage.
@@ -183,7 +182,7 @@ func (p *GCSProvider) ReadObject(ctx context.Context, uri string) ([]byte, error
 		return nil, fmt.Errorf("GCS request for %s failed with status %d", uri, resp.StatusCode)
 	}
 
-	return io.ReadAll(resp.Body)
+	return readBody(resp.Body, uri)
 }
 
 // DispatchRemoteProvider returns the appropriate RemoteStorageProvider for uri.

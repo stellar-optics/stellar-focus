@@ -108,7 +108,18 @@ type Provenance struct {
 	At                string `json:"at"`
 	Endpoint          string `json:"endpoint,omitempty"`
 	Anonymized        bool   `json:"anonymized,omitempty"`
-	Sanitized         bool   `json:"sanitized,omitempty"`
+	// SignaturesMasked marks a fixture whose signature bytes were replaced
+	// with filler by anonymization: they verify against no key, so an
+	// assertion that checks a signature cryptographically fails on it.
+	SignaturesMasked bool `json:"signaturesMasked,omitempty"`
+	Sanitized        bool `json:"sanitized,omitempty"`
+	// LedgerKey is the base64 LedgerKey a ledger-entry fixture was captured
+	// by, so verify can fetch the entry again.
+	LedgerKey string `json:"ledgerKey,omitempty"`
+	// LiveUntilLedger is the entry's TTL when it was captured: the last
+	// ledger a contract data or code entry is live in. verify reports a
+	// change as drift.
+	LiveUntilLedger uint32 `json:"liveUntilLedger,omitempty"`
 }
 
 // Golden compares values against golden files on disk.

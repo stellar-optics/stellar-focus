@@ -80,6 +80,23 @@ the user chooses and writes files the user names.
 - Anything requiring an attacker to already control the machine running the
   tests.
 
+### Size limits on untrusted input
+
+Fixtures arrive in outside pull requests and endpoints are only as trustworthy
+as whoever runs them, so the readers that expand or download data stop at a
+fixed size instead of reading until memory runs out:
+
+| Input | Limit | Override | Error |
+| --- | --- | --- | --- |
+| A gzip or zstd fixture, once decompressed (`golden.ReadFile`, `Load`, `lint`, `verify`, the streaming diff) | 256 MiB (`golden.MaxFixtureBytes`) | `FOCUS_MAX_FIXTURE_BYTES` | `golden.ErrFixtureTooLarge` |
+| An HTTP response body read by a capture source (Horizon, S3, GCS, the recording transport) | 256 MiB (`capture.MaxResponseBytes`) | `FOCUS_MAX_RESPONSE_BYTES` | `capture.ErrResponseTooLarge` |
+
+zstd decoders are also opened with a bounded memory budget and a 64 MiB
+maximum window, so a frame that asks for more is refused before anything is
+allocated. Both limits are far above any real transaction, ledger entry or
+`LedgerCloseMeta` fixture; if a genuine one reaches them, raise the variable
+rather than removing the bound.
+
 ## For users
 
 - **`--rpc-url` may contain a secret.** Many hosted providers embed an API key

@@ -96,6 +96,18 @@ type Record struct {
 	Description string
 	// Anonymized marks XDR whose public account addresses were replaced.
 	Anonymized bool
+	// SignaturesMasked marks XDR whose signature bytes were replaced with
+	// filler, so they no longer verify against any key.
+	SignaturesMasked bool
+	// ProvenanceKept marks an anonymized record that kept its hash, ledger
+	// and endpoint on purpose (AnonymizeOptions.KeepProvenance).
+	ProvenanceKept bool
+	// LedgerKey is the base64 LedgerKey a ledger-entry record was fetched
+	// by, so the entry can be fetched again to verify it.
+	LedgerKey string
+	// LiveUntilLedger is the last ledger a contract data or code entry is
+	// live in (its TTL), when the source reported one; 0 otherwise.
+	LiveUntilLedger uint32
 	// Sanitized marks XDR whose memos, data values or secret keys were
 	// masked by a Sanitizer.
 	Sanitized bool
@@ -441,7 +453,15 @@ func Capture(ctx context.Context, src Source, records []Record, now time.Time) (
 		provenance := golden.NewProvenance(src.Network(), src.Endpoint(), r.Ledger, r.TxHash, now)
 		provenance.NetworkPassphrase = passphrase
 		provenance.Anonymized = r.Anonymized
+		provenance.SignaturesMasked = r.SignaturesMasked
+		provenance.LedgerKey = r.LedgerKey
+		provenance.LiveUntilLedger = r.LiveUntilLedger
 		provenance.Sanitized = r.Sanitized
+		if r.Anonymized && !r.ProvenanceKept {
+			// The endpoint can name a private or single-tenant node, which
+			// says whose capture this was.
+			provenance.Endpoint = ""
+		}
 
 		fixture, err := golden.Build(r.XDR, r.Type, r.Description, provenance)
 		if err != nil {
@@ -511,6 +531,9 @@ type VerifyResult struct {
 	// Err is set when the fixture could not be checked at all — no
 	// provenance to re-fetch from, or the item is gone from the network.
 	Err error
+	// TTLChange is set when a ledger entry's live-until ledger is no longer
+	// the one captured. It is drift on its own, even when the data matches.
+	TTLChange *TTLChange
 }
 
 // Verify re-fetches a fixture from the network and compares it with what is
@@ -522,7 +545,10 @@ type VerifyResult struct {
 func Verify(ctx context.Context, src Source, path string, f *golden.Fixture) VerifyResult {
 	result := VerifyResult{Path: path}
 	if f.Captured != nil && f.Captured.Anonymized {
-		result.Err = fmt.Errorf("fixture addresses were anonymized, so it cannot be verified against the live network")
+		result.Err = fmt.Errorf("fixture was anonymized, so it cannot be verified against the live network: "+
+			"its accounts, signature hints%s were replaced, "+
+			"so no transaction on chain matches it; capture it again without --mask-addresses to verify it",
+			maskedSignatures(f.Captured))
 		return result
 	}
 
@@ -531,7 +557,7 @@ func Verify(ctx context.Context, src Source, path string, f *golden.Fixture) Ver
 		return result
 	}
 
-	if f.Captured == nil || f.Captured.TxHash == "" {
+	if f.Captured == nil || (f.Captured.TxHash == "" && !IsLedgerEntryType(f.Type)) {
 		result.Err = fmt.Errorf(
 			"no capture provenance, so there is nothing to re-fetch (was this fixture written by hand?)")
 		return result
@@ -552,6 +578,10 @@ func Verify(ctx context.Context, src Source, path string, f *golden.Fixture) Ver
 				f.Captured.NetworkPassphrase, passphrase)
 			return result
 		}
+	}
+
+	if IsLedgerEntryType(f.Type) {
+		return verifyLedgerEntry(ctx, src, f, result)
 	}
 
 	records, err := FetchTransaction(ctx, src, f.Captured.TxHash, f.Captured.Ledger)
@@ -582,6 +612,15 @@ func Verify(ctx context.Context, src Source, path string, f *golden.Fixture) Ver
 	result.Err = fmt.Errorf("the network no longer returns a %s for transaction %s",
 		f.Type, f.Captured.TxHash)
 	return result
+}
+
+// maskedSignatures names the signatures among what anonymization replaced,
+// when it did.
+func maskedSignatures(p *golden.Provenance) string {
+	if p.SignaturesMasked {
+		return " and signatures"
+	}
+	return ""
 }
 
 // LedgerHeaderSource serves the header of one ledger by sequence.

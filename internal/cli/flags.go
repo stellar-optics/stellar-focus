@@ -55,6 +55,8 @@ const (
 	keyPrefix       = "prefix"
 	keyForce        = "force"
 	keyMask         = "mask-addresses"
+	keyMaskSigs     = "mask-signatures"
+	keyKeepProv     = "keep-provenance"
 	keyBatch        = "batch"
 	keyResume       = "resume"
 	keyConcurrency  = "concurrency"
@@ -219,6 +221,10 @@ func (c *config) bindCaptureFlags(cmd *cobra.Command) {
 		"overwrite fixture files that already exist")
 	flags.Bool(keyMask, defaultMask,
 		"replace public account addresses with deterministic mock accounts")
+	flags.Bool(keyMaskSigs, true,
+		"with --mask-addresses, also replace signature bytes with filler; signature hints are always rewritten")
+	flags.Bool(keyKeepProv, false,
+		"with --mask-addresses, keep the transaction hash, ledger and endpoint in the fixture's provenance")
 	flags.Bool(keySanit, false,
 		"mask sensitive data: the same as --mask-memo --scrub-data --scrub-keys")
 	flags.Bool(keyMemo, false,
@@ -240,6 +246,8 @@ func (c *config) bindCaptureFlags(cmd *cobra.Command) {
 	c.bind(flags, keyPrefix)
 	c.bind(flags, keyForce)
 	c.bind(flags, keyMask)
+	c.bind(flags, keyMaskSigs)
+	c.bind(flags, keyKeepProv)
 	c.bind(flags, keySanit)
 	c.bind(flags, keyMemo)
 	c.bind(flags, keyMemoAlias)
@@ -572,10 +580,17 @@ func (c *config) filters() capture.FilterOptions {
 	}
 }
 
-// maskAddresses replaces real account addresses in captured fixtures with
-// deterministic mock accounts.
-func (c *config) maskAddresses() bool {
-	return c.v.GetBool(keyMask)
+// anonymize is how captured fixtures are anonymized, or nil when
+// --mask-addresses is off. Signatures are masked unless
+// --mask-signatures=false, and provenance dropped unless --keep-provenance.
+func (c *config) anonymize() *capture.AnonymizeOptions {
+	if !c.v.GetBool(keyMask) {
+		return nil
+	}
+	return &capture.AnonymizeOptions{
+		KeepSignatures: !c.v.GetBool(keyMaskSigs),
+		KeepProvenance: c.v.GetBool(keyKeepProv),
+	}
 }
 
 // batch is the file listing the transaction hashes to capture, or "-" for

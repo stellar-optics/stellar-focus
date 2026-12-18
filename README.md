@@ -115,6 +115,12 @@ focus.AssertLedgerKeyEqual(t, key, want)
 `AssertLedgerKeyEqual` accepts a key built by the package and one read out of
 a transaction meta or captured fixture, and names the field that differs.
 
+`focus capture ledger-entry <key>` records the whole `LedgerEntry`, including
+the extension that names a sponsor, with the key and, for contract data and
+code, the entry's TTL in its provenance. `AssertEntrySponsoredBy` accepts
+such a fixture in place of a transaction meta, and `focus verify` reports a
+TTL change as `ttl changed: 1234 -> 5678`.
+
 ### Preconditions
 
 A transaction can promise the network a window in which it is valid. The
@@ -840,6 +846,44 @@ replaces anything shaped like a secret key (`S` and 55 more characters) with
 rendered from the masked XDR, so it is clean too.
 
 A sanitized fixture no longer matches the chain, so `focus verify` skips it.
+
+### Anonymizing a capture
+
+`--mask-addresses` is for sharing a mainnet capture without saying whose it
+is:
+
+```sh
+focus capture tx 2b2e276a8f99a292… --mask-addresses
+```
+
+What it hides:
+
+- **Accounts.** Every account, muxed account and signer key becomes a
+  deterministic mock account; the same real account gets the same mock
+  everywhere in the capture, so a payment to yourself still reads as one.
+- **Signature hints.** A hint is the last four bytes of the signer's public
+  key, enough to find the signer by scanning the ledger. Each hint is
+  rewritten to its pseudonym's hint, or to filler when the signer appears
+  nowhere else in the transaction.
+- **Signatures.** Real signatures still verify against the real keys, so they
+  are replaced with filler of the same length. `--mask-signatures=false`
+  keeps them; the fixture's `captured.signaturesMasked` says which was done,
+  and an assertion that checks a signature cryptographically fails on a
+  masked one.
+- **Where it came from.** The transaction hash, the ledger and the endpoint
+  point straight at the original on a public explorer, so they are left out
+  of the provenance and the description. `--keep-provenance` keeps them, for
+  a fixture that only needs to hide addresses from a casual reader.
+
+What it does not hide: amounts, assets, contract IDs and their data, memos,
+fees, sequence numbers and time bounds. Together they can still narrow a
+fixture down to the original transaction; add `--sanitize` for memos and
+data values, and do not rely on anonymization for anything more sensitive
+than a public ledger.
+
+An anonymized fixture matches nothing on chain, so `focus verify` skips it
+and says why. A batch capture still names each file after the start of its
+transaction's hash, so rename the files before sharing them.
 
 ### Finding the fixtures
 

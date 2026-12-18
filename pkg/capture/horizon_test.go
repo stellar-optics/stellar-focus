@@ -3,11 +3,14 @@ package capture
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stellar/go-stellar-sdk/xdr"
 )
 
 func TestHorizonSourceTransaction(t *testing.T) {
@@ -40,11 +43,14 @@ func TestHorizonSourceTransaction(t *testing.T) {
 func TestHorizonSourceLedgerEntry(t *testing.T) {
 	t.Parallel()
 
+	data, ext := horizonTrustline(t)
+
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/ledger_entries" {
 			t.Fatalf("path = %q, want /ledger_entries", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{"records":[{"data_xdr":"entry","last_modified_ledger":42}]}`))
+		_, _ = fmt.Fprintf(w, `{"records":[{"data_xdr":%q,"ext_xdr":%q,"last_modified_ledger":42,"live_until_ledger_seq":9000}]}`,
+			data, ext)
 	}))
 	defer srv.Close()
 
@@ -53,9 +59,41 @@ func TestHorizonSourceLedgerEntry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LedgerEntry() error = %v", err)
 	}
-	if len(got) != 1 || got[0].Type != "LedgerEntryData" || got[0].Ledger != 42 {
+	if len(got) != 1 || got[0].Type != "LedgerEntry" || got[0].Ledger != 42 ||
+		got[0].LiveUntilLedger != 9000 || got[0].LedgerKey != "key" {
 		t.Fatalf("unexpected ledger entry: %#v", got)
 	}
+	var entry xdr.LedgerEntry
+	if err := xdr.SafeUnmarshalBase64(got[0].XDR, &entry); err != nil {
+		t.Fatalf("the record is not a LedgerEntry: %v", err)
+	}
+	if entry.LastModifiedLedgerSeq != 42 || entry.Ext.V1 == nil || entry.Ext.V1.SponsoringId == nil {
+		t.Errorf("entry = %+v, want ledger 42 and the sponsoring extension", entry)
+	}
+}
+
+// horizonTrustline is a trustline's data and a sponsoring extension, as an
+// endpoint would send them.
+func horizonTrustline(t *testing.T) (data, ext string) {
+	t.Helper()
+	account := xdr.MustAddress("GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H")
+	sponsor := xdr.MustAddress("GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7")
+	data, err := xdr.MarshalBase64(xdr.LedgerEntryData{
+		Type: xdr.LedgerEntryTypeTrustline,
+		TrustLine: &xdr.TrustLineEntry{
+			AccountId: account,
+			Asset:     xdr.MustNewCreditAsset("USDC", sponsor.Address()).ToTrustLineAsset(),
+			Limit:     100,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ext, err = xdr.MarshalBase64(xdr.LedgerEntryExt{V: 1, V1: &xdr.LedgerEntryExtensionV1{SponsoringId: &sponsor}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data, ext
 }
 
 func TestHorizonSourceTransactionNotFound(t *testing.T) {

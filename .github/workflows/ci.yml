@@ -163,6 +163,11 @@ jobs:
           go test ./pkg/fuzz -run '^$' \
             -fuzz '^FuzzInterpolate$' -fuzztime 30s -fuzzminimizetime 10s
 
+      - name: Fuzz the compressed fixture reader
+        run: |
+          go test ./pkg/fuzz -run '^$' \
+            -fuzz '^FuzzCompressedReadFile$' -fuzztime 30s -fuzzminimizetime 10s
+
   library:
     name: Library smoke test
     runs-on: ubuntu-latest
