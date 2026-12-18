@@ -450,7 +450,12 @@ archive holds envelopes and results but not transaction meta.`,
 	entryCmd := &cobra.Command{
 		Use:   "ledger-entry <base64-ledger-key>",
 		Short: "Record a ledger entry",
-		Args:  cobra.ExactArgs(1),
+		Long: `Record a ledger entry as a whole LedgerEntry: its data, the ledger it was
+last modified in, and the extension that names its sponsor. The key it was
+fetched by and, for contract data and code, its TTL (the last ledger it is
+live in) go into the provenance, so verify can fetch it again and report a
+TTL change as drift.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			src, err := openSource(cfg)
 			if err != nil {
