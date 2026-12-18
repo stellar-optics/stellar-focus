@@ -420,3 +420,72 @@ func (s *Scraper) LedgerEntry(ctx context.Context, key string) ([]Record, error)
 	}
 	return records, nil
 }
+
+// CacheStats summarizes the entries in a cache, for `focus cache info`.
+type CacheStats struct {
+	// Entries is the number of cache entry files.
+	Entries int `json:"entries"`
+	// Bytes is their total size on disk.
+	Bytes int64 `json:"bytes"`
+	// Oldest and Newest are the oldest and newest store times, RFC3339 UTC.
+	Oldest string `json:"oldest,omitempty"`
+	Newest string `json:"newest,omitempty"`
+}
+
+// Stats scans the cache directory and reports its size and age range.
+//
+// Only top-level entry files are counted, matching Prune: temporary files and
+// the separate remote-object directory are not cache entries.
+func (c *Cache) Stats() (CacheStats, error) {
+	var stats CacheStats
+	if c == nil || c.dir == "" {
+		return stats, nil
+	}
+
+	dirEntries, err := os.ReadDir(c.dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return stats, nil
+		}
+		return stats, fmt.Errorf("reading cache dir %s: %w", c.dir, err)
+	}
+
+	var oldest, newest time.Time
+	for _, entry := range dirEntries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		path := filepath.Join(c.dir, entry.Name())
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			continue
+		}
+		var stored CacheEntry
+		if json.Unmarshal(data, &stored) != nil || stored.Format != CacheFormat {
+			continue
+		}
+		stats.Entries++
+		stats.Bytes += info.Size()
+		at, parseErr := time.Parse(time.RFC3339, stored.StoredAt)
+		if parseErr != nil {
+			continue
+		}
+		if oldest.IsZero() || at.Before(oldest) {
+			oldest = at
+		}
+		if newest.IsZero() || at.After(newest) {
+			newest = at
+		}
+	}
+	if !oldest.IsZero() {
+		stats.Oldest = oldest.UTC().Format(time.RFC3339)
+	}
+	if !newest.IsZero() {
+		stats.Newest = newest.UTC().Format(time.RFC3339)
+	}
+	return stats, nil
+}

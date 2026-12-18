@@ -22,9 +22,10 @@
 // what this file writes.
 //
 // The subset is block mappings, block sequences and single-line scalars, plus
-// the flow forms "{}" and "[]". Anchors, aliases, tags, block scalars,
-// multi-document streams and compact mappings on a dash line are not read;
-// the reader rejects what it does not understand rather than guessing.
+// flow sequences and mappings of scalars ("[a, b]", "{k: v}"). Multi-document
+// streams are read by LoadAll; Load keeps rejecting more than one document.
+// Anchors, aliases, tags, block scalars and nested flow collections are not
+// read; the reader rejects what it does not understand rather than guessing.
 package golden
 
 import (
@@ -474,8 +475,40 @@ func (yamlSerializer) Marshal(f *Fixture) ([]byte, error) {
 	return NormalizeWhitespace(buf.Bytes()), nil
 }
 
-// Unmarshal implements Serializer, reading the subset Marshal writes.
+// Unmarshal implements Serializer, reading the subset Marshal writes. A
+// multi-document stream is rejected here with a pointer to LoadAll; use
+// UnmarshalAll (or golden.LoadAll) to read every document.
 func (yamlSerializer) Unmarshal(data []byte) (*Fixture, error) {
+	docs := splitYAMLDocuments(data)
+	if len(docs) == 0 {
+		return nil, fmt.Errorf("fixture is empty")
+	}
+	if len(docs) > 1 {
+		return nil, fmt.Errorf("multiple YAML documents; use golden.LoadAll(path) to read them all")
+	}
+	return parseYAMLDocument(docs[0])
+}
+
+// UnmarshalAll reads every document in a multi-document YAML stream. A single
+// document is returned as a one-element slice.
+func (yamlSerializer) UnmarshalAll(data []byte) ([]*Fixture, error) {
+	docs := splitYAMLDocuments(data)
+	if len(docs) == 0 {
+		return nil, fmt.Errorf("fixture is empty")
+	}
+	out := make([]*Fixture, 0, len(docs))
+	for _, doc := range docs {
+		f, err := parseYAMLDocument(doc)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// parseYAMLDocument parses one normalized YAML document.
+func parseYAMLDocument(data []byte) (*Fixture, error) {
 	// Normalizing first means a checkout that rewrote the line endings, or a
 	// hand-edit that left a trailing space, still reads as the same fixture.
 	lines, err := splitYAMLLines(NormalizeWhitespace(data))
@@ -495,6 +528,39 @@ func (yamlSerializer) Unmarshal(data []byte) (*Fixture, error) {
 		return nil, p.errorf(p.cur(), "unexpected trailing content")
 	}
 	return fixtureFromTree(tree)
+}
+
+// splitYAMLDocuments separates a stream on top-level "---" and "..." markers.
+// Each returned slice keeps its original lines (without the marker lines) so
+// line numbers inside a document remain meaningful for error messages.
+func splitYAMLDocuments(data []byte) [][]byte {
+	lines := strings.Split(string(data), "\n")
+	var docs [][]byte
+	var cur []string
+	flush := func() {
+		for _, line := range cur {
+			trimmed := strings.TrimSpace(line)
+			if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+				docs = append(docs, []byte(strings.Join(cur, "\n")))
+				break
+			}
+		}
+		cur = nil
+	}
+	for _, raw := range lines {
+		trimmed := strings.TrimSpace(strings.TrimRight(raw, " \t"))
+		if trimmed == "---" {
+			flush()
+			continue
+		}
+		if trimmed == "..." {
+			flush()
+			continue
+		}
+		cur = append(cur, raw)
+	}
+	flush()
+	return docs
 }
 
 // writeYAMLIndent writes the indentation for a block level.
@@ -764,7 +830,127 @@ func parseYAMLValue(text string) (any, error) {
 	if isSeqEntry(text) {
 		return nil, fmt.Errorf("a nested block must be indented on the following lines")
 	}
+	trimmed := strings.TrimSpace(text)
+	if strings.HasPrefix(trimmed, "[") || strings.HasPrefix(trimmed, "{") {
+		return parseYAMLFlow(trimmed)
+	}
 	return parseScalarToken(text)
+}
+
+// parseYAMLFlow reads a one-level flow sequence ([a, b]) or flow mapping
+// ({k: v, k2: v2}) whose entries are scalars. Nested flow collections are
+// rejected with a clear error rather than guessed at.
+func parseYAMLFlow(text string) (any, error) {
+	switch text[0] {
+	case '[':
+		if !strings.HasSuffix(text, "]") {
+			return nil, fmt.Errorf("unterminated flow sequence %q", text)
+		}
+		inner := strings.TrimSpace(text[1 : len(text)-1])
+		out := []any{}
+		if inner == "" {
+			return out, nil
+		}
+		items, err := splitFlowItems(inner)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range items {
+			item = strings.TrimSpace(item)
+			if item == "" {
+				return nil, fmt.Errorf("empty entry in flow sequence %q", text)
+			}
+			if strings.HasPrefix(item, "[") || strings.HasPrefix(item, "{") {
+				return nil, fmt.Errorf("nested flow collections are not supported")
+			}
+			v, err := parseScalarToken(item)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, v)
+		}
+		return out, nil
+	case '{':
+		if !strings.HasSuffix(text, "}") {
+			return nil, fmt.Errorf("unterminated flow mapping %q", text)
+		}
+		inner := strings.TrimSpace(text[1 : len(text)-1])
+		out := map[string]any{}
+		if inner == "" {
+			return out, nil
+		}
+		items, err := splitFlowItems(inner)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range items {
+			item = strings.TrimSpace(item)
+			if item == "" {
+				return nil, fmt.Errorf("empty entry in flow mapping %q", text)
+			}
+			key, rest, ok := splitYAMLKey(item)
+			if !ok {
+				return nil, fmt.Errorf("expected \"key: value\" in flow mapping, got %q", item)
+			}
+			if _, dup := out[key]; dup {
+				return nil, fmt.Errorf("duplicate key %q in flow mapping", key)
+			}
+			rest = strings.TrimSpace(rest)
+			if strings.HasPrefix(rest, "[") || strings.HasPrefix(rest, "{") {
+				return nil, fmt.Errorf("nested flow collections are not supported")
+			}
+			v, err := parseScalarToken(rest)
+			if err != nil {
+				return nil, err
+			}
+			out[key] = v
+		}
+		return out, nil
+	default:
+		return parseScalarToken(text)
+	}
+}
+
+// splitFlowItems splits a flow collection body on commas that are outside
+// quoted scalars, so a quoted value containing a comma stays one item.
+func splitFlowItems(inner string) ([]string, error) {
+	var items []string
+	var cur strings.Builder
+	var quote byte
+	escaped := false
+	for i := 0; i < len(inner); i++ {
+		c := inner[i]
+		if quote != 0 {
+			cur.WriteByte(c)
+			if quote == '"' && escaped {
+				escaped = false
+				continue
+			}
+			if quote == '"' && c == '\\' {
+				escaped = true
+				continue
+			}
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			quote = c
+			cur.WriteByte(c)
+		case ',':
+			items = append(items, cur.String())
+			cur.Reset()
+		default:
+			cur.WriteByte(c)
+		}
+	}
+	if quote != 0 {
+		return nil, fmt.Errorf("unterminated quoted scalar in flow collection")
+	}
+	items = append(items, cur.String())
+	return items, nil
 }
 
 // splitYAMLKey splits a "key: value" line into its key and the remainder. The

@@ -283,3 +283,23 @@ Add a brief README section or `CI.md` file explaining:
 - [Reference Glossary](docs/reference/glossary.md) — terminology used throughout this playbook
 - `focus verify --help` — CLI help for all available flags
 - `focus verify --format json --help` — JSON output format details
+---
+
+## GitHub Actions Annotations and Step Summary
+
+`focus verify --format github` emits workflow commands so drifted and errored
+fixtures annotate the pull-request diff:
+
+```sh
+focus verify testdata/ --format github
+# ::error file=testdata/payment.golden.json::drifted from the chain: V1.Tx.Fee
+```
+
+The `file=` property is the fixture path; the message names the first changed
+paths (up to three, with a count of the rest). `%`, CR and LF are escaped as
+`%25`, `%0D` and `%0A`, and the path property also escapes `:` and `,`.
+
+In every output format, when `GITHUB_STEP_SUMMARY` is set, `focus verify`
+appends a Markdown summary table with the counts, the drifted fixtures and
+their first changed paths, and the skipped fixtures with their reasons. Pass
+`--no-summary` to suppress it.
