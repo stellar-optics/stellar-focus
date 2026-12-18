@@ -765,8 +765,9 @@ func (g *Golden) runCaseWith(tb focus.TB, index int, c Case) caseResult {
 
 // logf writes to the test log when the TB has one.
 //
-// focus.TB is deliberately small — Helper, Errorf, Fatalf and Name — so there
-// is no way to report a passing summary through it without failing the test.
+// focus.TB carries no Logf — Helper, Errorf, Fatalf, Name, Cleanup and
+// TempDir — so there is no way to report a passing summary through it
+// without failing the test.
 // A TB that also offers Logf gets the summary for free; one that does not
 // simply does not see it.
 func (g *Golden) logf(format string, args ...any) {
@@ -836,6 +837,14 @@ func (r *recorder) Helper() { r.tb.Helper() }
 
 // Name implements focus.TB.
 func (r *recorder) Name() string { return r.tb.Name() }
+
+// Cleanup implements focus.TB, delegating to the wrapped test so teardown
+// registered during a table case runs at the real test's end.
+func (r *recorder) Cleanup(fn func()) { r.tb.Cleanup(fn) }
+
+// TempDir implements focus.TB, delegating to the wrapped test so the
+// directory's lifetime is the test's, not the table case's.
+func (r *recorder) TempDir() string { return r.tb.TempDir() }
 
 // Errorf implements focus.TB, recording the message rather than reporting it.
 func (r *recorder) Errorf(format string, args ...any) {

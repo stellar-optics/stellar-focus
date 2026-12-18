@@ -17,7 +17,9 @@ Working and tested:
   names — including the account it falls back to when it names none
 - Fee-bump assertions: the inner transaction of a fee-bump envelope, as a
   value a test can assert on, and a check that runs against it
-  (`AssertFeeBumpInner`, `InnerEnvelope`)
+  (`AssertFeeBumpInner`, `InnerEnvelope`), plus the outer fee payer
+  (`AssertFeeSourceAccount`); see the
+  [fee-bump testing guide](guides/fee_bump_testing.md)
 - Time- and ledger-bound assertions, comparing the window a precondition sets
   against the window a test expects, plus the length of that window, the
   assertion that a transaction declares no time bounds at all, and the
