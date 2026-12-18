@@ -988,8 +988,8 @@ rule holds:
   deployed contract code. `ContractCodeKey` turns a contract id into the
   base64 `LedgerKey` that names its WASM, and refuses an id that is not 32
   hex bytes rather than sending a malformed key that would come back "not
-  found" and read as "not deployed". The record keeps the whole
-  `LedgerEntryData` so verification re-checks the entry the network returns
+  found" and read as "not deployed". The record keeps the
+  `LedgerEntryData` of the entry so verification re-checks what the network returns
   rather than a projection of it; `ParseContractWASM` decodes the code hash
   and bytes for assertions, and reports `ErrNotContractCode` for an entry
   that turns out to hold something else. Before writing anything, the
@@ -1035,6 +1035,13 @@ rule holds:
   nowhere else), replaces signatures with filler and drops the hash, ledger,
   ledger key and endpoint. `AnonymizeOptions` gives back signatures or
   provenance; the zero value hides everything it can.
+- Sources return a ledger entry as a whole `LedgerEntry`
+  (`pkg/capture/ledger_entry.go`), reassembled from the data, the extension
+  and the last-modified ledger RPC and Horizon report separately, with the
+  key and TTL on the record. `Verify` fetches a ledger-entry fixture again by
+  its recorded key (or the key its data implies) and reports a TTL change as
+  `TTLChange`, separately from a data diff. `EntryDataRecords` reduces an
+  entry to its `LedgerEntryData` for code that reads only the data.
 
 ## The fuzz corpus
 

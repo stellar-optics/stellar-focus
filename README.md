@@ -115,6 +115,12 @@ focus.AssertLedgerKeyEqual(t, key, want)
 `AssertLedgerKeyEqual` accepts a key built by the package and one read out of
 a transaction meta or captured fixture, and names the field that differs.
 
+`focus capture ledger-entry <key>` records the whole `LedgerEntry`, including
+the extension that names a sponsor, with the key and, for contract data and
+code, the entry's TTL in its provenance. `AssertEntrySponsoredBy` accepts
+such a fixture in place of a transaction meta, and `focus verify` reports a
+TTL change as `ttl changed: 1234 -> 5678`.
+
 ### Preconditions
 
 A transaction can promise the network a window in which it is valid. The
