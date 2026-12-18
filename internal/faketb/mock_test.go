@@ -1,6 +1,7 @@
 package faketb_test
 
 import (
+	"os"
 	"testing"
 
 	"github.com/stellar-optics/stellar-focus/internal/faketb"
@@ -565,5 +566,67 @@ func TestConcurrentAccess(t *testing.T) {
 	}
 	if tb.TotalCount() != 100 {
 		t.Errorf("TotalCount = %d, want 100", tb.TotalCount())
+	}
+}
+
+// TestCleanupRunsLastInFirstOut matches testing.T: the cleanup registered
+// last runs first, and a cleanup may register another cleanup.
+func TestCleanupRunsLastInFirstOut(t *testing.T) {
+	t.Parallel()
+
+	tb := faketb.New()
+	var order []string
+	tb.Cleanup(func() { order = append(order, "first") })
+	tb.Cleanup(func() {
+		order = append(order, "second")
+		tb.Cleanup(func() { order = append(order, "registered during cleanup") })
+	})
+	tb.Cleanup(nil) // ignored, not a panic later
+	if tb.CleanupCount() != 2 {
+		t.Fatalf("CleanupCount = %d, want 2", tb.CleanupCount())
+	}
+
+	tb.RunCleanups()
+	want := []string{"second", "registered during cleanup", "first"}
+	if len(order) != len(want) {
+		t.Fatalf("cleanup order = %v, want %v", order, want)
+	}
+	for i := range want {
+		if order[i] != want[i] {
+			t.Fatalf("cleanup order = %v, want %v", order, want)
+		}
+	}
+	if tb.CleanupCount() != 0 {
+		t.Errorf("CleanupCount after RunCleanups = %d, want 0", tb.CleanupCount())
+	}
+}
+
+// TestTempDirCreatesAndResetRemoves checks the directory is real, distinct
+// per call, and removed when the fake is reset for reuse.
+func TestTempDirCreatesAndResetRemoves(t *testing.T) {
+	t.Parallel()
+
+	tb := faketb.New()
+	one, two := tb.TempDir(), tb.TempDir()
+	if one == "" || two == "" || one == two {
+		t.Fatalf("TempDir returned %q and %q, want two distinct directories", one, two)
+	}
+	for _, dir := range []string{one, two} {
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			t.Fatalf("TempDir %q is not a directory: %v", dir, err)
+		}
+	}
+	if got := tb.TempDirs(); len(got) != 2 || got[0] != one || got[1] != two {
+		t.Errorf("TempDirs = %v, want [%s %s]", got, one, two)
+	}
+
+	tb.Reset()
+	for _, dir := range []string{one, two} {
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Errorf("TempDir %q still exists after Reset (err=%v)", dir, err)
+		}
+	}
+	if got := tb.TempDirs(); len(got) != 0 {
+		t.Errorf("TempDirs after Reset = %v, want none", got)
 	}
 }

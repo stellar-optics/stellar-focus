@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("format: focus/v1\x0atype: TransactionEnvelope\x0axdr: AAAA\x0adecoded:\x0a  topics: [transfer, mint]\x0a")

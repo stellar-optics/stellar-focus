@@ -511,6 +511,24 @@ failures. A panic inside your test binary would destroy the output of every
 other test in the package, so [a test feeds hostile input through every
 exported assertion](pkg/focus/assertions_test.go).
 
+## Migrating to focus
+
+Already asserting on XDR with testify or go-cmp? focus replaces only the
+assertions where the value under test is XDR, and it can be adopted one
+assertion at a time: `focus.Check` hands a focus failure back as an error
+testify already knows how to report, so nothing has to change style at once.
+
+```go
+assert.NoError(t, focus.Check(func(t focus.TB) bool {
+    return focus.AssertEnvelopeEqual(t, want, got, focus.IgnoreVolatile())
+}))
+```
+
+The [migration guide](docs/migration/from_testify.md) maps the common
+testify and go-cmp patterns — envelope equality, result codes, ignore
+options, snapshot strings — onto their focus equivalents, and says what to
+keep in testify.
+
 ## Golden files
 
 ```go
@@ -1047,6 +1065,9 @@ go test -v ./examples/...
 - [Inflation and Fee-Pool Guide](docs/guides/inflation_and_fee_pool.md) — Asserting on inflation payouts and ledger fee-pool balance movements for historical indexers and test networks.
 - [Offline Fixture Encoding Guide](docs/guides/offline_fixture_encoding.md) — Generate canonical golden fixtures from raw base64 or hex XDR payloads without touching the network, using `focus encode` or `focus.Encode` in Go tests.
 - [State Archival Testing Guide](docs/guides/state_archival_testing.md) — Build TTL `LedgerKey`s, assert on `liveUntilLedgerSeq` changes in `TransactionMeta`, and verify rent fees charged during `RestoreFootprintOp`.
+- [Migrating from testify and go-cmp](docs/migration/from_testify.md) — Side-by-side mappings for envelope equality, result codes, ignore options and snapshot strings, incremental adoption through the error adapters, and what to keep in testify.
+- [Fee-Bump Testing Guide](docs/guides/fee_bump_testing.md) — Inner versus outer assertions, fee source versus source account, result-code isolation, and signature layers, with a runnable example in `examples/fee_bump_test.go`.
+- [Protocol Versioning Guide](docs/guides/protocol_versioning.md) — Organising golden fixtures by protocol version, ignore rules for deprecated arms, reviewing `-focus.update` changes, and verifying historical fixtures with `focus verify`.
 
 
 ## Fuzzing

@@ -937,6 +937,14 @@ int64 amount is never rounded through a `float64` on the way.
 Adding a fourth format is one file and one entry in `SerializerFor`; nothing in
 `pkg/focus`, the CLI, or the comparison path changes.
 
+How a consuming suite organises these fixtures across protocol upgrades —
+one directory per version, ignore rules for deprecated arms, reviewing
+`-focus.update` changes, and retiring old fixtures — is covered by the
+[protocol versioning guide](guides/protocol_versioning.md). It is a
+convention for fixture layout, not a mechanism in the format: the fixture
+carries no protocol-version field, so the version lives in the path, the
+name and the description.
+
 ## Capture and verify
 
 `capture.Source` is the only thing in the repository that opens a network
