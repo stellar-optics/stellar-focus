@@ -1221,14 +1221,64 @@ func sorobanMeta(t TB, assertion string, meta Value) (*xdr.SorobanTransactionMet
 	return soroban, true
 }
 
-// contractEvents returns the contract events in a meta.
+// contractEvents returns the operation-level contract events in a meta.
+// V3 keeps them in the Soroban section; V4 puts them on each operation.
+// Transaction-level V4 events (such as fee events) are not operation events
+// and remain separate from this list.
 func contractEvents(t TB, assertion string, meta Value) ([]xdr.ContractEvent, bool) {
 	t.Helper()
-	soroban, ok := sorobanMeta(t, assertion, meta)
+
+	decoded, ok := resolve(t, assertion, "", meta, "TransactionMeta")
 	if !ok {
 		return nil, false
 	}
-	return soroban.Events, true
+
+	m, ok := decoded.Raw.(*xdr.TransactionMeta)
+	if !ok {
+		t.Errorf("%s: value is a %s, want a TransactionMeta", assertion, decoded.Type)
+		return nil, false
+	}
+
+	var (
+		events      []xdr.ContractEvent
+		hasSoroban  bool
+		unsupported bool
+	)
+	if !guard(t, assertion, func() {
+		switch m.V {
+		case 3:
+			if m.V3 != nil && m.V3.SorobanMeta != nil {
+				hasSoroban = true
+				events = m.V3.SorobanMeta.Events
+			}
+		case 4:
+			if m.V4 != nil {
+				for _, op := range m.V4.Operations {
+					events = append(events, op.Events...)
+				}
+			}
+		default:
+			unsupported = true
+		}
+	}) {
+		return nil, false
+	}
+
+	switch {
+	case unsupported:
+		t.Errorf("%s: this transaction meta carries no Soroban section, so it has no "+
+			"contract events (was the transaction a contract invocation?); "+
+			"contract events require V3 or V4 meta, got version %d", assertion, m.V)
+		return nil, false
+	case m.V == 3 && !hasSoroban:
+		t.Errorf("%s: this transaction meta carries no Soroban section, so it has no "+
+			"contract events or return value (was the transaction a contract invocation?)", assertion)
+		return nil, false
+	case m.V == 4 && m.V4 == nil:
+		t.Errorf("%s: transaction meta is version 4 but carries no V4 section", assertion)
+		return nil, false
+	}
+	return events, true
 }
 
 // sorobanData returns the Soroban transaction data of an envelope.

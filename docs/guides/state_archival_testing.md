@@ -4,7 +4,10 @@ Protocol 20 and Protocol 21 introduced **state archival** to prevent ledger
 bloat: contract data and code entries carry a Time-To-Live (TTL) expressed as
 a ledger sequence number (`liveUntilLedgerSeq`). When an entry's TTL passes,
 the entry is archived and can no longer be read until it is explicitly
-restored.
+restored. Protocol 23 records restoration as `LEDGER_ENTRY_RESTORED` and can
+restore archived entries automatically through `archivedSorobanEntries`; see
+the [Protocol 23 Migration Guide](protocol_23_migration.md) for the V3/V4
+differences.
 
 This guide shows how to:
 
@@ -99,15 +102,50 @@ the meta and walk the changed entries:
 package archival_test
 
 import (
+    "os"
+    "strings"
     "testing"
 
     "github.com/stellar/go-stellar-sdk/xdr"
-    "github.com/stellar-optics/stellar-focus/pkg/focus"
-    "github.com/stellar-optics/stellar-focus/pkg/ledgerkey"
 )
 
-// fixtureXDR reads a base64 XDR string from a testdata file (project helper).
-func fixtureXDR(t *testing.T, name string) string { /* ... */ }
+func fixtureXDR(t *testing.T, name string) string {
+    t.Helper()
+    data, err := os.ReadFile(name)
+    if err != nil {
+        t.Fatalf("reading %s: %v", name, err)
+    }
+    return strings.TrimSpace(string(data))
+}
+
+// changedEntries flattens the ledger changes of a V3 or V4 transaction meta,
+// in protocol order, without panicking on the other version.
+func changedEntries(meta xdr.TransactionMeta) []xdr.LedgerEntryChange {
+    switch meta.V {
+    case 3:
+        v3, ok := meta.GetV3()
+        if !ok {
+            return nil
+        }
+        out := append([]xdr.LedgerEntryChange{}, v3.TxChangesBefore...)
+        for _, op := range v3.Operations {
+            out = append(out, op.Changes...)
+        }
+        return append(out, v3.TxChangesAfter...)
+    case 4:
+        v4, ok := meta.GetV4()
+        if !ok {
+            return nil
+        }
+        out := append([]xdr.LedgerEntryChange{}, v4.TxChangesBefore...)
+        for _, op := range v4.Operations {
+            out = append(out, op.Changes...)
+        }
+        return append(out, v4.TxChangesAfter...)
+    default:
+        return nil
+    }
+}
 
 func TestExtendTTLChangesLiveUntilLedgerSeq(t *testing.T) {
     metaXDR := fixtureXDR(t, "extend_ttl.meta.txt")
@@ -118,23 +156,21 @@ func TestExtendTTLChangesLiveUntilLedgerSeq(t *testing.T) {
         t.Fatalf("decoding meta: %v", err)
     }
 
-    // Walk v3 ledger changes looking for the TTL entry that was updated.
+    // Walk V3 or V4 ledger changes looking for the TTL entry that was updated.
     const wantLiveUntil xdr.Uint32 = 5_000_000
 
     found := false
-    for _, op := range meta.MustV3().Operations {
-        for _, change := range op.Changes {
-            updated, ok := change.GetUpdated()
-            if !ok {
-                continue
-            }
-            ttl, ok := updated.Data.GetTtl()
-            if !ok {
-                continue
-            }
-            if ttl.LiveUntilLedgerSeq == wantLiveUntil {
-                found = true
-            }
+    for _, change := range changedEntries(meta) {
+        updated, ok := change.GetUpdated()
+        if !ok {
+            continue
+        }
+        ttl, ok := updated.Data.GetTtl()
+        if !ok {
+            continue
+        }
+        if ttl.LiveUntilLedgerSeq == wantLiveUntil {
+            found = true
         }
     }
     if !found {
@@ -309,7 +345,9 @@ focus verify testdata/
 ```
 
 See [Golden Fixtures & CI Integration Guide](../golden_fixtures_guide.md) for
-how to wire `focus verify` into CI.
+how to wire `focus verify` into CI. For Protocol 23 metadata changes (V4
+layouts, restored entries, and automatic restoration), see the
+[Protocol 23 Migration Guide](protocol_23_migration.md).
 
 ---
 

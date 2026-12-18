@@ -6,6 +6,11 @@ Testing Soroban contracts with raw XDR strings or generic equality libraries pro
 
 A complete runnable test suite demonstrating all patterns in this guide is available in [`examples/soroban_test.go`](../examples/soroban_test.go).
 
+> **Protocol 23 / V4 metadata:** Protocol 23 changed the shape of
+> `TransactionMeta` and `LedgerCloseMeta`. See the
+> [Protocol 23 Migration Guide](guides/protocol_23_migration.md) for the
+> version support table and migration steps before re-capturing fixtures.
+
 ---
 
 ## Architecture of a Soroban Test
@@ -213,3 +218,7 @@ Check out [`examples/soroban_test.go`](../examples/soroban_test.go) to see a com
 ```sh
 go test -v ./examples/...
 ```
+
+See the [Protocol 23 Migration Guide](guides/protocol_23_migration.md) for the
+version 4 metadata shapes, assertion support table, and fixture re-capture
+workflow.

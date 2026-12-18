@@ -1047,6 +1047,7 @@ go test -v ./examples/...
 - [Inflation and Fee-Pool Guide](docs/guides/inflation_and_fee_pool.md) — Asserting on inflation payouts and ledger fee-pool balance movements for historical indexers and test networks.
 - [Offline Fixture Encoding Guide](docs/guides/offline_fixture_encoding.md) — Generate canonical golden fixtures from raw base64 or hex XDR payloads without touching the network, using `focus encode` or `focus.Encode` in Go tests.
 - [State Archival Testing Guide](docs/guides/state_archival_testing.md) — Build TTL `LedgerKey`s, assert on `liveUntilLedgerSeq` changes in `TransactionMeta`, and verify rent fees charged during `RestoreFootprintOp`.
+- [Protocol 23 Migration Guide](docs/guides/protocol_23_migration.md) — What changed in `TransactionMetaV4`, `SorobanTransactionMetaV2`, `LedgerCloseMetaV2`, and `TransactionResultMetaV1`; which assertions support V3 and V4; and how to re-capture and review fixtures safely.
 
 
 ## Fuzzing

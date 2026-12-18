@@ -279,7 +279,7 @@ Add a brief README section or `CI.md` file explaining:
 
 ## Related Documentation
 
-- [Golden Fixtures Guide & CI Integration](docs/golden_fixtures_guide.md) — fixture anatomy, `-focus.update`, `focus golden resolve`
-- [Reference Glossary](docs/reference/glossary.md) — terminology used throughout this playbook
+- [Golden Fixtures Guide & CI Integration](../golden_fixtures_guide.md) — fixture anatomy, `-focus.update`, `focus golden resolve`
+- [Reference Glossary](../reference/glossary.md) — terminology used throughout this playbook
 - `focus verify --help` — CLI help for all available flags
 - `focus verify --format json --help` — JSON output format details
