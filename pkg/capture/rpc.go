@@ -162,13 +162,15 @@ func (s *RPCSource) LedgerEntry(ctx context.Context, key string) ([]Record, erro
 		if len(resp.Entries) > 1 {
 			name = fmt.Sprintf("entry-%d", i)
 		}
-		out = append(out, Record{
-			Name:        name,
-			Type:        "LedgerEntryData",
-			XDR:         e.DataXDR,
-			Ledger:      e.LastModifiedLedger,
-			Description: "ledger entry " + key,
-		})
+		entryKey := key
+		if e.KeyXDR != "" {
+			entryKey = e.KeyXDR
+		}
+		record, err := ledgerEntryRecord(name, entryKey, e.DataXDR, e.ExtensionXDR, e.LastModifiedLedger, e.LiveUntilLedgerSeq)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, record)
 	}
 	return out, nil
 }

@@ -105,6 +105,9 @@ type Record struct {
 	// LedgerKey is the base64 LedgerKey a ledger-entry record was fetched
 	// by, so the entry can be fetched again to verify it.
 	LedgerKey string
+	// LiveUntilLedger is the last ledger a contract data or code entry is
+	// live in (its TTL), when the source reported one; 0 otherwise.
+	LiveUntilLedger uint32
 	// Sanitized marks XDR whose memos, data values or secret keys were
 	// masked by a Sanitizer.
 	Sanitized bool
@@ -451,6 +454,8 @@ func Capture(ctx context.Context, src Source, records []Record, now time.Time) (
 		provenance.NetworkPassphrase = passphrase
 		provenance.Anonymized = r.Anonymized
 		provenance.SignaturesMasked = r.SignaturesMasked
+		provenance.LedgerKey = r.LedgerKey
+		provenance.LiveUntilLedger = r.LiveUntilLedger
 		provenance.Sanitized = r.Sanitized
 		if r.Anonymized && !r.ProvenanceKept {
 			// The endpoint can name a private or single-tenant node, which
@@ -526,6 +531,9 @@ type VerifyResult struct {
 	// Err is set when the fixture could not be checked at all — no
 	// provenance to re-fetch from, or the item is gone from the network.
 	Err error
+	// TTLChange is set when a ledger entry's live-until ledger is no longer
+	// the one captured. It is drift on its own, even when the data matches.
+	TTLChange *TTLChange
 }
 
 // Verify re-fetches a fixture from the network and compares it with what is
@@ -549,7 +557,7 @@ func Verify(ctx context.Context, src Source, path string, f *golden.Fixture) Ver
 		return result
 	}
 
-	if f.Captured == nil || f.Captured.TxHash == "" {
+	if f.Captured == nil || (f.Captured.TxHash == "" && !IsLedgerEntryType(f.Type)) {
 		result.Err = fmt.Errorf(
 			"no capture provenance, so there is nothing to re-fetch (was this fixture written by hand?)")
 		return result
@@ -570,6 +578,10 @@ func Verify(ctx context.Context, src Source, path string, f *golden.Fixture) Ver
 				f.Captured.NetworkPassphrase, passphrase)
 			return result
 		}
+	}
+
+	if IsLedgerEntryType(f.Type) {
+		return verifyLedgerEntry(ctx, src, f, result)
 	}
 
 	records, err := FetchTransaction(ctx, src, f.Captured.TxHash, f.Captured.Ledger)
