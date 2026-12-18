@@ -63,6 +63,13 @@ type Event struct {
 	//
 	// focus.ContractSpec extracts one from a compiled contract.
 	Spec []xdr.ScSpecEntry
+	// OperationIndex is the zero-based operation that emitted the event.
+	// Nil matches any operation. Since protocol 23 a TransactionMetaV4
+	// records events per operation, so a transaction that bundles several
+	// operations can say which one emitted what; a V3 meta has one list,
+	// and its events all count as operation 0 (a Soroban transaction has
+	// exactly one operation). Events fills it in.
+	OperationIndex *int
 
 	// The fields below are populated when the Event comes from
 	// DiagnosticEvents, where a stream position and call depth matter. They
@@ -160,10 +167,32 @@ func (c *eventConfig) ignoredFields() string {
 // contract event.
 func AssertEventEmitted(t TB, meta Value, want Event) bool {
 	t.Helper()
+	return assertEventEmitted(t, "AssertEventEmitted", meta, want)
+}
 
-	events, ok := contractEvents(t, "AssertEventEmitted", meta)
+// AssertOperationEventEmitted checks that operation opIndex of a
+// transaction emitted a matching contract event: "operation 2 emitted a
+// transfer" rather than "the transaction did". It is AssertEventEmitted with
+// want.OperationIndex set to opIndex.
+func AssertOperationEventEmitted(t TB, meta Value, opIndex int, want Event) bool {
+	t.Helper()
+	want.OperationIndex = &opIndex
+	return assertEventEmitted(t, "AssertOperationEventEmitted", meta, want)
+}
+
+func assertEventEmitted(t TB, assertion string, meta Value, want Event) bool {
+	t.Helper()
+
+	all, ok := metaContractEvents(t, assertion, meta)
 	if !ok {
 		return false
+	}
+	events := all.events
+	if want.OperationIndex != nil {
+		if !all.checkOperation(t, assertion, *want.OperationIndex) {
+			return false
+		}
+		events = all.ofOperation(*want.OperationIndex)
 	}
 
 	spec := newSpecIndex(want.Spec)
@@ -174,8 +203,8 @@ func AssertEventEmitted(t TB, meta Value, want Event) bool {
 		}
 	}
 
-	t.Errorf("AssertEventEmitted: no event matched %s\n\n%s%s%s",
-		describeWantedEvent(want), indent(describeEvents(events, spec)),
+	t.Errorf("%s: no event matched %s\n\n%s%s%s",
+		assertion, describeWantedEvent(want), indent(all.describe(spec)),
 		describeEventDiffs(events, want, spec), describeSpecHint(want))
 	return false
 }
@@ -245,6 +274,25 @@ func AssertEventCount(t TB, meta Value, want int) bool {
 	return true
 }
 
+// AssertOperationEventCount checks how many contract events operation
+// opIndex of a transaction emitted. In a V3 meta every event belongs to
+// operation 0.
+func AssertOperationEventCount(t TB, meta Value, opIndex, want int) bool {
+	t.Helper()
+	const assertion = "AssertOperationEventCount"
+
+	all, ok := metaContractEvents(t, assertion, meta)
+	if !ok || !all.checkOperation(t, assertion, opIndex) {
+		return false
+	}
+	if got := len(all.ofOperation(opIndex)); got != want {
+		t.Errorf("%s: operation %d emitted %d event(s), want %d\n\n%s",
+			assertion, opIndex, got, want, indent(all.describe(nil)))
+		return false
+	}
+	return true
+}
+
 // AssertNoEvents checks that a transaction emitted no contract events.
 func AssertNoEvents(t TB, meta Value) bool {
 	t.Helper()
@@ -272,27 +320,34 @@ func AssertEventsEqual(t TB, meta Value, want []Event, opts ...EventOption) bool
 	t.Helper()
 	const assertion = "AssertEventsEqual"
 
-	events, ok := contractEvents(t, assertion, meta)
+	all, ok := metaContractEvents(t, assertion, meta)
 	if !ok {
 		return false
 	}
+	events := all.events
 
 	cfg := newEventConfig(opts...)
 
 	if len(events) != len(want) {
 		t.Errorf("%s: meta has %d event(s), want %d\n\n%s",
-			assertion, len(events), len(want), indent(describeEvents(events, nil)))
+			assertion, len(events), len(want), indent(all.describe(nil)))
 		return false
 	}
 
 	for i, w := range want {
-		if eventMatchesWith(events[i], w, cfg, newSpecIndex(w.Spec)) {
+		if eventMatchesWith(events[i], w, cfg, newSpecIndex(w.Spec)) &&
+			(w.OperationIndex == nil || *w.OperationIndex == all.operation(i)) {
 			continue
 		}
-		t.Errorf("%s: %s\n\n%s",
-			assertion,
-			describeEventMismatch(i, len(want), events[i], w, cfg),
-			indent(describeEvents(events, nil)))
+		mismatch := describeEventMismatch(i, len(want), events[i], w, cfg)
+		if all.perOperation {
+			mismatch = all.position(i) + ": " + mismatch
+		}
+		if w.OperationIndex != nil && *w.OperationIndex != all.operation(i) {
+			mismatch += fmt.Sprintf("\n  operation: emitted by operation %d, want operation %d",
+				all.operation(i), *w.OperationIndex)
+		}
+		t.Errorf("%s: %s\n\n%s", assertion, mismatch, indent(all.describe(nil)))
 		return false
 	}
 	return true
@@ -1179,13 +1234,16 @@ func scErrorCodeName(code uint32) string {
 func Events(t TB, meta Value) []Event {
 	t.Helper()
 
-	raw, ok := contractEvents(t, "Events", meta)
+	all, ok := metaContractEvents(t, "Events", meta)
 	if !ok {
 		return nil
 	}
-	out := make([]Event, 0, len(raw))
-	for _, e := range raw {
-		out = append(out, toEvent(e))
+	out := make([]Event, 0, len(all.events))
+	for i, e := range all.events {
+		ev := toEvent(e)
+		op := all.operation(i)
+		ev.OperationIndex = &op
+		out = append(out, ev)
 	}
 	return out
 }
@@ -1221,14 +1279,122 @@ func sorobanMeta(t TB, assertion string, meta Value) (*xdr.SorobanTransactionMet
 	return soroban, true
 }
 
-// contractEvents returns the contract events in a meta.
+// contractEvents returns the contract events in a meta, in order: for a V4
+// meta, operation by operation.
 func contractEvents(t TB, assertion string, meta Value) ([]xdr.ContractEvent, bool) {
 	t.Helper()
+	all, ok := metaContractEvents(t, assertion, meta)
+	return all.events, ok
+}
+
+// metaEvents is the contract events of a meta with the operation that
+// emitted each.
+type metaEvents struct {
+	events []xdr.ContractEvent
+	// ops[i] is the operation of events[i]; nil for a V3 meta, whose
+	// events all belong to operation 0.
+	ops []int
+	// operations is how many operations the meta records.
+	operations int
+	// perOperation reports a V4 meta, whose events are recorded per
+	// operation, so positions are worth naming.
+	perOperation bool
+}
+
+func (m metaEvents) operation(i int) int {
+	if m.ops == nil {
+		return 0
+	}
+	return m.ops[i]
+}
+
+// ofOperation returns the events operation op emitted.
+func (m metaEvents) ofOperation(op int) []xdr.ContractEvent {
+	var out []xdr.ContractEvent
+	for i, e := range m.events {
+		if m.operation(i) == op {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// checkOperation reports an operation index the meta does not have.
+func (m metaEvents) checkOperation(t TB, assertion string, op int) bool {
+	t.Helper()
+	if op < 0 || op >= m.operations {
+		t.Errorf("%s: operation %d is out of range: the meta records %d operation(s), indexed from 0",
+			assertion, op, m.operations)
+		return false
+	}
+	return true
+}
+
+// position names event i the way a reader finds it: "op[2] event[0]" in a
+// V4 meta, where events are recorded per operation, "event[3]" otherwise.
+func (m metaEvents) position(i int) string {
+	if !m.perOperation {
+		return fmt.Sprintf("event[%d]", i)
+	}
+	n := 0
+	for j := 0; j < i; j++ {
+		if m.ops[j] == m.ops[i] {
+			n++
+		}
+	}
+	return fmt.Sprintf("op[%d] event[%d]", m.ops[i], n)
+}
+
+// describe lists the events, naming each one's operation in a V4 meta.
+func (m metaEvents) describe(spec *specIndex) string {
+	if !m.perOperation {
+		return describeEvents(m.events, spec)
+	}
+	out := describeEvents(m.events, spec)
+	lines := strings.Split(out, "\n")
+	for i := range m.events {
+		// describeEvents puts event i on line i+1, as "  [i] …".
+		lines[i+1] = strings.Replace(lines[i+1], fmt.Sprintf("[%d]", i), m.position(i), 1)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// metaContractEvents reads the contract events of a meta with their
+// operations. A V4 meta records them per operation (OperationMetaV2.Events);
+// a V3 meta has one list in its Soroban section.
+func metaContractEvents(t TB, assertion string, meta Value) (metaEvents, bool) {
+	t.Helper()
+
+	decoded, ok := resolve(t, assertion, "", meta, "TransactionMeta")
+	if !ok {
+		return metaEvents{}, false
+	}
+	m, ok := decoded.Raw.(*xdr.TransactionMeta)
+	if !ok {
+		t.Errorf("%s: value is a %s, want a TransactionMeta", assertion, decoded.Type)
+		return metaEvents{}, false
+	}
+
+	if v4, has := m.GetV4(); has {
+		out := metaEvents{operations: len(v4.Operations), perOperation: true, ops: []int{}}
+		if !guard(t, assertion, func() {
+			for op, opMeta := range v4.Operations {
+				for _, e := range opMeta.Events {
+					out.events = append(out.events, e)
+					out.ops = append(out.ops, op)
+				}
+			}
+		}) {
+			return metaEvents{}, false
+		}
+		return out, true
+	}
+
 	soroban, ok := sorobanMeta(t, assertion, meta)
 	if !ok {
-		return nil, false
+		return metaEvents{}, false
 	}
-	return soroban.Events, true
+	return metaEvents{events: soroban.Events, operations: 1}, true
 }
 
 // sorobanData returns the Soroban transaction data of an envelope.

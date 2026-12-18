@@ -222,6 +222,25 @@ Options relax the comparison for the whole list — `focus.IgnoreEventData()`,
 they relax is named in the failure, because an assertion that quietly stops
 checking something is how a test starts passing for the wrong reason.
 
+#### Which operation emitted an event
+
+Since protocol 23 a `TransactionMetaV4` records contract events per operation,
+so a transaction that bundles several operations can say which one emitted
+what. "Operation 2 emitted the refund" is a different statement from "the
+transaction emitted a refund":
+
+```go
+focus.AssertOperationEventEmitted(t, meta, 2, focus.Event{Topics: []any{"refund"}})
+focus.AssertOperationEventCount(t, meta, 1, 0) // operation 1 emitted nothing
+```
+
+`focus.Event` has an `OperationIndex` (nil matches any operation), which
+`focus.Events` fills in and `AssertEventsEqual` checks when it is set. For a V4
+meta, failure output names each event's position as `op[2] event[0]`. A V3
+meta has one event list, so all its events belong to operation 0 (a Soroban
+transaction has exactly one operation). An operation the meta does not have is
+a failure that says how many operations it records.
+
 #### Resource budgets
 
 ```go
