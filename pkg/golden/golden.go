@@ -109,6 +109,10 @@ type Provenance struct {
 	Endpoint          string `json:"endpoint,omitempty"`
 	Anonymized        bool   `json:"anonymized,omitempty"`
 	Sanitized         bool   `json:"sanitized,omitempty"`
+	// Mutated marks a negative fixture written by focus mutate: its XDR was
+	// deliberately corrupted, so it no longer matches anything on the chain
+	// and verify skips it.
+	Mutated bool `json:"mutated,omitempty"`
 }
 
 // Golden compares values against golden files on disk.

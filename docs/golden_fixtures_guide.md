@@ -143,6 +143,37 @@ When run with `-focus.update`:
 
 ---
 
+## Generating Replay Tests with `focus gen test`
+
+A captured fixture can also become a standalone Go test. `focus gen test`
+writes one table-driven test that loads every fixture and checks it against
+the payload that was captured, and for a transaction envelope also asserts
+its operation types:
+
+```sh
+focus capture tx 2b2e276a… --out testdata/
+focus gen test testdata/ --package mypkg_test --out replay_test.go
+```
+
+| Flag | Meaning |
+|---|---|
+| `--package` | Package clause of the generated file (required) |
+| `--out` | The `_test.go` file to write, or a directory to write `focus_replay_test.go` into (required) |
+| `--require` | Make each check fatal, through `pkg/focus/require` |
+| `--parallel` | Run the test and each fixture with `t.Parallel()` |
+| `--check` | Write nothing; exit with status 2 if the file is missing or stale |
+
+Fixture paths in the generated file are relative to its directory. The output
+is gofmt-clean and deterministic — the same fixtures and flags always produce
+byte-identical source — and the header names the command and focus version
+that produced it, so regenerating is a copy-paste. Negative fixtures written
+by `focus mutate` are left out, since they are corrupt on purpose.
+
+Run it with `--check` in CI to catch a replay test that no longer matches the
+fixtures beside it, just as `focus fmt --check` catches unformatted fixtures.
+
+---
+
 ## Interactive Drift Resolution with `focus golden resolve`
 
 When updating multiple fixtures, reviewing proposed changes one by one prevents accidental test corruption.
