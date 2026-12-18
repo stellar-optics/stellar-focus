@@ -145,6 +145,7 @@ precedence.`,
 		newDoctorCmd(cfg, stdout),
 		newStatsCmd(stdout),
 		newCacheCmd(cfg, stdout),
+		newBundleCmd(cfg, stdout, stderr),
 	)
 	return root
 }

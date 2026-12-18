@@ -549,6 +549,19 @@ $ go test ./... -focus.update
 ok      demo    0.012s
 ```
 
+A captured fixture is also an assertion input. `golden.Value` loads one in
+any format, compressed or not, and fails the test naming the path if it
+cannot. `golden.Fixtures` returns a whole directory as a table:
+
+```go
+meta := golden.Value(t, "testdata/restore.meta.golden.json")
+focus.AssertEventEmitted(t, meta, want)
+
+for name, result := range golden.Fixtures(t, "testdata", "*.result.golden.json") {
+	t.Run(name, func(t *testing.T) { focus.AssertSucceeded(t, result) })
+}
+```
+
 **Fixtures are reviewable JSON, not opaque blobs.** The base64 XDR is the
 source of truth for comparison; the decoded form sits beside it so a
 pull-request diff shows which field changed:
@@ -700,6 +713,27 @@ and a fixture whose contents have changed since the last check is checked too,
 because the old outcome says nothing about a fixture that has moved. The cache
 is a speed-up, never a source of truth; delete it and the next run checks
 everything.
+
+When a drift is legitimate, `--update` re-captures each drifted fixture from
+its own provenance and rewrites it. The rewrite keeps the file's format,
+compression and description. An anonymized fixture stays anonymized and a
+sanitized one stays sanitized. A fixture with no provenance, or bound to
+another network, is refused and listed. Each rewrite prints a diff of the
+decoded section, and `--dry-run` shows the same without writing:
+
+```sh
+focus verify testdata/ --update --dry-run
+focus verify testdata/ --update --filter 'envelope*'
+```
+
+Several transactions that belong together are captured as one bundle, all or
+nothing, and verified with the same formats and exit codes. See
+[the bundle guide](docs/guides/multi_transaction_bundles.md):
+
+```sh
+focus bundle capture account-flow <setup-hash> <payment-hash> --out testdata/account-flow
+focus bundle verify testdata/account-flow/account-flow.bundle.json --format junit
+```
 
 ### Verifying in a pipeline
 
@@ -1116,6 +1150,16 @@ before v1.0.
   names, when the test supplies the contract's specification.
 - Capture from Soroban RPC or from Horizon, and an embedded fuzz corpus of
   real mainnet XDR.
+
+Known limits:
+
+- Contract specifications are read and indexed by
+  [stellar-xdr-lens](https://github.com/stellar-optics/stellar-xdr-lens), the
+  same code `lens decode --spec` uses. Lens has not tagged a release with its
+  spec resolver yet, so `go.mod` pins a lens pseudo-version, and lens brings
+  `gopkg.in/yaml.v3` with it. Failure messages keep focus's compact
+  `{from: …, amount: u128(100)}` rendering rather than lens's tree.
+- See [docs/roadmap.md](docs/roadmap.md) for the full list.
 
 ## Contributing
 
