@@ -8,6 +8,9 @@ package cli
 // nothing behind in the working directory.
 
 import (
+	"cmp"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,8 +25,10 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/stellar/go-stellar-sdk/clients/rpcclient"
 
 	"github.com/stellar-optics/stellar-focus/pkg/capture"
+	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
 // minimumGoMinor is the oldest Go release focus supports: 1.25, the version
@@ -52,8 +57,11 @@ func newDoctorCmd(cfg *config, stdout io.Writer) *cobra.Command {
 The checks are:
 
   - Go Runtime: this binary was built with Go 1.%d or newer.
-  - Soroban RPC: the configured RPC endpoint answers over HTTPS.
-  - Horizon: the configured Horizon endpoint answers over HTTPS.
+  - Soroban RPC: getHealth reports healthy and getNetwork reports the
+    passphrase of --network (or --passphrase). The retained ledger range is
+    shown.
+  - Horizon: the root resource reports the same passphrase, and supports the
+    protocol the network is running.
   - Cache Directory: .focus/cache is writable, or can be created. Nothing is
     created by this check.
   - Companion tools: lens (from stellar-xdr-lens), the stellar CLI and the gh
@@ -67,8 +75,8 @@ Exit status is 0 when every required check passes and 1 when one fails.`, minimu
 		RunE: func(cmd *cobra.Command, args []string) error {
 			checks := []doctorCheck{
 				checkGoRuntime(),
-				checkRPCEndpoint(cfg),
-				checkHorizonEndpoint(cfg),
+				checkRPCEndpoint(cmd.Context(), cfg),
+				checkHorizonEndpoint(cmd.Context(), cfg),
 				checkCacheDirectory(),
 			}
 			checks = append(checks, checkCompanionTools()...)
@@ -137,8 +145,9 @@ func goMinorVersion(version string) (int, bool) {
 	return minor, true
 }
 
-// checkRPCEndpoint reports whether the Soroban RPC endpoint answers.
-func checkRPCEndpoint(cfg *config) doctorCheck {
+// checkRPCEndpoint reports whether the Soroban RPC endpoint is healthy and
+// serves the expected network.
+func checkRPCEndpoint(ctx context.Context, cfg *config) doctorCheck {
 	override := ""
 	if cfg.source() == sourceRPC {
 		override = cfg.rpcURL()
@@ -147,11 +156,12 @@ func checkRPCEndpoint(cfg *config) doctorCheck {
 	if err != nil {
 		return doctorCheck{Label: "Soroban RPC", Detail: err.Error()}
 	}
-	return probeEndpoint("Soroban RPC", endpoint, cfg.timeout())
+	return probeRPC(ctx, endpoint, expectedPassphrase(cfg), probeTimeout(cfg))
 }
 
-// checkHorizonEndpoint reports whether the Horizon endpoint answers.
-func checkHorizonEndpoint(cfg *config) doctorCheck {
+// checkHorizonEndpoint reports whether the Horizon endpoint serves the
+// expected network.
+func checkHorizonEndpoint(ctx context.Context, cfg *config) doctorCheck {
 	override := ""
 	if cfg.source() == sourceHorizon {
 		override = cfg.rpcURL()
@@ -160,34 +170,100 @@ func checkHorizonEndpoint(cfg *config) doctorCheck {
 	if err != nil {
 		return doctorCheck{Label: "Horizon", Detail: err.Error()}
 	}
-	return probeEndpoint("Horizon", endpoint, cfg.timeout())
+	return probeHorizon(ctx, endpoint, expectedPassphrase(cfg), probeTimeout(cfg))
 }
 
-// probeEndpoint performs one HTTPS request and reports the latency.
+// expectedPassphrase is what an endpoint should report: --passphrase, else
+// that of --network, else empty for a network focus cannot name.
+func expectedPassphrase(cfg *config) string {
+	return cmp.Or(cfg.passphrase(), golden.PassphraseFor(cfg.network()))
+}
+
+func probeTimeout(cfg *config) time.Duration {
+	if timeout := cfg.timeout(); timeout > 0 {
+		return timeout
+	}
+	return 10 * time.Second
+}
+
+// probeRPC asks an endpoint for getHealth and getNetwork with the client the
+// capture path uses, so anything that is not Soroban RPC fails.
 //
 // The request goes through the default transport, so TLS certificate
 // verification and proxy settings are exactly the ones a capture and a
-// verify would use: doctor must diagnose the environment the tool actually
-// runs in, not a simplified one.
-func probeEndpoint(label, endpoint string, timeout time.Duration) doctorCheck {
-	if timeout <= 0 {
-		timeout = 10 * time.Second
+// verify would use.
+func probeRPC(ctx context.Context, endpoint, passphrase string, timeout time.Duration) doctorCheck {
+	fail := func(format string, args ...any) doctorCheck {
+		return doctorCheck{Label: "Soroban RPC", Detail: endpoint + " " + fmt.Sprintf(format, args...)}
 	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	client := rpcclient.NewClient(endpoint, &http.Client{Timeout: timeout})
+	//nolint:errcheck // nothing useful to do if closing a probe client fails.
+	defer client.Close()
 
+	start := time.Now()
+	health, err := client.GetHealth(ctx)
+	if err != nil {
+		return fail("getHealth failed: %v", err)
+	}
+	latency := time.Since(start).Round(time.Millisecond)
+	if health.Status != "healthy" {
+		return fail("is not healthy: status %q", health.Status)
+	}
+	net, err := client.GetNetwork(ctx)
+	if err != nil {
+		return fail("getNetwork failed: %v", err)
+	}
+	if net.Passphrase == "" {
+		return fail("reported no network passphrase")
+	}
+	if passphrase != "" && net.Passphrase != passphrase {
+		return fail("serves the wrong network: passphrase %q, expected %q", net.Passphrase, passphrase)
+	}
+	return doctorCheck{Label: "Soroban RPC", OK: true, Detail: fmt.Sprintf(
+		"%s (latency: %s, healthy, latest ledger %d, retains from ledger %d, passphrase %q)",
+		endpoint, latency, health.LatestLedger, health.OldestLedger, net.Passphrase)}
+}
+
+// probeHorizon reads Horizon's root resource.
+func probeHorizon(ctx context.Context, endpoint, passphrase string, timeout time.Duration) doctorCheck {
+	fail := func(format string, args ...any) doctorCheck {
+		return doctorCheck{Label: "Horizon", Detail: endpoint + " " + fmt.Sprintf(format, args...)}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return fail("is not a usable URL: %v", err)
+	}
 	client := &http.Client{Timeout: timeout}
 	start := time.Now()
-	resp, err := client.Get(endpoint + "/.well-known/stellar")
-	latency := time.Since(start)
+	resp, err := client.Do(req)
 	if err != nil {
-		return doctorCheck{Label: label, Detail: fmt.Sprintf("%s unreachable: %v", endpoint, err)}
+		return fail("unreachable: %v", err)
 	}
 	defer resp.Body.Close()
-
-	detail := fmt.Sprintf("%s (latency: %s)", endpoint, latency.Round(time.Millisecond))
-	if resp.StatusCode >= 500 {
-		return doctorCheck{Label: label, Detail: detail + fmt.Sprintf(" (HTTP %d)", resp.StatusCode)}
+	latency := time.Since(start).Round(time.Millisecond)
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return fail("answered HTTP %s", resp.Status)
 	}
-	return doctorCheck{Label: label, Detail: detail, OK: true}
+
+	var root struct {
+		Passphrase string `json:"network_passphrase"`
+		Supported  int    `json:"core_supported_protocol_version"`
+		Current    int    `json:"current_protocol_version"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&root); err != nil || root.Passphrase == "" {
+		return fail("is not a Horizon root resource (no network_passphrase)")
+	}
+	if passphrase != "" && root.Passphrase != passphrase {
+		return fail("serves the wrong network: passphrase %q, expected %q", root.Passphrase, passphrase)
+	}
+	if root.Current > root.Supported {
+		return fail("is behind the network: it runs protocol %d, its core supports %d", root.Current, root.Supported)
+	}
+	return doctorCheck{Label: "Horizon", OK: true, Detail: fmt.Sprintf(
+		"%s (latency: %s, protocol %d, core supports %d, passphrase %q)",
+		endpoint, latency, root.Current, root.Supported, root.Passphrase)}
 }
 
 // checkCacheDirectory reports whether .focus/cache can be written, without
