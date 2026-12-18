@@ -1040,6 +1040,9 @@ var KnownPassphrases = map[string]string{
 	"testnet":   network.TestNetworkPassphrase,
 	"mainnet":   network.PublicNetworkPassphrase,
 	"futurenet": network.FutureNetworkPassphrase,
+	// stellar/quickstart's standalone network. A fixture captured from it is
+	// ephemeral: tx hashes and ledgers differ in every fresh container.
+	"local": "Standalone Network ; February 2017",
 }
 
 // PassphraseFor returns the passphrase of a known network, or an empty

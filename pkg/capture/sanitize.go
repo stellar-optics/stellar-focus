@@ -1,8 +1,10 @@
 package capture
 
 import (
+	"crypto/sha256"
 	"encoding"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -19,6 +21,8 @@ const (
 	RedactedData = "[REDACTED_DATA]"
 	// RedactedSecretKey replaces anything shaped like a secret key.
 	RedactedSecretKey = "[REDACTED_SECRET_KEY]"
+	// RedactionPrefix starts every deterministic Soroban redaction.
+	RedactionPrefix = "REDACTED_"
 )
 
 // secretKeyPattern matches a StrKey secret seed: an S followed by 55 more
@@ -45,11 +49,22 @@ type Sanitizer struct {
 	// — a data entry name or value, a Soroban string, symbol or bytes — with
 	// RedactedSecretKey.
 	ScrubKeys bool
+	// ScrubScStrings replaces ScvString payloads with a deterministic
+	// redaction of the same length. Function names and event topic values
+	// are left alone, and ScvLedgerKeyContractInstance is never touched.
+	ScrubScStrings bool
+	// ScrubScBytes replaces ScvBytes payloads with a deterministic redaction
+	// of the same length, under the same allow-list as ScrubScStrings.
+	ScrubScBytes bool
+	// ScrubFields optionally restricts ScrubScStrings and ScrubScBytes to
+	// values nested under the named Go struct fields (for example "Args").
+	// When empty, every eligible value is scrubbed.
+	ScrubFields []string
 }
 
 // Enabled reports whether the sanitizer would change anything.
 func (s Sanitizer) Enabled() bool {
-	return s.MaskMemo || s.ScrubData || s.ScrubKeys
+	return s.MaskMemo || s.ScrubData || s.ScrubKeys || s.ScrubScStrings || s.ScrubScBytes
 }
 
 // Sanitize returns a copy of records with the sensitive data the sanitizer
@@ -69,7 +84,7 @@ func (s Sanitizer) Sanitize(records []Record) ([]Record, error) {
 		// the decoder handed the value back.
 		root := reflect.New(reflect.TypeOf(value.Raw))
 		root.Elem().Set(reflect.ValueOf(value.Raw))
-		s.sanitizeValue(root)
+		s.sanitizeValue(root, sanitizeContext{})
 
 		marshaler, ok := root.Elem().Interface().(encoding.BinaryMarshaler)
 		if !ok {
@@ -88,17 +103,28 @@ func (s Sanitizer) Sanitize(records []Record) ([]Record, error) {
 var (
 	memoType      = reflect.TypeOf(xdr.Memo{})
 	dataValueType = reflect.TypeOf(xdr.DataValue{})
+	scValType     = reflect.TypeOf(xdr.ScVal{})
 )
 
+// sanitizeContext carries the allow-list decisions down the value tree.
+type sanitizeContext struct {
+	// inTopics is true while walking event topics, whose values tests match
+	// on; they are never scrubbed.
+	inTopics bool
+	// matched is true when ScrubFields is empty or an enclosing field was
+	// named in it.
+	matched bool
+}
+
 // sanitizeValue walks an XDR value, rewriting what the sanitizer masks.
-func (s Sanitizer) sanitizeValue(value reflect.Value) {
+func (s Sanitizer) sanitizeValue(value reflect.Value, ctx sanitizeContext) {
 	if !value.IsValid() {
 		return
 	}
 	switch value.Kind() {
 	case reflect.Pointer, reflect.Interface:
 		if !value.IsNil() {
-			s.sanitizeValue(value.Elem())
+			s.sanitizeValue(value.Elem(), ctx)
 		}
 		return
 	}
@@ -119,6 +145,10 @@ func (s Sanitizer) sanitizeValue(value reflect.Value) {
 			value.SetBytes([]byte(RedactedData))
 			return
 		}
+	case scValType:
+		if s.sanitizeScVal(value, ctx) {
+			return
+		}
 	}
 
 	switch value.Kind() {
@@ -135,7 +165,7 @@ func (s Sanitizer) sanitizeValue(value reflect.Value) {
 			return
 		}
 		for i := 0; i < value.Len(); i++ {
-			s.sanitizeValue(value.Index(i))
+			s.sanitizeValue(value.Index(i), ctx)
 		}
 	case reflect.Array:
 		// Fixed-size byte arrays are hashes and keys, binary rather than
@@ -144,11 +174,76 @@ func (s Sanitizer) sanitizeValue(value reflect.Value) {
 			return
 		}
 		for i := 0; i < value.Len(); i++ {
-			s.sanitizeValue(value.Index(i))
+			s.sanitizeValue(value.Index(i), ctx)
 		}
 	case reflect.Struct:
 		for i := 0; i < value.NumField(); i++ {
-			s.sanitizeValue(value.Field(i))
+			field := value.Type().Field(i)
+			child := ctx
+			if field.Name == "Topics" || field.Name == "Topic" {
+				child.inTopics = true
+			}
+			if len(s.ScrubFields) > 0 {
+				for _, allowed := range s.ScrubFields {
+					if allowed == field.Name {
+						child.matched = true
+					}
+				}
+			}
+			s.sanitizeValue(value.Field(i), child)
 		}
 	}
+}
+
+// sanitizeScVal scrubs a ScVal payload when the sanitizer is configured to and
+// the allow-list permits it. It reports whether the value was handled (and so
+// should not be walked further).
+func (s Sanitizer) sanitizeScVal(value reflect.Value, ctx sanitizeContext) bool {
+	scVal, ok := value.Interface().(xdr.ScVal)
+	if !ok {
+		return false
+	}
+	allowed := !ctx.inTopics && (len(s.ScrubFields) == 0 || ctx.matched)
+
+	switch scVal.Type {
+	case xdr.ScValTypeScvLedgerKeyContractInstance:
+		// Structural ledger key: never scrubbed.
+		return true
+	case xdr.ScValTypeScvString:
+		if s.ScrubScStrings && allowed && value.CanSet() && scVal.Str != nil {
+			redacted := xdr.ScString(redactedBytes([]byte(*scVal.Str)))
+			scVal.Str = &redacted
+			value.Set(reflect.ValueOf(scVal))
+			return true
+		}
+	case xdr.ScValTypeScvBytes:
+		if s.ScrubScBytes && allowed && value.CanSet() && scVal.Bytes != nil {
+			redacted := xdr.ScBytes(redactedBytes([]byte(*scVal.Bytes)))
+			scVal.Bytes = &redacted
+			value.Set(reflect.ValueOf(scVal))
+			return true
+		}
+	}
+	return false
+}
+
+// redactedBytes returns a deterministic replacement of the same length as
+// input: RedactionPrefix followed by as much of the input's SHA-256 hex digest
+// as fits. Equal inputs redact to equal outputs, so equality relations between
+// fields survive, and no original bytes remain.
+func redactedBytes(input []byte) []byte {
+	if len(input) == 0 {
+		return input
+	}
+	sum := sha256.Sum256(input)
+	digest := hex.EncodeToString(sum[:])
+	out := make([]byte, len(input))
+	for i := range out {
+		if i < len(RedactionPrefix) {
+			out[i] = RedactionPrefix[i]
+		} else {
+			out[i] = digest[(i-len(RedactionPrefix))%len(digest)]
+		}
+	}
+	return out
 }

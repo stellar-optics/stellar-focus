@@ -81,6 +81,36 @@ jobs:
         with:
           version: latest
 
+  bench:
+    name: Benchmark regression check
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Install benchstat
+        run: |
+          go install golang.org/x/perf/cmd/benchstat@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Benchmark main
+        run: |
+          git worktree add "$RUNNER_TEMP/base" origin/main
+          (cd "$RUNNER_TEMP/base" && go test -run '^$' -bench . -benchmem -count 6 ./pkg/... > "$RUNNER_TEMP/base.txt")
+
+      - name: Benchmark PR
+        run: go test -run '^$' -bench . -benchmem -count 6 ./pkg/... > "$RUNNER_TEMP/pr.txt"
+
+      - name: Compare with benchstat
+        run: bash scripts/bench-compare.sh "$RUNNER_TEMP/base.txt" "$RUNNER_TEMP/pr.txt"
+
   test:
     name: Test (${{ matrix.os }}, Go ${{ matrix.go-version }})
     runs-on: ${{ matrix.os }}
