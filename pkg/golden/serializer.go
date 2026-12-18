@@ -1697,7 +1697,14 @@ func parseScalarToken(text string) (any, error) {
 		return parseSingleQuoted(text)
 	}
 	if json.Valid([]byte(text)) {
-		return decodeTree([]byte(text))
+		v, err := decodeTree([]byte(text))
+		if err != nil {
+			return nil, err
+		}
+		if s, ok := v.(string); ok && !utf8.ValidString(s) {
+			return nil, fmt.Errorf("scalar contains invalid UTF-8")
+		}
+		return v, nil
 	}
 	if strings.HasPrefix(text, "\"") {
 		return nil, fmt.Errorf("malformed double-quoted scalar %q", text)
@@ -1716,6 +1723,9 @@ func parseScalarToken(text string) (any, error) {
 		if r < 0x20 {
 			return nil, fmt.Errorf("control character in value %q", text)
 		}
+	}
+	if !utf8.ValidString(text) {
+		return nil, fmt.Errorf("scalar contains invalid UTF-8")
 	}
 	return text, nil
 }
