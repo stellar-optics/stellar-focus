@@ -9,14 +9,31 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
 // HorizonSource captures fixtures from a Horizon REST endpoint.
+//
+// Current Horizon releases no longer return result_meta_xdr: transaction
+// meta is meant to come from RPC or the data lake. WithMetaSource names a
+// source to read the meta from when Horizon leaves it out; without one, the
+// capture has an envelope and a result but no meta.
 type HorizonSource struct {
 	network  string
 	endpoint string
 	client   *http.Client
+	meta     Source
+
+	mu         sync.Mutex
+	passphrase string
+}
+
+// WithMetaSource makes s read a transaction's meta from src (typically an
+// RPCSource) whenever Horizon's response has none, and returns s.
+func (s *HorizonSource) WithMetaSource(src Source) *HorizonSource {
+	s.meta = src
+	return s
 }
 
 // NewHorizonSource returns a Source backed by Horizon.
@@ -60,19 +77,25 @@ func (s *HorizonSource) Transaction(ctx context.Context, hash string) ([]Record,
 		return nil, err
 	}
 
+	// Fields of Horizon's transaction resource. result_meta_xdr is absent
+	// from current releases. fee_meta_xdr (LedgerEntryChanges) is not read:
+	// lens cannot decode that type yet, so it could not become a fixture.
 	var tx struct {
 		EnvelopeXDR   string `json:"envelope_xdr"`
 		ResultXDR     string `json:"result_xdr"`
 		ResultMetaXDR string `json:"result_meta_xdr"`
 		Ledger        uint32 `json:"ledger"`
-		LedgerAttr    uint32 `json:"ledger_attr"`
 	}
 	if err := json.Unmarshal(body, &tx); err != nil {
 		return nil, fmt.Errorf("decode horizon transaction %s: %w", hash, err)
 	}
 	ledger := tx.Ledger
-	if ledger == 0 {
-		ledger = tx.LedgerAttr
+	if tx.ResultMetaXDR == "" && s.meta != nil && (tx.EnvelopeXDR != "" || tx.ResultXDR != "") {
+		meta, err := s.metaFromSource(ctx, hash, ledger)
+		if err != nil {
+			return nil, err
+		}
+		tx.ResultMetaXDR = meta
 	}
 
 	out := make([]Record, 0, 3)
@@ -110,6 +133,44 @@ func (s *HorizonSource) Transaction(ctx context.Context, hash string) ([]Record,
 		return nil, fmt.Errorf("transaction %s: %w", hash, ErrNotFound)
 	}
 	return out, nil
+}
+
+// metaFromSource reads a transaction's meta from the meta source, for a
+// Horizon response that carried none.
+func (s *HorizonSource) metaFromSource(ctx context.Context, hash string, ledger uint32) (string, error) {
+	records, err := FetchTransaction(ctx, s.meta, hash, ledger)
+	if err != nil {
+		return "", fmt.Errorf("horizon returned no meta for %s; reading it from %s: %w", hash, s.meta.Name(), err)
+	}
+	for _, rec := range records {
+		if rec.Type == "TransactionMeta" {
+			return rec.XDR, nil
+		}
+	}
+	return "", nil
+}
+
+// NetworkPassphrase implements NetworkPassphraseSource, reading the
+// network_passphrase Horizon reports in its root resource.
+func (s *HorizonSource) NetworkPassphrase(ctx context.Context) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.passphrase != "" {
+		return s.passphrase, nil
+	}
+
+	body, err := s.get(ctx, s.endpoint+"/")
+	if err != nil {
+		return "", err
+	}
+	var root struct {
+		NetworkPassphrase string `json:"network_passphrase"`
+	}
+	if err := json.Unmarshal(body, &root); err != nil {
+		return "", fmt.Errorf("decode horizon root: %w", err)
+	}
+	s.passphrase = root.NetworkPassphrase
+	return s.passphrase, nil
 }
 
 // LedgerEntry implements Source by looking up a ledger entry via Horizon.

@@ -149,8 +149,8 @@ func resolvePassphrase(ctx context.Context, src Source) (string, error) {
 // WithPassphrase binds a source to an explicit network passphrase.
 //
 // It is for networks the library cannot name — a standalone core, a private
-// network — and for sources such as Horizon that do not report a passphrase
-// of their own. When the wrapped source does report one, the two must agree:
+// network — and for sources that do not report a passphrase of their own,
+// such as a file source. When the wrapped source does report one, the two must agree:
 // a fixture stamped with the wrong passphrase would carry a hash that no
 // longer identifies its transaction.
 func WithPassphrase(src Source, passphrase string) Source {

@@ -999,9 +999,13 @@ rule holds:
   does not match the one the ledger names.
 - `capture.HorizonSource` (`pkg/capture/horizon.go`) serves Horizon's REST
   API, which reaches further back than a Soroban RPC endpoint's retention
-  window and covers every transaction type. It returns the same three
-  records per transaction — envelope, result, meta — so a fixture captured
-  from Horizon is indistinguishable from one captured from RPC. The CLI
+  window and covers every transaction type. It returns the same records
+  per transaction as RPC — envelope, result, meta — so a fixture captured
+  from Horizon is indistinguishable from one captured from RPC. Current
+  Horizon releases omit `result_meta_xdr`; `WithMetaSource` (the CLI's
+  `--meta-rpc-url`) reads the meta from an RPC source instead, and a
+  capture with no meta warns on stderr. It reports the network passphrase
+  from Horizon's root resource. The CLI
   chooses between them with `--source rpc|horizon`; each source has its own
   default endpoint per network, because an RPC endpoint and a Horizon
   endpoint are different services.

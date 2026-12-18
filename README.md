@@ -783,6 +783,17 @@ focus capture tx 2b2e276a8f99a292… --source horizon
 `--source` is `rpc` (the default) or `horizon`. Each has its own default
 endpoint per network, and `--rpc-url` overrides the one in use.
 
+Current Horizon releases no longer return transaction meta, so a Horizon
+capture writes the envelope and the result and warns that there is no meta.
+To get the meta too, name an RPC endpoint to read it from:
+
+```sh
+focus capture tx 2b2e276a8f99a292… --source horizon \
+  --meta-rpc-url https://soroban-testnet.stellar.org
+```
+
+The network passphrase recorded in each fixture is the one Horizon reports.
+
 ### Capturing from a history archive
 
 RPC keeps a few weeks of history; a Stellar history archive keeps all of it.

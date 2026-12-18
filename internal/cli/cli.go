@@ -64,6 +64,13 @@ func openSource(cfg *config) (capture.Source, error) {
 	}
 	currentRetryConfig = cfg.retryConfig()
 	src := newSource(cfg.source(), cfg.network(), endpoint, cfg.timeout())
+	if url := cfg.metaRPCURL(); url != "" {
+		hs, ok := src.(*capture.HorizonSource)
+		if !ok {
+			return nil, usageErrorf("--meta-rpc-url needs --source horizon")
+		}
+		hs.WithMetaSource(capture.NewRPCSourceWithRetry(cfg.network(), url, cfg.timeout(), currentRetryConfig))
+	}
 	if url := cfg.archiveURL(); url != "" {
 		archive := capture.NewArchivalSource(cfg.network(), url, cfg.timeout())
 		src = capture.NewFallbackSource(src, archive)
@@ -419,6 +426,10 @@ archive holds envelopes and results but not transaction meta.`,
 				return err
 			}
 
+			if warning := missingMetaWarning(src, args[0], records); warning != "" {
+				fmt.Fprintln(stderr, warning)
+			}
+
 			if cfg.extractSpecs() {
 				if wasmSrc, ok := src.(capture.ContractWASMSource); ok {
 					for _, rec := range records {
@@ -597,6 +608,23 @@ func writeFixtures(
 			w.path, w.fixture.Type, fixtureLedger(w.fixture))
 	}
 	return nil
+}
+
+// missingMetaWarning explains a capture that has no transaction meta, or
+// returns "" when it has one. Without meta every meta-based assertion has
+// nothing to run on, which would otherwise go unnoticed until a test fails.
+func missingMetaWarning(src capture.Source, hash string, records []capture.Record) string {
+	for _, rec := range records {
+		if rec.Type == "TransactionMeta" {
+			return ""
+		}
+	}
+	hint := ""
+	if src.Name() == "horizon" {
+		hint = "; Horizon no longer returns meta, so give an RPC endpoint with --meta-rpc-url"
+	}
+	return fmt.Sprintf("warning: tx %s: %s returned no transaction meta, so no meta fixture was written%s",
+		shortHash(hash), src.Name(), hint)
 }
 
 // writtenFixture is a fixture written to disk.
