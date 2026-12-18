@@ -15,9 +15,9 @@ import (
 
 const testNetworkPassphrase = "Test SDF Network ; September 2015"
 
-func mustAssetContractID(t *testing.T, asset xdr.Asset, passphrase string) (xdr.ContractId, string) {
+func mustAssetContractID(t *testing.T, asset xdr.Asset) (xdr.ContractId, string) {
 	t.Helper()
-	raw, err := asset.ContractID(passphrase)
+	raw, err := asset.ContractID(testNetworkPassphrase)
 	if err != nil {
 		t.Fatalf("deriving SAC contract id: %v", err)
 	}
@@ -66,9 +66,9 @@ func scI128BigVal(n *big.Int) xdr.ScVal {
 	return xdr.ScVal{Type: xdr.ScValTypeScvI128, I128: &parts}
 }
 
-func scMuxedDataMap(amount int64, muxedVal *xdr.ScVal) xdr.ScVal {
+func scMuxedDataMap(muxedVal *xdr.ScVal) xdr.ScVal {
 	entries := xdr.ScMap{
-		{Key: scSymVal("amount"), Val: scI128Val(amount)},
+		{Key: scSymVal("amount"), Val: scI128Val(50_0000000)},
 	}
 	if muxedVal != nil {
 		entries = append(entries, xdr.ScMapEntry{
@@ -80,7 +80,7 @@ func scMuxedDataMap(amount int64, muxedVal *xdr.ScVal) xdr.ScVal {
 	return xdr.ScVal{Type: xdr.ScValTypeScvMap, Map: &m}
 }
 
-func cap67TransferEvent(t *testing.T, cid xdr.ContractId, from, to, assetStr string, data xdr.ScVal) xdr.ContractEvent {
+func cap67TransferEvent(t *testing.T, cid xdr.ContractId, to, assetStr string, data xdr.ScVal) xdr.ContractEvent {
 	t.Helper()
 	return xdr.ContractEvent{
 		Type:       xdr.ContractEventTypeContract,
@@ -90,7 +90,7 @@ func cap67TransferEvent(t *testing.T, cid xdr.ContractId, from, to, assetStr str
 			V0: &xdr.ContractEventV0{
 				Topics: []xdr.ScVal{
 					scSymVal("transfer"),
-					scAddrVal(t, from),
+					scAddrVal(t, testSource),
 					scAddrVal(t, to),
 					scStrVal(assetStr),
 				},
@@ -137,18 +137,18 @@ func TestAssertAssetTransfer(t *testing.T) {
 	t.Parallel()
 
 	native := xdr.Asset{Type: xdr.AssetTypeAssetTypeNative}
-	xlmCID, xlmContract := mustAssetContractID(t, native, testNetworkPassphrase)
+	xlmCID, xlmContract := mustAssetContractID(t, native)
 	usdc := creditAsset(t, "USDC")
-	usdcCID, usdcContract := mustAssetContractID(t, usdc, testNetworkPassphrase)
+	usdcCID, usdcContract := mustAssetContractID(t, usdc)
 	usdcCanonical := usdc.StringCanonical()
 
 	nativeMeta := metaV4WithOpEvents(t, []xdr.ContractEvent{
-		cap67TransferEvent(t, xlmCID, testSource, testDest, "native", scI128Val(25_0000000)),
+		cap67TransferEvent(t, xlmCID, testDest, "native", scI128Val(25_0000000)),
 	})
 
 	bigAmt := new(big.Int).Mul(big.NewInt(1_000_000_000_000), big.NewInt(10_000_000))
 	bigMeta := metaV4WithOpEvents(t, []xdr.ContractEvent{
-		cap67TransferEvent(t, usdcCID, testSource, testDest, usdcCanonical, scI128BigVal(bigAmt)),
+		cap67TransferEvent(t, usdcCID, testDest, usdcCanonical, scI128BigVal(bigAmt)),
 	})
 
 	t.Run("classic payment V4 meta with native string", func(t *testing.T) {
@@ -278,7 +278,7 @@ func TestAssertAssetTransferMuxedDestinations(t *testing.T) {
 	t.Parallel()
 
 	native := xdr.Asset{Type: xdr.AssetTypeAssetTypeNative}
-	xlmCID, _ := mustAssetContractID(t, native, testNetworkPassphrase)
+	xlmCID, _ := mustAssetContractID(t, native)
 
 	muxedU64 := xdr.Uint64(424242)
 	u64Val := xdr.ScVal{Type: xdr.ScValTypeScvU64, U64: &muxedU64}
@@ -295,38 +295,38 @@ func TestAssertAssetTransferMuxedDestinations(t *testing.T) {
 	}{
 		{
 			name:      "u64 muxed id matches",
-			eventData: scMuxedDataMap(50_0000000, &u64Val),
+			eventData: scMuxedDataMap(&u64Val),
 			wantMuxed: uint64(424242),
 			wantPass:  true,
 		},
 		{
 			name:      "u64 muxed id mismatch prints value",
-			eventData: scMuxedDataMap(50_0000000, &u64Val),
+			eventData: scMuxedDataMap(&u64Val),
 			wantMuxed: uint64(999),
 			wantPass:  false,
 			wantSub:   "to_muxed_id=424242",
 		},
 		{
 			name:      "bytes muxed id matches",
-			eventData: scMuxedDataMap(50_0000000, &bytesVal),
+			eventData: scMuxedDataMap(&bytesVal),
 			wantMuxed: []byte{0xde, 0xad, 0xbe, 0xef},
 			wantPass:  true,
 		},
 		{
 			name:      "string muxed id matches",
-			eventData: scMuxedDataMap(50_0000000, &strVal),
+			eventData: scMuxedDataMap(&strVal),
 			wantMuxed: "memo-text-1",
 			wantPass:  true,
 		},
 		{
 			name:      "void muxed id treated as absent",
-			eventData: scMuxedDataMap(50_0000000, &voidVal),
+			eventData: scMuxedDataMap(&voidVal),
 			wantMuxed: nil,
 			wantPass:  true,
 		},
 		{
 			name:      "void muxed id fails when caller expects id",
-			eventData: scMuxedDataMap(50_0000000, &voidVal),
+			eventData: scMuxedDataMap(&voidVal),
 			wantMuxed: uint64(1),
 			wantPass:  false,
 			wantSub:   "to_muxed_id=1",
@@ -337,7 +337,7 @@ func TestAssertAssetTransferMuxedDestinations(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			meta := metaV4WithOpEvents(t, []xdr.ContractEvent{
-				cap67TransferEvent(t, xlmCID, testSource, testDest, "native", tc.eventData),
+				cap67TransferEvent(t, xlmCID, testDest, "native", tc.eventData),
 			})
 			tb := faketb.New()
 			got := focus.AssertAssetTransfer(tb, meta, focus.TransferEvent{
@@ -364,18 +364,18 @@ func TestAssertAssetEventsOrdered(t *testing.T) {
 	t.Parallel()
 
 	native := xdr.Asset{Type: xdr.AssetTypeAssetTypeNative}
-	xlmCID, _ := mustAssetContractID(t, native, testNetworkPassphrase)
+	xlmCID, _ := mustAssetContractID(t, native)
 	usdc := creditAsset(t, "USDC")
-	usdcCID, _ := mustAssetContractID(t, usdc, testNetworkPassphrase)
+	usdcCID, _ := mustAssetContractID(t, usdc)
 	eurc := creditAsset(t, "EURC")
-	eurcCID, _ := mustAssetContractID(t, eurc, testNetworkPassphrase)
+	eurcCID, _ := mustAssetContractID(t, eurc)
 
 	// Path payment / DEX trade sequence across operations, plus an unrelated
 	// custom contract event that must be ignored.
 	meta := metaV4WithOpEvents(t,
 		[]xdr.ContractEvent{
 			contractEvent(t, "custom_log", 99),
-			cap67TransferEvent(t, xlmCID, testSource, testIssuer, "native", scI128Val(100_0000000)),
+			cap67TransferEvent(t, xlmCID, testIssuer, "native", scI128Val(100_0000000)),
 			cap67SingleAddrEvent(t, usdcCID, "mint", testDest, usdc.StringCanonical(), scI128Val(50_0000000)),
 		},
 		[]xdr.ContractEvent{

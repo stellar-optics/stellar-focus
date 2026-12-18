@@ -28,7 +28,7 @@ func buildResultWithFee(t *testing.T, fee int64, code xdr.TransactionResultCode,
 
 // buildSorobanMetaFees wraps an explicit resource fee breakdown in a V3
 // transaction meta.
-func buildSorobanMetaFees(t *testing.T, nonRefundable, refundable, rent int64) string {
+func buildSorobanMetaFees(t *testing.T, refundable, rent int64) string {
 	t.Helper()
 
 	return mustMarshal(t, xdr.TransactionMeta{
@@ -39,7 +39,7 @@ func buildSorobanMetaFees(t *testing.T, nonRefundable, refundable, rent int64) s
 				Ext: xdr.SorobanTransactionMetaExt{
 					V: 1,
 					V1: &xdr.SorobanTransactionMetaExtV1{
-						TotalNonRefundableResourceFeeCharged: xdr.Int64(nonRefundable),
+						TotalNonRefundableResourceFeeCharged: xdr.Int64(4_000),
 						TotalRefundableResourceFeeCharged:    xdr.Int64(refundable),
 						RentFeeCharged:                       xdr.Int64(rent),
 					},
@@ -114,7 +114,7 @@ func TestAssertConsumedFeeWithin(t *testing.T) {
 func TestAssertRefundFeeEqual(t *testing.T) {
 	t.Parallel()
 
-	meta := buildSorobanMetaFees(t, 4_000, 12_345, 1_234)
+	meta := buildSorobanMetaFees(t, 12_345, 1_234)
 
 	t.Run("matching refundable fee", func(t *testing.T) {
 		t.Parallel()
@@ -129,7 +129,7 @@ func TestAssertRefundFeeEqual(t *testing.T) {
 		t.Parallel()
 
 		tb := faketb.New()
-		if !focus.AssertRefundFeeEqual(tb, buildSorobanMetaFees(t, 4_000, 0, 0), 0) {
+		if !focus.AssertRefundFeeEqual(tb, buildSorobanMetaFees(t, 0, 0), 0) {
 			t.Errorf("assertion failed for a failed transaction:\n%s", tb.Output())
 		}
 	})
@@ -215,10 +215,10 @@ func TestAssertRefundFeeEqualMetaProblems(t *testing.T) {
 	}
 }
 
-func buildFeeEvent(t *testing.T, stage xdr.TransactionEventStage, account string, amount int64) xdr.TransactionEvent {
+func buildFeeEvent(t *testing.T, stage xdr.TransactionEventStage, amount int64) xdr.TransactionEvent {
 	t.Helper()
 	native := xdr.Asset{Type: xdr.AssetTypeAssetTypeNative}
-	xlmCID, _ := mustAssetContractID(t, native, testNetworkPassphrase)
+	xlmCID, _ := mustAssetContractID(t, native)
 	return xdr.TransactionEvent{
 		Stage: stage,
 		Event: xdr.ContractEvent{
@@ -227,7 +227,7 @@ func buildFeeEvent(t *testing.T, stage xdr.TransactionEventStage, account string
 			Body: xdr.ContractEventBody{
 				V: 0,
 				V0: &xdr.ContractEventV0{
-					Topics: []xdr.ScVal{scSymVal("fee"), scAddrVal(t, account)},
+					Topics: []xdr.ScVal{scSymVal("fee"), scAddrVal(t, testSource)},
 					Data:   scI128Val(amount),
 				},
 			},
@@ -248,8 +248,8 @@ func buildV4FeeMeta(t *testing.T, events ...xdr.TransactionEvent) string {
 func TestAssertFeeEvents(t *testing.T) {
 	t.Parallel()
 
-	charge := buildFeeEvent(t, focus.FeeStageBeforeAllTxs, testSource, 1_500_000)
-	refund := buildFeeEvent(t, focus.FeeStageAfterTx, testSource, -450_000)
+	charge := buildFeeEvent(t, focus.FeeStageBeforeAllTxs, 1_500_000)
+	refund := buildFeeEvent(t, focus.FeeStageAfterTx, -450_000)
 	meta := buildV4FeeMeta(t, charge, refund)
 
 	t.Run("matches charge and refund with stages", func(t *testing.T) {
@@ -267,8 +267,8 @@ func TestAssertFeeEvents(t *testing.T) {
 	t.Run("matches after_all_txs stage and wildcard account", func(t *testing.T) {
 		t.Parallel()
 		afterAll := buildV4FeeMeta(t,
-			buildFeeEvent(t, focus.FeeStageBeforeAllTxs, testSource, 100),
-			buildFeeEvent(t, focus.FeeStageAfterAllTxs, testSource, -25),
+			buildFeeEvent(t, focus.FeeStageBeforeAllTxs, 100),
+			buildFeeEvent(t, focus.FeeStageAfterAllTxs, -25),
 		)
 		tb := faketb.New()
 		ok := focus.AssertFeeEvents(tb, afterAll,
@@ -312,7 +312,7 @@ func TestAssertFeeEvents(t *testing.T) {
 
 	t.Run("fails clearly on V3 meta", func(t *testing.T) {
 		t.Parallel()
-		v3 := buildSorobanMetaFees(t, 4_000, 12_345, 1_234)
+		v3 := buildSorobanMetaFees(t, 12_345, 1_234)
 		tb := faketb.New()
 		if focus.AssertFeeEvents(tb, v3, focus.FeeEvent{Stage: focus.FeeStageBeforeAllTxs, Amount: 100}) {
 			t.Fatal("assertion passed on V3 meta")
@@ -327,8 +327,8 @@ func TestAssertFeeEvents(t *testing.T) {
 func TestAssertNetFeeCharged(t *testing.T) {
 	t.Parallel()
 
-	charge := buildFeeEvent(t, focus.FeeStageBeforeAllTxs, testSource, 1_500_000)
-	refund := buildFeeEvent(t, focus.FeeStageAfterTx, testSource, -450_000)
+	charge := buildFeeEvent(t, focus.FeeStageBeforeAllTxs, 1_500_000)
+	refund := buildFeeEvent(t, focus.FeeStageAfterTx, -450_000)
 	meta := buildV4FeeMeta(t, charge, refund)
 
 	resultRaw := buildResultWithFee(t, 1_050_000, xdr.TransactionResultCodeTxSuccess)
@@ -367,7 +367,7 @@ func TestAssertNetFeeCharged(t *testing.T) {
 
 	t.Run("fails clearly on V3 meta", func(t *testing.T) {
 		t.Parallel()
-		v3 := buildSorobanMetaFees(t, 4_000, 12_345, 1_234)
+		v3 := buildSorobanMetaFees(t, 12_345, 1_234)
 		tb := faketb.New()
 		if focus.AssertNetFeeCharged(tb, v3, 12_345) {
 			t.Fatal("assertion passed on V3 meta")

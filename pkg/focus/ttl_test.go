@@ -14,8 +14,9 @@ import (
 	"github.com/stellar-optics/stellar-focus/pkg/ledgerkey"
 )
 
-func contractDataEntryAndKey(t *testing.T, contractID string, sym string, durability xdr.ContractDataDurability) (xdr.LedgerKey, xdr.LedgerEntry, xdr.Hash) {
+func contractDataEntryAndKey(t *testing.T, contractID string, sym string) (xdr.LedgerKey, xdr.LedgerEntry, xdr.Hash) {
 	t.Helper()
+	const durability = xdr.ContractDataDurabilityPersistent
 	keyB64, err := ledgerkey.ContractData(contractID, sym, durability)
 	if err != nil {
 		t.Fatalf("building contract data key: %v", err)
@@ -74,8 +75,8 @@ func TestAssertTTLAssertions(t *testing.T) {
 	t.Parallel()
 
 	native := xdr.Asset{Type: xdr.AssetTypeAssetTypeNative}
-	_, contractID := mustAssetContractID(t, native, testNetworkPassphrase)
-	dataKey, dataEntry, dataHash := contractDataEntryAndKey(t, contractID, "counter", xdr.ContractDataDurabilityPersistent)
+	_, contractID := mustAssetContractID(t, native)
+	dataKey, dataEntry, dataHash := contractDataEntryAndKey(t, contractID, "counter")
 	dataKeyB64, err := ledgerkey.Encode(dataKey)
 	if err != nil {
 		t.Fatalf("encoding key: %v", err)

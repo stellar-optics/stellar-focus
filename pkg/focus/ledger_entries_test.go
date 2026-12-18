@@ -489,9 +489,9 @@ func TestAssertEntryRestoredAndNoEntriesRestored(t *testing.T) {
 	t.Parallel()
 
 	native := xdr.Asset{Type: xdr.AssetTypeAssetTypeNative}
-	_, contractID := mustAssetContractID(t, native, testNetworkPassphrase)
-	restoredKey, restoredData, restoredHash := contractDataEntryAndKey(t, contractID, "archived", xdr.ContractDataDurabilityPersistent)
-	createdKey, createdData, _ := contractDataEntryAndKey(t, contractID, "fresh", xdr.ContractDataDurabilityPersistent)
+	_, contractID := mustAssetContractID(t, native)
+	restoredKey, restoredData, restoredHash := contractDataEntryAndKey(t, contractID, "archived")
+	createdKey, createdData, _ := contractDataEntryAndKey(t, contractID, "fresh")
 
 	// V4 auto-restore (InvokeHostFunction) or RestoreFootprintOp fixture with
 	// both a created entry and a restored entry + restored TTL.
@@ -529,7 +529,7 @@ func TestAssertEntryRestoredAndNoEntriesRestored(t *testing.T) {
 
 	t.Run("AssertEntryCreated failure separates restored vs created", func(t *testing.T) {
 		t.Parallel()
-		missingKey, _, _ := contractDataEntryAndKey(t, contractID, "missing", xdr.ContractDataDurabilityPersistent)
+		missingKey, _, _ := contractDataEntryAndKey(t, contractID, "missing")
 		tb := faketb.New()
 		if focus.AssertEntryCreated(tb, meta, missingKey) {
 			t.Fatal("assertion passed for missing entry")
