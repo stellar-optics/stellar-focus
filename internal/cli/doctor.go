@@ -25,8 +25,9 @@ import (
 	"github.com/stellar-optics/stellar-focus/pkg/capture"
 )
 
-// minimumGoMinor is the oldest Go release focus supports: 1.22.
-const minimumGoMinor = 22
+// minimumGoMinor is the oldest Go release focus supports: 1.25, the version
+// go.mod declares. A test fails if the two drift apart.
+const minimumGoMinor = 25
 
 // doctorCheck is the outcome of one check.
 type doctorCheck struct {
@@ -45,18 +46,18 @@ func newDoctorCmd(cfg *config, stdout io.Writer) *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
 		Short: "Validate the local development environment and CLI dependencies",
-		Long: `Check that the local environment can capture and verify fixtures.
+		Long: fmt.Sprintf(`Check that the local environment can capture and verify fixtures.
 
 The checks are:
 
-  - Go Runtime: this binary was built with Go 1.22 or newer.
+  - Go Runtime: this binary was built with Go 1.%d or newer.
   - Soroban RPC: the configured RPC endpoint answers over HTTPS.
   - Horizon: the configured Horizon endpoint answers over HTTPS.
   - Cache Directory: .focus/cache exists and is writable.
   - Companion tools: stellar-xdr-lens and the gh CLI are on PATH. These are
     optional and only improve diffs and issue links.
 
-Exit status is 0 when every required check passes and 1 when one fails.`,
+Exit status is 0 when every required check passes and 1 when one fails.`, minimumGoMinor),
 		Example: `  focus doctor
   focus doctor --network mainnet
   focus doctor --rpc-url http://localhost:8000/rpc`,
