@@ -294,3 +294,38 @@ func ExampleCorpus() {
 	}
 	// Output:
 }
+
+// FuzzCompressedReadFile feeds arbitrary bytes, including truncated and
+// hostile gzip and zstd streams, to the fixture reader. An error is the pass;
+// a panic, a hang or an allocation past the decompression limit is not, and
+// the limit is kept small so a bomb the engine finds shows up as a failure
+// rather than as an OOM.
+func FuzzCompressedReadFile(f *testing.F) {
+	f.Setenv(golden.MaxFixtureBytesEnv, "1048576")
+	dir := f.TempDir()
+	for i, content := range [][]byte{[]byte("{}"), make([]byte, 4<<20)} {
+		for _, suffix := range []string{"", golden.GzipSuffix, golden.ZstdSuffix} {
+			path := filepath.Join(dir, "seed"+string(rune('a'+i))+".golden.json"+suffix)
+			if err := golden.WriteFile(path, content); err != nil {
+				f.Fatalf("WriteFile() error = %v", err)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				f.Fatal(err)
+			}
+			f.Add(raw)
+		}
+	}
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		path := filepath.Join(t.TempDir(), "fuzz.golden.json")
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := golden.ReadFile(path)
+		// Plain files are read as they are; only what decompression adds is bounded.
+		if err == nil && len(out) > len(data) && len(out) > 1<<20 {
+			t.Fatalf("ReadFile() expanded %d bytes to %d, past the 1 MiB limit", len(data), len(out))
+		}
+	})
+}
