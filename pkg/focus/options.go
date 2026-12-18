@@ -40,6 +40,52 @@ type config struct {
 	// networkPassphrase identifies the Stellar network for offline SAC
 	// contract ID derivation in CAP-67 asset event assertions.
 	networkPassphrase string
+	// includeFees overrides whether fee-phase ledger changes are counted for a
+	// TransactionResultMeta input. Nil means the default, which is to include
+	// them.
+	includeFees *bool
+}
+
+// feesIncluded reports whether fee-phase changes should be read from a meta.
+//
+// A plain TransactionMeta records no fee phase, so fees are only ever
+// included for a result meta. For a result meta they are included by default,
+// because the fee is part of the XLM a transaction moved and leaving it out
+// would make every exact-balance assertion wrong by the fee.
+func (c *config) feesIncluded(resultMeta bool) bool {
+	if !resultMeta {
+		return false
+	}
+	if c.includeFees == nil {
+		return true
+	}
+	return *c.includeFees
+}
+
+// IncludeFees includes the fee-phase ledger changes a TransactionResultMeta
+// records: the inclusion fee charged before the transaction runs, and a
+// Soroban refund processed afterwards.
+//
+// It is enabled by default for result-meta inputs, so passing it is only
+// necessary to be explicit. It has no effect on a plain TransactionMeta,
+// which records no fee phase.
+func IncludeFees() Option {
+	return func(c *config) {
+		include := true
+		c.includeFees = &include
+	}
+}
+
+// ExcludeFees ignores the fee-phase ledger changes a TransactionResultMeta
+// records, leaving only the apply phase.
+//
+// Use it when a test is asserting on what the operations did and wants the
+// fee out of the way; for an exact balance, the default is what you want.
+func ExcludeFees() Option {
+	return func(c *config) {
+		include := false
+		c.includeFees = &include
+	}
 }
 
 type normalizer struct {
