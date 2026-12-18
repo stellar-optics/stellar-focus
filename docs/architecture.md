@@ -919,8 +919,10 @@ consumer, so the YAML here is written and read by this package instead.
 The supported subset is exactly what the writer emits — block mappings, block
 sequences, single-line scalars, and the flow forms `{}` and `[]` — plus the
 compact `- key: value` entry a hand-writer is likely to type, which is expanded
-to the block form before parsing. Anchors, aliases, tags, block scalars and
-multi-document streams are not read. Reading is deliberately strict: a tab
+to the block form before parsing, and literal (`|`) and folded (`>`) block
+scalars with their chomping and indentation indicators, so a long `xdr:` can
+be wrapped across lines; whitespace inside `xdr` is dropped on read. Anchors,
+aliases, tags and multi-document streams are not read. Reading is deliberately strict: a tab
 indent, an indentation jump, a duplicate key, or a path that is both a value
 and a container is an error naming the line, because a fixture that silently
 lost a field is a test that silently stopped checking something.
