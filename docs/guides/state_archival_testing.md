@@ -89,11 +89,14 @@ focus.AssertLedgerKeyEqual(t, key, want)
 
 ## 2. Asserting TTL Changes
 
-### Reading `liveUntilLedgerSeq` from `TransactionMeta`
+### Asserting `liveUntilLedgerSeq` with `focus`
 
-After a successful `ExtendFootprintTTLOp`, the new TTL is recorded in the
-`TransactionMeta` as a changed `TTL` ledger entry. Load a fixture that holds
-the meta and walk the changed entries:
+After an `ExtendFootprintTTLOp` or `InvokeHostFunction` (V3 or V4 meta), pass
+the inner contract data or code `LedgerKey` directly to `focus.AssertTTLExtended`,
+`focus.AssertTTLAtLeast`, or `focus.AssertTTLExtendedBy`. `focus` computes the
+TTL key hash internally, handles both created and updated TTL entries across V3
+and V4 metas, and lists every TTL change (with the resolved owner key when
+present) on failure:
 
 ```go
 package archival_test
@@ -111,37 +114,44 @@ func fixtureXDR(t *testing.T, name string) string { /* ... */ }
 
 func TestExtendTTLChangesLiveUntilLedgerSeq(t *testing.T) {
     metaXDR := fixtureXDR(t, "extend_ttl.meta.txt")
-
-    // Decode the meta into the generated SDK type.
-    var meta xdr.TransactionMeta
-    if err := xdr.SafeUnmarshalBase64(metaXDR, &meta); err != nil {
-        t.Fatalf("decoding meta: %v", err)
+    key, err := ledgerkey.ContractData("CBGSB...", "counter", xdr.ContractDataDurabilityPersistent)
+    if err != nil {
+        t.Fatalf("building key: %v", err)
     }
 
-    // Walk v3 ledger changes looking for the TTL entry that was updated.
-    const wantLiveUntil xdr.Uint32 = 5_000_000
+    // Exact TTL target (accepts V3 and V4 metas, created or updated TTL entries).
+    focus.AssertTTLExtended(t, metaXDR, key, 5_000_000)
 
-    found := false
-    for _, op := range meta.MustV3().Operations {
-        for _, change := range op.Changes {
-            updated, ok := change.GetUpdated()
-            if !ok {
-                continue
-            }
-            ttl, ok := updated.Data.GetTtl()
-            if !ok {
-                continue
-            }
-            if ttl.LiveUntilLedgerSeq == wantLiveUntil {
-                found = true
-            }
-        }
-    }
-    if !found {
-        t.Errorf("liveUntilLedgerSeq %d not found in any TTL ledger change", wantLiveUntil)
-    }
+    // Range check: TTL must survive at least until ledger 4,900,000.
+    focus.AssertTTLAtLeast(t, metaXDR, key, 4_900_000)
+
+    // Relative extension check: TTL grew by exactly 200,000 ledgers.
+    focus.AssertTTLExtendedBy(t, metaXDR, key, 200_000)
 }
 ```
+
+### Asserting restored archived entries (Protocol 23)
+
+Protocol 23 introduced `LEDGER_ENTRY_RESTORED` changes for both explicit
+`RestoreFootprintOp` and automatic restoration inside `InvokeHostFunction`.
+Unlike `AssertEntryCreated` (which treats restored entries as new to the live
+ledger, while separating created vs restored entries in failure output), these
+assertions target restoration directly:
+
+```go
+// Verify a specific archived entry was restored.
+focus.AssertEntryRestored(t, metaXDR, key)
+
+// Verify the TTL entry restored alongside key.
+focus.AssertRestoredTTL(t, metaXDR, key, 5_500_000)
+
+// Guard a hot path against unexpected archive restoration.
+focus.AssertNoEntriesRestored(t, metaXDR)
+```
+
+Use `require.EntryRestored`, `require.RestoredTTL`, `require.NoEntriesRestored`,
+`require.TTLExtended`, `require.TTLAtLeast`, and `require.TTLExtendedBy` when
+a failure should stop the test immediately.
 
 ### Asserting the full meta with a golden fixture
 
@@ -284,8 +294,8 @@ func TestStateArchivalScenarios(t *testing.T) {
 
             focus.AssertLedgerKeyEqual(t, tc.key, tc.key) // sanity: key round-trips
             // Replace with your actual meta / result assertions:
-            // assertLiveUntil(t, metaXDR, tc.wantLiveUntil)
-            // assertRentFee(t, resultXDR, tc.wantRentFee)
+            // focus.AssertTTLExtended(t, metaXDR, tc.key, tc.wantLiveUntil)
+            // focus.AssertResourceFee(t, envXDR, int64(tc.wantRentFee))
         })
     }
 }
@@ -316,8 +326,8 @@ how to wire `focus verify` into CI.
 ## See Also
 
 - [`pkg/ledgerkey`](https://pkg.go.dev/github.com/stellar-optics/stellar-focus/pkg/ledgerkey)
-  — `ContractData`, `ContractCode`, `ConfigSetting`, `EvictionIterator`, and
-  `Encode` / `Decode` helpers.
+  — `ContractData`, `ContractCode`, `TTL`, `TTLKeyHash`, `ConfigSetting`,
+  `EvictionIterator`, and `Encode` / `Decode` helpers.
 - [`focus.AssertResourceFee`](https://pkg.go.dev/github.com/stellar-optics/stellar-focus/pkg/focus#AssertResourceFee)
   — resource fee assertion.
 - [Offline Fixture Encoding Guide](offline_fixture_encoding.md) — turning raw

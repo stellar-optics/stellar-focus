@@ -987,3 +987,63 @@ func AccountThresholds(
 	t.Helper()
 	focus.AssertAccountThresholds(fatal(t), opOrEntry, wantMasterWeight, wantLow, wantMed, wantHigh, opts...)
 }
+
+// AssetTransfer is focus.AssertAssetTransfer, stopping the test on failure.
+func AssetTransfer(t focus.TB, meta focus.Value, want focus.TransferEvent, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertAssetTransfer(fatal(t), meta, want, opts...)
+}
+
+// AssetEvents is focus.AssertAssetEvents, stopping the test on failure.
+func AssetEvents(t focus.TB, meta focus.Value, want []focus.AssetEvent, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertAssetEvents(fatal(t), meta, want, opts...)
+}
+
+// FeeEvents is focus.AssertFeeEvents, stopping the test on failure.
+func FeeEvents(t focus.TB, meta focus.Value, want ...focus.FeeEvent) {
+	t.Helper()
+	focus.AssertFeeEvents(fatal(t), meta, want...)
+}
+
+// NetFeeCharged is focus.AssertNetFeeCharged, stopping the test on failure.
+func NetFeeCharged(t focus.TB, meta focus.Value, wantStroops int64) {
+	t.Helper()
+	focus.AssertNetFeeCharged(fatal(t), meta, wantStroops)
+}
+
+// TTLExtended is focus.AssertTTLExtended, stopping the test on failure.
+func TTLExtended(t focus.TB, meta focus.Value, key focus.Value, wantLiveUntil uint32) {
+	t.Helper()
+	focus.AssertTTLExtended(fatal(t), meta, key, wantLiveUntil)
+}
+
+// TTLAtLeast is focus.AssertTTLAtLeast, stopping the test on failure.
+func TTLAtLeast(t focus.TB, meta focus.Value, key focus.Value, minLiveUntil uint32) {
+	t.Helper()
+	focus.AssertTTLAtLeast(fatal(t), meta, key, minLiveUntil)
+}
+
+// TTLExtendedBy is focus.AssertTTLExtendedBy, stopping the test on failure.
+func TTLExtendedBy(t focus.TB, meta focus.Value, key focus.Value, ledgers uint32) {
+	t.Helper()
+	focus.AssertTTLExtendedBy(fatal(t), meta, key, ledgers)
+}
+
+// EntryRestored is focus.AssertEntryRestored, stopping the test on failure.
+func EntryRestored(t focus.TB, meta, key focus.Value) {
+	t.Helper()
+	focus.AssertEntryRestored(fatal(t), meta, key)
+}
+
+// NoEntriesRestored is focus.AssertNoEntriesRestored, stopping the test on failure.
+func NoEntriesRestored(t focus.TB, meta focus.Value) {
+	t.Helper()
+	focus.AssertNoEntriesRestored(fatal(t), meta)
+}
+
+// RestoredTTL is focus.AssertRestoredTTL, stopping the test on failure.
+func RestoredTTL(t focus.TB, meta, key focus.Value, wantLiveUntil uint32) {
+	t.Helper()
+	focus.AssertRestoredTTL(fatal(t), meta, key, wantLiveUntil)
+}

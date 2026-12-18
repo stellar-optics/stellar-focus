@@ -214,3 +214,167 @@ func TestAssertRefundFeeEqualMetaProblems(t *testing.T) {
 		})
 	}
 }
+
+func buildFeeEvent(t *testing.T, stage xdr.TransactionEventStage, account string, amount int64) xdr.TransactionEvent {
+	t.Helper()
+	native := xdr.Asset{Type: xdr.AssetTypeAssetTypeNative}
+	xlmCID, _ := mustAssetContractID(t, native, testNetworkPassphrase)
+	return xdr.TransactionEvent{
+		Stage: stage,
+		Event: xdr.ContractEvent{
+			Type:       xdr.ContractEventTypeContract,
+			ContractId: &xlmCID,
+			Body: xdr.ContractEventBody{
+				V: 0,
+				V0: &xdr.ContractEventV0{
+					Topics: []xdr.ScVal{scSymVal("fee"), scAddrVal(t, account)},
+					Data:   scI128Val(amount),
+				},
+			},
+		},
+	}
+}
+
+func buildV4FeeMeta(t *testing.T, events ...xdr.TransactionEvent) string {
+	t.Helper()
+	return mustMarshal(t, xdr.TransactionMeta{
+		V: 4,
+		V4: &xdr.TransactionMetaV4{
+			Events: events,
+		},
+	})
+}
+
+func TestAssertFeeEvents(t *testing.T) {
+	t.Parallel()
+
+	charge := buildFeeEvent(t, focus.FeeStageBeforeAllTxs, testSource, 1_500_000)
+	refund := buildFeeEvent(t, focus.FeeStageAfterTx, testSource, -450_000)
+	meta := buildV4FeeMeta(t, charge, refund)
+
+	t.Run("matches charge and refund with stages", func(t *testing.T) {
+		t.Parallel()
+		tb := faketb.New()
+		ok := focus.AssertFeeEvents(tb, meta,
+			focus.FeeEvent{Stage: focus.FeeStageBeforeAllTxs, Account: testSource, Amount: 1_500_000},
+			focus.FeeEvent{Stage: focus.FeeStageAfterTx, Account: testSource, Amount: -450_000},
+		)
+		if !ok {
+			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
+		}
+	})
+
+	t.Run("matches after_all_txs stage and wildcard account", func(t *testing.T) {
+		t.Parallel()
+		afterAll := buildV4FeeMeta(t,
+			buildFeeEvent(t, focus.FeeStageBeforeAllTxs, testSource, 100),
+			buildFeeEvent(t, focus.FeeStageAfterAllTxs, testSource, -25),
+		)
+		tb := faketb.New()
+		ok := focus.AssertFeeEvents(tb, afterAll,
+			focus.FeeEvent{Stage: focus.FeeStageBeforeAllTxs, Amount: 100},
+			focus.FeeEvent{Stage: focus.FeeStageAfterAllTxs, Amount: -25},
+		)
+		if !ok {
+			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
+		}
+	})
+
+	t.Run("fails on stage mismatch and names stages", func(t *testing.T) {
+		t.Parallel()
+		tb := faketb.New()
+		ok := focus.AssertFeeEvents(tb, meta,
+			focus.FeeEvent{Stage: focus.FeeStageBeforeAllTxs, Account: testSource, Amount: 1_500_000},
+			focus.FeeEvent{Stage: focus.FeeStageAfterAllTxs, Account: testSource, Amount: -450_000},
+		)
+		if ok {
+			t.Fatal("assertion passed with wrong stage")
+		}
+		msg, _ := tb.Message()
+		for _, want := range []string{"AssertFeeEvents", "after_tx", "after_all_txs", "-450000 (-0.0450000 XLM)"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("message missing %q:\n%s", want, msg)
+			}
+		}
+	})
+
+	t.Run("fails on count mismatch", func(t *testing.T) {
+		t.Parallel()
+		tb := faketb.New()
+		if focus.AssertFeeEvents(tb, meta, focus.FeeEvent{Stage: focus.FeeStageBeforeAllTxs, Amount: 1_500_000}) {
+			t.Fatal("assertion passed with wrong count")
+		}
+		msg, _ := tb.Message()
+		if !strings.Contains(msg, "meta has 2 fee event(s), want 1") {
+			t.Errorf("message missing count mismatch:\n%s", msg)
+		}
+	})
+
+	t.Run("fails clearly on V3 meta", func(t *testing.T) {
+		t.Parallel()
+		v3 := buildSorobanMetaFees(t, 4_000, 12_345, 1_234)
+		tb := faketb.New()
+		if focus.AssertFeeEvents(tb, v3, focus.FeeEvent{Stage: focus.FeeStageBeforeAllTxs, Amount: 100}) {
+			t.Fatal("assertion passed on V3 meta")
+		}
+		msg, _ := tb.Message()
+		if !strings.Contains(msg, "TransactionMetaV3") || !strings.Contains(msg, "Protocol 23") {
+			t.Errorf("message should explain Protocol 23 requirement:\n%s", msg)
+		}
+	})
+}
+
+func TestAssertNetFeeCharged(t *testing.T) {
+	t.Parallel()
+
+	charge := buildFeeEvent(t, focus.FeeStageBeforeAllTxs, testSource, 1_500_000)
+	refund := buildFeeEvent(t, focus.FeeStageAfterTx, testSource, -450_000)
+	meta := buildV4FeeMeta(t, charge, refund)
+
+	resultRaw := buildResultWithFee(t, 1_050_000, xdr.TransactionResultCodeTxSuccess)
+	var txRes xdr.TransactionResult
+	if err := xdr.SafeUnmarshalBase64(resultRaw, &txRes); err != nil {
+		t.Fatalf("unmarshaling result: %v", err)
+	}
+
+	t.Run("matches TransactionResult.FeeCharged", func(t *testing.T) {
+		t.Parallel()
+		tb := faketb.New()
+		if !focus.AssertNetFeeCharged(tb, meta, int64(txRes.FeeCharged)) {
+			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
+		}
+	})
+
+	t.Run("reports mismatch with fee event breakdown", func(t *testing.T) {
+		t.Parallel()
+		tb := faketb.New()
+		if focus.AssertNetFeeCharged(tb, meta, 1_500_000) {
+			t.Fatal("assertion passed with wrong net fee")
+		}
+		msg, _ := tb.Message()
+		for _, want := range []string{
+			"AssertNetFeeCharged",
+			"1050000 (0.1050000 XLM)",
+			"1500000 (0.1500000 XLM)",
+			"before_all_txs",
+			"after_tx",
+		} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("message missing %q:\n%s", want, msg)
+			}
+		}
+	})
+
+	t.Run("fails clearly on V3 meta", func(t *testing.T) {
+		t.Parallel()
+		v3 := buildSorobanMetaFees(t, 4_000, 12_345, 1_234)
+		tb := faketb.New()
+		if focus.AssertNetFeeCharged(tb, v3, 12_345) {
+			t.Fatal("assertion passed on V3 meta")
+		}
+		msg, _ := tb.Message()
+		if !strings.Contains(msg, "TransactionMetaV3") || !strings.Contains(msg, "Protocol 23") {
+			t.Errorf("message should explain Protocol 23 requirement:\n%s", msg)
+		}
+	})
+}
