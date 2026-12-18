@@ -10,18 +10,26 @@ import (
 	"time"
 )
 
+// testTimeout bounds HTTP calls to the local test servers. Tests assert
+// behaviour, not latency, so it is generous enough for a loaded runner with
+// the race detector on.
+const testTimeout = 30 * time.Second
+
 func TestHorizonSourceTransaction(t *testing.T) {
 	t.Parallel()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/transactions/abc123" {
-			t.Fatalf("path = %q, want /transactions/abc123", r.URL.Path)
+			// t.Fatal must not be called off the test goroutine: report and fail the request.
+			t.Errorf("path = %q, want /transactions/abc123", r.URL.Path)
+			http.Error(w, "unexpected path", http.StatusNotFound)
+			return
 		}
 		_, _ = w.Write([]byte(`{"envelope_xdr":"env","result_xdr":"res","result_meta_xdr":"meta","ledger":123}`))
 	}))
 	defer srv.Close()
 
-	src := NewHorizonSource(NetworkTestnet, srv.URL, time.Second)
+	src := NewHorizonSource(NetworkTestnet, srv.URL, testTimeout)
 	got, err := src.Transaction(context.Background(), "abc123")
 	if err != nil {
 		t.Fatalf("Transaction() error = %v", err)
@@ -42,13 +50,15 @@ func TestHorizonSourceLedgerEntry(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/ledger_entries" {
-			t.Fatalf("path = %q, want /ledger_entries", r.URL.Path)
+			t.Errorf("path = %q, want /ledger_entries", r.URL.Path)
+			http.Error(w, "unexpected path", http.StatusNotFound)
+			return
 		}
 		_, _ = w.Write([]byte(`{"records":[{"data_xdr":"entry","last_modified_ledger":42}]}`))
 	}))
 	defer srv.Close()
 
-	src := NewHorizonSource(NetworkTestnet, srv.URL, time.Second)
+	src := NewHorizonSource(NetworkTestnet, srv.URL, testTimeout)
 	got, err := src.LedgerEntry(context.Background(), "key")
 	if err != nil {
 		t.Fatalf("LedgerEntry() error = %v", err)
@@ -63,7 +73,7 @@ func TestHorizonSourceTransactionNotFound(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
 
-	_, err := NewHorizonSource(NetworkTestnet, srv.URL, time.Second).Transaction(context.Background(), "missing")
+	_, err := NewHorizonSource(NetworkTestnet, srv.URL, testTimeout).Transaction(context.Background(), "missing")
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Transaction() error = %v, want ErrNotFound", err)
 	}
@@ -79,7 +89,7 @@ func TestHorizonSourceRejectsHTTPError(t *testing.T) {
 	// Use MaxRetries:0 so the first (and only) 502 response is returned
 	// immediately without retrying; we want to verify the error body is
 	// propagated, not that retry exhaustion produces a timeout.
-	src := NewHorizonSourceWithRetry(NetworkTestnet, srv.URL, time.Second,
+	src := NewHorizonSourceWithRetry(NetworkTestnet, srv.URL, testTimeout,
 		RetryConfig{MaxRetries: 0})
 	_, err := src.Transaction(context.Background(), "abc123")
 	if err == nil || !strings.Contains(err.Error(), "upstream unavailable") {
@@ -94,7 +104,7 @@ func TestHorizonSourceRejectsMalformedTransaction(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := NewHorizonSource(NetworkTestnet, srv.URL, time.Second).Transaction(context.Background(), "abc123")
+	_, err := NewHorizonSource(NetworkTestnet, srv.URL, testTimeout).Transaction(context.Background(), "abc123")
 	if err == nil || !strings.Contains(err.Error(), "decode horizon transaction") {
 		t.Fatalf("Transaction() error = %v, want decode error", err)
 	}
@@ -109,7 +119,7 @@ func TestHorizonSourceHonoursCancelledContext(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := NewHorizonSource(NetworkTestnet, srv.URL, time.Second).Transaction(ctx, "abc123")
+	_, err := NewHorizonSource(NetworkTestnet, srv.URL, testTimeout).Transaction(ctx, "abc123")
 	if err == nil {
 		t.Fatal("Transaction() succeeded with a cancelled context")
 	}
