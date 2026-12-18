@@ -163,6 +163,16 @@ func TestEveryMirrorReportsFatally(t *testing.T) {
 		{"FeeBumpInner", func(tb *faketb.TB) {
 			require.FeeBumpInner(tb, "bad", func(focus.Value) bool { return false })
 		}},
+		{"AssetTransfer", func(tb *faketb.TB) { require.AssetTransfer(tb, "bad", focus.TransferEvent{}) }},
+		{"AssetEvents", func(tb *faketb.TB) { require.AssetEvents(tb, "bad", nil) }},
+		{"FeeEvents", func(tb *faketb.TB) { require.FeeEvents(tb, "bad") }},
+		{"NetFeeCharged", func(tb *faketb.TB) { require.NetFeeCharged(tb, "bad", 0) }},
+		{"TTLExtended", func(tb *faketb.TB) { require.TTLExtended(tb, "bad", "bad", 1) }},
+		{"TTLAtLeast", func(tb *faketb.TB) { require.TTLAtLeast(tb, "bad", "bad", 1) }},
+		{"TTLExtendedBy", func(tb *faketb.TB) { require.TTLExtendedBy(tb, "bad", "bad", 1) }},
+		{"EntryRestored", func(tb *faketb.TB) { require.EntryRestored(tb, "bad", "bad") }},
+		{"NoEntriesRestored", func(tb *faketb.TB) { require.NoEntriesRestored(tb, "bad") }},
+		{"RestoredTTL", func(tb *faketb.TB) { require.RestoredTTL(tb, "bad", "bad", 1) }},
 	}
 
 	for _, tc := range tests {

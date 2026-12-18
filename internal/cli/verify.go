@@ -41,6 +41,8 @@ const (
 	formatJUnit = "junit"
 	// formatTAP prints TAP version 13, for a CI test reporter.
 	formatTAP = "tap"
+	// formatGitHub prints GitHub Actions workflow commands (::error/::warning).
+	formatGitHub = "github"
 )
 
 // The statuses a fixture can be reported with in the JSON report.
@@ -128,6 +130,7 @@ type VerifyDiff struct {
 
 func newVerifyCmd(cfg *config, stdout, stderr io.Writer) *cobra.Command {
 	var format, output string
+	var noSummary bool
 
 	cmd := &cobra.Command{
 		Use:   "verify [paths...]",
@@ -180,6 +183,11 @@ reporter: one test case per fixture, drift reported as a failure, and a
 fixture that could not be checked reported as an error. --output writes the
 report to a file instead of standard output, so the terminal stays quiet.
 
+With --format github, drifted and errored fixtures are printed as GitHub
+Actions workflow commands (::error file=...::message) so they annotate the
+pull request. When GITHUB_STEP_SUMMARY is set, a Markdown summary table is
+appended to it in every format unless --no-summary is given.
+
 Exit status is 0 when every checked fixture still matches, 2 when at least one
 has drifted, and 1 when a fixture could not be checked at all. The exit
 status is the same in every format.`,
@@ -194,7 +202,9 @@ status is the same in every format.`,
     --archive-url https://history.stellar.org/prd/core-live/core_live_001
   focus verify testdata/ --format json
   focus verify testdata/ --format junit --output focus-junit.xml
-  focus verify testdata/ --format tap --output focus.tap`,
+  focus verify testdata/ --format tap --output focus.tap
+  focus verify testdata/ --format github
+  focus verify testdata/ --no-summary`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validVerifyFormat(format); err != nil {
 				return err
@@ -227,9 +237,16 @@ status is the same in every format.`,
 				writeErr = writeJUnit(w, report)
 			case formatTAP:
 				writeErr = writeTAP(w, report)
+			case formatGitHub:
+				writeErr = writeGitHub(w, report)
 			}
 			if writeErr != nil {
 				return writeErr
+			}
+			if !noSummary {
+				if summaryErr := appendStepSummary(report); summaryErr != nil {
+					return failureErrorf("writing the step summary: %v", summaryErr)
+				}
 			}
 			return runErr
 		},
@@ -237,9 +254,11 @@ status is the same in every format.`,
 
 	cfg.bindVerifyFlags(cmd)
 	cmd.Flags().StringVar(&format, "format", formatText,
-		"output format: text, json, junit or tap")
+		"output format: text, json, junit, tap or github")
 	cmd.Flags().StringVar(&output, "output", "",
 		"write the report to this file instead of standard output")
+	cmd.Flags().BoolVar(&noSummary, "no-summary", false,
+		"do not append a Markdown summary to GITHUB_STEP_SUMMARY")
 
 	return cmd
 }
@@ -250,11 +269,11 @@ status is the same in every format.`,
 // what the choices are.
 func validVerifyFormat(format string) error {
 	switch format {
-	case formatText, formatJSON, formatJUnit, formatTAP:
+	case formatText, formatJSON, formatJUnit, formatTAP, formatGitHub:
 		return nil
 	default:
-		return usageErrorf("format must be %q, %q, %q or %q, got %q",
-			formatText, formatJSON, formatJUnit, formatTAP, format)
+		return usageErrorf("format must be %q, %q, %q, %q or %q, got %q",
+			formatText, formatJSON, formatJUnit, formatTAP, formatGitHub, format)
 	}
 }
 

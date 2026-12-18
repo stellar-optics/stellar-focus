@@ -283,34 +283,23 @@ Add a brief README section or `CI.md` file explaining:
 - [Reference Glossary](docs/reference/glossary.md) — terminology used throughout this playbook
 - `focus verify --help` — CLI help for all available flags
 - `focus verify --format json --help` — JSON output format details
-
 ---
 
-## Local Quickstart Workflow
+## GitHub Actions Annotations and Step Summary
 
-Contract teams often test against a local `stellar/quickstart` container
-(`--local`). Focus knows the well-known endpoints and passphrase, so no extra
-flags are needed:
+`focus verify --format github` emits workflow commands so drifted and errored
+fixtures annotate the pull-request diff:
 
 ```sh
-# Terminal 1: start Quickstart with the local network
-docker run --rm -p 8000:8000 stellar/quickstart --local
-
-# Terminal 2: capture a transaction from the local network
-focus capture tx <tx-hash> --network local --out testdata/
-
-# Write a golden test against the captured fixture
-go test ./... -focus.update
-go test ./...
+focus verify testdata/ --format github
+# ::error file=testdata/payment.golden.json::drifted from the chain: V1.Tx.Fee
 ```
 
-- `--network local` (alias `--network standalone`) defaults to
-  `http://localhost:8000/rpc` and `http://localhost:8000`, with the
-  passphrase `Standalone Network ; February 2017`.
-- Set `FOCUS_LOCAL_HOST` when the container is not on `localhost` (use
-  `host`, `host:port`, or a full `http://host:port` base URL).
-- `focus doctor --network local` probes the HTTP endpoint instead of HTTPS.
-- Fixtures captured with `--network local` carry `captured.network: local`.
-  Their tx hashes and ledgers differ in every fresh container, so
-  `focus verify` skips them by default with the reason "captured from an
-  ephemeral local network". Pass `--include-local` to check them anyway.
+The `file=` property is the fixture path; the message names the first changed
+paths (up to three, with a count of the rest). `%`, CR and LF are escaped as
+`%25`, `%0D` and `%0A`, and the path property also escapes `:` and `,`.
+
+In every output format, when `GITHUB_STEP_SUMMARY` is set, `focus verify`
+appends a Markdown summary table with the counts, the drifted fixtures and
+their first changed paths, and the skipped fixtures with their reasons. Pass
+`--no-summary` to suppress it.

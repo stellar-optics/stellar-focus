@@ -1,6 +1,7 @@
 package focus
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -65,6 +66,9 @@ type ledgerChange struct {
 	// keyID is the canonical identity of the changed entry, derived from the
 	// XDR encoding of its LedgerKey.
 	keyID string
+	// keyHash is the SHA-256 hash of the XDR-encoded LedgerKey, used to link
+	// Soroban TTL entries back to the contract data or code key they cover.
+	keyHash xdr.Hash
 	// label describes the key for a human, such as
 	// "trustline USDC:GA2J… on GCJN…".
 	label string
@@ -281,8 +285,136 @@ func assertEntryChange(t TB, assertion string, meta, key Value, want xdr.LedgerE
 		}
 	}
 
+	if want == xdr.LedgerEntryChangeTypeLedgerEntryCreated {
+		t.Errorf("%s: no ledger entry was %s for %s\n\n%s",
+			assertion, changeVerb(want), wantKey.label, indent(describeCreatedVsRestored(changes)))
+		return false
+	}
+
 	t.Errorf("%s: no ledger entry was %s for %s\n\n%s",
 		assertion, changeVerb(want), wantKey.label, indent(describeChanges(changes)))
+	return false
+}
+
+// AssertEntryRestored checks that the transaction explicitly restored the
+// archived ledger entry identified by key (LedgerEntryChangeTypeRestored).
+//
+// Unlike AssertEntryCreated, which treats restored entries as new to the live
+// ledger, this assertion passes only for entries carrying a Restored change —
+// whether from an explicit RestoreFootprintOp or Protocol 23 automatic
+// restoration in InvokeHostFunction.
+func AssertEntryRestored(t TB, meta, key Value) bool {
+	t.Helper()
+	const assertion = "AssertEntryRestored"
+
+	changes, ok := ledgerChanges(t, assertion, meta)
+	if !ok {
+		return false
+	}
+	wantKey, ok := resolveLedgerKey(t, assertion, key)
+	if !ok {
+		return false
+	}
+
+	for _, c := range changes {
+		if c.keyID == wantKey.keyID && c.kind == xdr.LedgerEntryChangeTypeLedgerEntryRestored {
+			return true
+		}
+	}
+
+	t.Errorf("%s: no ledger entry was restored for %s\n\n%s",
+		assertion, wantKey.label, indent(describeCreatedVsRestored(changes)))
+	return false
+}
+
+// AssertNoEntriesRestored checks that the transaction restored no archived
+// ledger entries.
+func AssertNoEntriesRestored(t TB, meta Value) bool {
+	t.Helper()
+	const assertion = "AssertNoEntriesRestored"
+
+	changes, ok := ledgerChanges(t, assertion, meta)
+	if !ok {
+		return false
+	}
+
+	var restored []ledgerChange
+	for _, c := range changes {
+		if c.kind == xdr.LedgerEntryChangeTypeLedgerEntryRestored {
+			restored = append(restored, c)
+		}
+	}
+	if len(restored) == 0 {
+		return true
+	}
+
+	owners := buildTTLKeyOwners(changes)
+	var b strings.Builder
+	fmt.Fprintf(&b, "restored entries present (%d):\n", len(restored))
+	for i, c := range restored {
+		fmt.Fprintf(&b, "  [%d] %s", i, formatChangeLabel(c, owners))
+		if c.detail != "" {
+			fmt.Fprintf(&b, " — %s", c.detail)
+		}
+		b.WriteString("\n")
+	}
+	t.Errorf("%s: transaction restored %d archived entry(ies), want none\n\n%s",
+		assertion, len(restored), indent(strings.TrimRight(b.String(), "\n")))
+	return false
+}
+
+// AssertRestoredTTL checks that the transaction restored the TTL entry
+// associated with key with LiveUntilLedgerSeq equal to wantLiveUntil.
+//
+// key may be a contract data/code LedgerKey (whose TTL key hash is computed
+// automatically) or a TTL LedgerKey directly.
+func AssertRestoredTTL(t TB, meta, key Value, wantLiveUntil uint32) bool {
+	t.Helper()
+	const assertion = "AssertRestoredTTL"
+
+	changes, ok := ledgerChanges(t, assertion, meta)
+	if !ok {
+		return false
+	}
+	ttlHash, targetLabel, ok := resolveTTLKeyHash(t, assertion, key)
+	if !ok {
+		return false
+	}
+
+	var (
+		found   bool
+		gotLive uint32
+	)
+	if !guard(t, assertion, func() {
+		for _, c := range changes {
+			if c.kind != xdr.LedgerEntryChangeTypeLedgerEntryRestored ||
+				c.entryType != xdr.LedgerEntryTypeTtl ||
+				c.entry == nil || c.entry.Data.Ttl == nil {
+				continue
+			}
+			if c.entry.Data.Ttl.KeyHash == ttlHash {
+				gotLive = uint32(c.entry.Data.Ttl.LiveUntilLedgerSeq)
+				found = true
+			}
+		}
+	}) {
+		return false
+	}
+
+	if found && gotLive == wantLiveUntil {
+		return true
+	}
+
+	if found {
+		t.Errorf("%s: restored TTL for %s (%s) is live until ledger %d, want %d\n\n%s",
+			assertion, targetLabel, hex.EncodeToString(ttlHash[:]), gotLive, wantLiveUntil,
+			indent(describeTTLChanges(changes)))
+		return false
+	}
+
+	t.Errorf("%s: no restored TTL entry found for %s (%s)\n\n%s",
+		assertion, targetLabel, hex.EncodeToString(ttlHash[:]),
+		indent(describeTTLChanges(changes)))
 	return false
 }
 
@@ -407,7 +539,7 @@ func sanitiseChange(ch xdr.LedgerEntryChange) (ledgerChange, bool) {
 	if err != nil {
 		return ledgerChange{}, false
 	}
-	id, err := ledgerKeyID(key)
+	id, hash, err := ledgerKeyIDAndHash(key)
 	if err != nil {
 		return ledgerChange{}, false
 	}
@@ -416,6 +548,7 @@ func sanitiseChange(ch xdr.LedgerEntryChange) (ledgerChange, bool) {
 		kind:      ch.Type,
 		entryType: key.Type,
 		keyID:     id,
+		keyHash:   hash,
 		label:     describeLedgerKey(key),
 	}
 	switch key.Type {
@@ -622,11 +755,72 @@ func coerceLedgerKey(v Value) (xdr.LedgerKey, error) {
 // ledgerKeyID reduces a key to a string that is equal exactly when the keys
 // are, avoiding a deep comparison with its panicky generated accessors.
 func ledgerKeyID(key xdr.LedgerKey) (string, error) {
+	id, _, err := ledgerKeyIDAndHash(key)
+	return id, err
+}
+
+// ledgerKeyIDAndHash encodes a key once, returning both its canonical base64
+// identity and the SHA-256 hash used by Soroban TTL entries.
+func ledgerKeyIDAndHash(key xdr.LedgerKey) (string, xdr.Hash, error) {
 	raw, err := key.MarshalBinary()
 	if err != nil {
-		return "", fmt.Errorf("encoding the ledger key: %w", err)
+		return "", xdr.Hash{}, fmt.Errorf("encoding the ledger key: %w", err)
 	}
-	return base64.StdEncoding.EncodeToString(raw), nil
+	return base64.StdEncoding.EncodeToString(raw), xdr.Hash(sha256.Sum256(raw)), nil
+}
+
+// describeCreatedVsRestored lists restored and created entries in separate
+// sections so developers do not confuse Protocol 23 automatic restoration with
+// newly created entries. When no restored entries are present, it falls back
+// to the standard describeChanges output.
+func describeCreatedVsRestored(changes []ledgerChange) string {
+	var created, restored []ledgerChange
+	for _, c := range changes {
+		switch c.kind {
+		case xdr.LedgerEntryChangeTypeLedgerEntryCreated:
+			created = append(created, c)
+		case xdr.LedgerEntryChangeTypeLedgerEntryRestored:
+			restored = append(restored, c)
+		}
+	}
+	if len(restored) == 0 {
+		return describeChanges(changes)
+	}
+
+	owners := buildTTLKeyOwners(changes)
+	var b strings.Builder
+	if len(created) > 0 {
+		fmt.Fprintf(&b, "created entries (%d):\n", len(created))
+		for i, c := range created {
+			fmt.Fprintf(&b, "  [%d] %-8s %s", i, "created", formatChangeLabel(c, owners))
+			if c.detail != "" {
+				fmt.Fprintf(&b, " — %s", c.detail)
+			}
+			b.WriteString("\n")
+		}
+	} else {
+		b.WriteString("created entries (0): none\n")
+	}
+	fmt.Fprintf(&b, "restored entries (%d):\n", len(restored))
+	for i, c := range restored {
+		fmt.Fprintf(&b, "  [%d] %-8s %s", i, "restored", formatChangeLabel(c, owners))
+		if c.detail != "" {
+			fmt.Fprintf(&b, " — %s", c.detail)
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("\n")
+	b.WriteString(describeChanges(changes))
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func formatChangeLabel(c ledgerChange, owners map[xdr.Hash]string) string {
+	if c.entryType == xdr.LedgerEntryTypeTtl && c.entry != nil && c.entry.Data.Ttl != nil {
+		if owner, ok := owners[c.entry.Data.Ttl.KeyHash]; ok {
+			return fmt.Sprintf("%s (%s)", c.label, owner)
+		}
+	}
+	return c.label
 }
 
 // describeChanges renders the changes present, so a failed lookup shows what
