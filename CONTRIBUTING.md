@@ -22,26 +22,48 @@ it that way.
 
 ## Running the checks CI runs
 
+The `Makefile` is the single list of checks CI runs. `make help` lists every
+target; `make ci` runs the full set locally:
+
 ```sh
-gofmt -l .                  # must print nothing
-go vet ./...
-go test -race ./...
-golangci-lint run ./...
+make ci
 ```
 
-Install the linter if you need it:
+That runs `tidy-check`, `fmt-check`, `build`, `vet`, `lint`, `test`, `cover`,
+`fuzz`, `smoke` and `examples`, in order. Individual targets are available when
+you want a faster loop:
 
 ```sh
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+make test            # go test -race ./...
+make test-verbose    # same, with -v
+make cover           # race tests with coverage; writes coverage.out
+make fuzz            # fuzz both golden-parser targets (FUZZTIME=30s)
+make fmt-check       # gofmt -l . must print nothing
+make smoke           # library smoke test from scripts/smoke.sh
+make examples        # npm ci and tsc --noEmit in examples/
+make lint            # golangci-lint run
 ```
 
-For coverage:
+Install the linter if you need it (the version CI pins is in the Makefile):
 
 ```sh
-go test -race -covermode=atomic -coverprofile=coverage.out \
-  -coverpkg=./pkg/...,./internal/cli ./...
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+```
+
+Fuzzing with `-fuzztime` needs Go 1.27.4 or newer because of
+`go.dev/issue/75804`; `make fuzz` warns when an older toolchain is in use.
+
+For an HTML coverage report after `make cover`:
+
+```sh
 go tool cover -html=coverage.out
 ```
+
+## Adding a test that depends on a new fixture size, dependency or workflow
+
+`examples/` is covered by Dependabot (`npm`, weekly, grouped minor/patch
+updates). `@stellar/stellar-sdk` major upgrades are ignored automatically
+because they need code changes; track those separately.
 
 ## The two rules that matter most
 
