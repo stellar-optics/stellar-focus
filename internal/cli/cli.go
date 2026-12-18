@@ -363,6 +363,12 @@ committed. --sanitize masks text memos, data entry values and anything shaped
 like a secret key; --mask-memo, --scrub-data and --scrub-keys pick one each.
 A sanitized fixture no longer matches the chain, so verify skips it.
 
+--mask-addresses replaces every account with a deterministic mock account,
+rewrites signature hints to match, replaces signatures with filler
+(--mask-signatures=false keeps them) and leaves the transaction hash, ledger
+and endpoint out of the provenance (--keep-provenance keeps them). Amounts,
+assets, contract data and timing are not masked. verify skips the result.
+
 RPC keeps only recent history. With --archive-url, a transaction RPC no
 longer has is read from a Stellar history archive instead; an archive is
 not indexed by hash, so give the ledger it closed in with --ledger. An
@@ -415,7 +421,7 @@ archive holds envelopes and results but not transaction meta.`,
 			}
 
 			if err := writeFixtures(cmd.Context(), src, records,
-				cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), stdout); err != nil {
+				cfg.outDir(), cfg.prefix(), cfg.force(), cfg.anonymize(), cfg.sanitizer(), stdout); err != nil {
 				return err
 			}
 
@@ -458,7 +464,7 @@ archive holds envelopes and results but not transaction meta.`,
 			// Ledger entries are not transactions, so the capture filters do
 			// not apply to them.
 			if err := writeFixtures(cmd.Context(), src, records,
-				cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), stdout); err != nil {
+				cfg.outDir(), cfg.prefix(), cfg.force(), cfg.anonymize(), cfg.sanitizer(), stdout); err != nil {
 				return err
 			}
 
@@ -583,11 +589,12 @@ func writeFixtures(
 	src capture.Source,
 	records []capture.Record,
 	outDir, prefix string,
-	force, maskAddresses bool,
+	force bool,
+	anonymize *capture.AnonymizeOptions,
 	sanitizer capture.Sanitizer,
 	stdout io.Writer,
 ) error {
-	written, err := writeRecords(ctx, src, records, outDir, prefix, force, maskAddresses, sanitizer)
+	written, err := writeRecords(ctx, src, records, outDir, prefix, force, anonymize, sanitizer)
 	if err != nil {
 		return err
 	}
@@ -618,16 +625,14 @@ func writeRecords(
 	src capture.Source,
 	records []capture.Record,
 	outDir, prefix string,
-	force, maskAddresses bool,
+	force bool,
+	anonymize *capture.AnonymizeOptions,
 	sanitizer capture.Sanitizer,
 ) ([]writtenFixture, error) {
-	if maskAddresses {
-		masked, err := capture.Anonymize(records)
+	if anonymize != nil {
+		masked, err := capture.AnonymizeWithOptions(records, *anonymize)
 		if err != nil {
 			return nil, err
-		}
-		for i := range masked {
-			masked[i].Anonymized = true
 		}
 		records = masked
 	}

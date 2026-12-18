@@ -247,6 +247,55 @@ func TestCaptureMasksAddressesWhenRequested(t *testing.T) {
 	}
 }
 
+// TestCaptureMaskingFlags checks what --mask-addresses drops from a fixture
+// by default and what --keep-provenance and --mask-signatures=false keep.
+func TestCaptureMaskingFlags(t *testing.T) {
+	tests := []struct {
+		name         string
+		flags        []string
+		wantHash     bool
+		wantSigsMask bool
+	}{
+		{name: "defaults", wantSigsMask: true},
+		{name: "keep provenance", flags: []string{"--keep-provenance"}, wantHash: true, wantSigsMask: true},
+		{name: "keep signatures", flags: []string{"--mask-signatures=false"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			withFake(t, sourceWithTx(t))
+			dir := t.TempDir()
+			args := append([]string{"capture", "tx", testHash, "--out", dir, "--mask-addresses"}, tc.flags...)
+			if _, _, err := run(t, args...); err != nil {
+				t.Fatalf("Execute() error = %v", err)
+			}
+			path := filepath.Join(dir, "envelope.golden.json")
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(string(raw), testHash); got != tc.wantHash {
+				t.Errorf("transaction hash in the fixture = %v, want %v", got, tc.wantHash)
+			}
+			fixture, err := golden.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fixture.Captured.SignaturesMasked != tc.wantSigsMask {
+				t.Errorf("signaturesMasked = %v, want %v", fixture.Captured.SignaturesMasked, tc.wantSigsMask)
+			}
+			if problems := golden.Lint(path); len(problems) > 0 {
+				t.Errorf("the anonymized fixture does not lint clean: %v", problems)
+			}
+
+			// verify skips it and says why, rather than reporting an error.
+			stdout, _, _ := run(t, "verify", path)
+			if !strings.Contains(stdout, "SKIP") || !strings.Contains(stdout, "fixture was anonymized") {
+				t.Errorf("verify output does not explain the skip:\n%s", stdout)
+			}
+		})
+	}
+}
+
 // TestCaptureRefusesToClobber protects a hand-curated fixture from being
 // silently replaced.
 func TestCaptureRefusesToClobber(t *testing.T) {

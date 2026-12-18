@@ -441,7 +441,7 @@ func checkFixture(
 		ch.line = fmt.Sprintf("%-40s GONE    %v\n", path, res.Err)
 		ch.target = stderr
 		ch.counted = true
-	case res.Err != nil && (f.Captured == nil || f.Captured.TxHash == "" || f.Captured.Sanitized):
+	case res.Err != nil && (f.Captured == nil || f.Captured.TxHash == "" || f.Captured.Sanitized || f.Captured.Anonymized):
 		// No capture provenance: there is nothing to re-fetch, so the
 		// fixture is skipped but it was still looked at.
 		ch.item.Status = statusSkipped
