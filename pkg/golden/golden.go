@@ -1016,6 +1016,39 @@ func LoadAs(path string, format Format) (*Fixture, error) {
 	return f, nil
 }
 
+// LoadAll reads every document in a fixture file. A single-document file
+// returns one fixture; a multi-document YAML stream returns each document in
+// order. Load remains the single-document entry point and rejects multiple
+// documents with a message pointing here.
+func LoadAll(path string) ([]*Fixture, error) {
+	raw, err := ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	format := FormatForPath(path)
+	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+		format = JSON
+	}
+	serializer, err := SerializerFor(format)
+	if err != nil {
+		return nil, err
+	}
+	if multi, ok := serializer.(interface {
+		UnmarshalAll([]byte) ([]*Fixture, error)
+	}); ok {
+		fixtures, err := multi.UnmarshalAll(raw)
+		if err != nil {
+			return nil, fmt.Errorf("parsing %s: %w", path, err)
+		}
+		return fixtures, nil
+	}
+	f, err := serializer.Unmarshal(raw)
+	if err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", path, err)
+	}
+	return []*Fixture{f}, nil
+}
+
 // Save writes a golden file, choosing the format from its extension and
 // creating the directory if needed.
 func Save(path string, f *Fixture) error {

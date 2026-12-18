@@ -234,10 +234,11 @@ Known limits, stated plainly:
   pushing it down there is still the better home for it.
 - **YAML is a subset.** Write and read by `pkg/golden` itself, since a YAML
   library would be inherited by everyone who imports these test helpers. Block
-  mappings, block sequences, single-line scalars and `{}`/`[]` are supported;
-  anchors, aliases, tags, block scalars and multi-document streams are rejected
-  with a message naming the line. JSON remains the default and the format every
-  existing fixture is written in.
+  mappings, block sequences, single-line scalars, one-level flow collections
+  (`[a, b]`, `{k: v}`) and multi-document streams (`golden.LoadAll`) are
+  supported; anchors, aliases, tags, block scalars and nested flow collections
+  are rejected with a message naming the line. JSON remains the default and
+  the format every existing fixture is written in.
 - **A meta cannot fully describe a trade.** It records the offers that changed,
   so the amount a matched offer gave up is exact while what it was paid is not
   recorded at all, and an owner reducing their own offer is indistinguishable
@@ -288,12 +289,11 @@ is still only visible through the decoded value.
 
 ### A wider YAML subset
 
-The YAML reader is deliberately strict: it reads what the writer emits, and
-rejects the rest with a message naming the line rather than guessing. Flow
-style (`[a, b]`), block scalars (`|`, `>`) and multi-document streams are the
-constructs most likely to appear in a hand-written fixture, and each is a
-small, self-contained addition once there is a fixture that needs it —
-rejecting is the safe default until then.
+Flow sequences and mappings of scalars (`[a, b]`, `{k: v}`) and
+multi-document streams (`golden.LoadAll`) are now read; `Load` still rejects
+multiple documents with a pointer to `LoadAll`. Block scalars (`|`, `>`) and
+nested flow collections remain rejected with a message naming the line —
+rejecting is the safe default until a fixture needs them.
 
 ### A `focus diff` command
 
