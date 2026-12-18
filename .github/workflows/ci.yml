@@ -18,7 +18,7 @@ env:
   # The single-platform jobs (lint, library, typescript-check) use these; the
   # build and test jobs take their Go version from the matrix instead.
   GO_VERSION: "1.25.x"
-  NODE_VERSION: "20"
+  NODE_VERSION: "22"
 
 # Every run step is bash on every runner, so the same script works on Windows
 # as it does on Linux and macOS.
@@ -270,6 +270,23 @@ jobs:
           fi
           grep -q '"decoded"' testdata/envelope.golden.json \
             || { echo "::error::the golden file has no decoded section"; exit 1; }
+
+  docs-links:
+    name: Markdown relative links
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Offline mode checks only local relative links. External URLs are left
+      # out so a documentation job does not turn red when a third-party site
+      # is down or rate-limiting.
+      - name: Check relative Markdown links
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --offline --no-progress --root-dir "${{ github.workspace }}"
+            README.md docs 'pkg/**/README.md'
+          fail: true
 
   typescript-check:
     name: TypeScript type-check

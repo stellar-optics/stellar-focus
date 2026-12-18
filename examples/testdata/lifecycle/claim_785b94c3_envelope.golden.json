@@ -1,0 +1,92 @@
+{
+  "format": "focus/v1",
+  "type": "TransactionEnvelope",
+  "description": "envelope of transaction 785b94c379a6e1e9f2427709fc813afb38ff1d459c31564edbc187b72be92473",
+  "xdr": "AAAAAgAAAAAa48YdHlIk6AVLH80/010pZ0VOhcual8aP6inOYgWuZAAAAGQAYGdaAAAAAQAAAAEAAAAAAAAAAAAAAABrJWfbAAAAAAAAAAEAAAAAAAAADwAAAAAtV65tNmIqBfg8YwnYcsPOHadhdj8XigA4joEDREV7cwAAAAAAAAABYgWuZAAAAEAwMF0FDPdYk4aB0LMsPtfmwguHyJJjqLQjyU7FoyzCuSVAS7F0p+t4jUkLH3t2hjbRRgA7zxKdu6wBX0VXID4A",
+  "captured": {
+    "network": "testnet",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "ledger": 6317916,
+    "txHash": "785b94c379a6e1e9f2427709fc813afb38ff1d459c31564edbc187b72be92473",
+    "at": "2026-12-18T17:01:32Z",
+    "endpoint": "https://soroban-testnet.stellar.org"
+  },
+  "decoded": {
+    "type": "TransactionEnvelope",
+    "value": {
+      "Type": "EnvelopeTypeEnvelopeTypeTx",
+      "V1": {
+        "Signatures": [
+          {
+            "Hint": "6205ae64",
+            "Signature": "MDBdBQz3WJOGgdCzLD7X5sILh8iSY6i0I8lOxaMswrklQEuxdKfreI1JCx97doY20UYAO88SnbusAV9FVyA+AA=="
+          }
+        ],
+        "Tx": {
+          "Cond": {
+            "TimeBounds": {
+              "MaxTime": 1797613531,
+              "MinTime": 0
+            },
+            "Type": "PreconditionTypePrecondTime"
+          },
+          "Ext": {
+            "V": 0
+          },
+          "Fee": 100,
+          "Memo": {
+            "Type": "MemoTypeMemoNone"
+          },
+          "Operations": [
+            {
+              "Body": {
+                "ClaimClaimableBalanceOp": {
+                  "BalanceId": {
+                    "Type": "ClaimableBalanceIdTypeClaimableBalanceIdTypeV0",
+                    "V0": [
+                      45,
+                      87,
+                      174,
+                      109,
+                      54,
+                      98,
+                      42,
+                      5,
+                      248,
+                      60,
+                      99,
+                      9,
+                      216,
+                      114,
+                      195,
+                      206,
+                      29,
+                      167,
+                      97,
+                      118,
+                      63,
+                      23,
+                      138,
+                      0,
+                      56,
+                      142,
+                      129,
+                      3,
+                      68,
+                      69,
+                      123,
+                      115
+                    ]
+                  }
+                },
+                "Type": "OperationTypeClaimClaimableBalance"
+              }
+            }
+          ],
+          "SeqNum": 27135234008940545,
+          "SourceAccount": "GANOHRQ5DZJCJ2AFJMP42P6TLUUWORKOQXFZVF6GR7VCTTTCAWXGJIRY"
+        }
+      }
+    }
+  }
+}

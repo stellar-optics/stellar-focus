@@ -1,0 +1,81 @@
+{
+  "format": "focus/v1",
+  "type": "TransactionEnvelope",
+  "description": "envelope of transaction 8b091f51e0cf3629f6192d4a1b82f1cd75dced34507fb7ace5df5fefc32b789a",
+  "xdr": "AAAAAgAAAAD5proN89QDEi1cCIGHPGZ41HrTEibjCeIDdG/VxjHnzgAAAGQAYGdZAAAAAQAAAAEAAAAAAAAAAAAAAABrJWfWAAAAAAAAAAEAAAAAAAAADgAAAAAAAAAABfXhAAAAAAIAAAAAAAAAABrjxh0eUiToBUsfzT/TXSlnRU6Fy5qXxo/qKc5iBa5kAAAAAAAAAAAAAAAA+aa6DfPUAxItXAiBhzxmeNR60xIm4wniA3Rv1cYx584AAAADAAAAAQAAAAQAAAAAaya4KgAAAAAAAAABxjHnzgAAAECAnPnbXSW1cc6iN5XVOhMc7MwJ8ld/kDItN+jB7Xf2Ix+Dv5agtdHrJqoVi/LLm52k0nuDgWvVkOPdgB/8sP4D",
+  "captured": {
+    "network": "testnet",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "ledger": 6317915,
+    "txHash": "8b091f51e0cf3629f6192d4a1b82f1cd75dced34507fb7ace5df5fefc32b789a",
+    "at": "2026-12-18T17:01:32Z",
+    "endpoint": "https://soroban-testnet.stellar.org"
+  },
+  "decoded": {
+    "type": "TransactionEnvelope",
+    "value": {
+      "Type": "EnvelopeTypeEnvelopeTypeTx",
+      "V1": {
+        "Signatures": [
+          {
+            "Hint": "c631e7ce",
+            "Signature": "gJz5210ltXHOojeV1ToTHOzMCfJXf5AyLTfowe139iMfg7+WoLXR6yaqFYvyy5udpNJ7g4Fr1ZDj3YAf/LD+Aw=="
+          }
+        ],
+        "Tx": {
+          "Cond": {
+            "TimeBounds": {
+              "MaxTime": 1797613526,
+              "MinTime": 0
+            },
+            "Type": "PreconditionTypePrecondTime"
+          },
+          "Ext": {
+            "V": 0
+          },
+          "Fee": 100,
+          "Memo": {
+            "Type": "MemoTypeMemoNone"
+          },
+          "Operations": [
+            {
+              "Body": {
+                "CreateClaimableBalanceOp": {
+                  "Amount": 100000000,
+                  "Asset": "native",
+                  "Claimants": [
+                    {
+                      "Type": "ClaimantTypeClaimantTypeV0",
+                      "V0": {
+                        "Destination": "GANOHRQ5DZJCJ2AFJMP42P6TLUUWORKOQXFZVF6GR7VCTTTCAWXGJIRY",
+                        "Predicate": {
+                          "Type": "ClaimPredicateTypeClaimPredicateUnconditional"
+                        }
+                      }
+                    },
+                    {
+                      "Type": "ClaimantTypeClaimantTypeV0",
+                      "V0": {
+                        "Destination": "GD42NOQN6PKAGERNLQEIDBZ4MZ4NI6WTCITOGCPCAN2G7VOGGHT4464L",
+                        "Predicate": {
+                          "NotPredicate": {
+                            "AbsBefore": 1797699626,
+                            "Type": "ClaimPredicateTypeClaimPredicateBeforeAbsoluteTime"
+                          },
+                          "Type": "ClaimPredicateTypeClaimPredicateNot"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "Type": "OperationTypeCreateClaimableBalance"
+              }
+            }
+          ],
+          "SeqNum": 27135229713973249,
+          "SourceAccount": "GD42NOQN6PKAGERNLQEIDBZ4MZ4NI6WTCITOGCPCAN2G7VOGGHT4464L"
+        }
+      }
+    }
+  }
+}
