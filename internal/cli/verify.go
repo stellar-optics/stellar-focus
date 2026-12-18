@@ -135,8 +135,8 @@ func newVerifyCmd(cfg *config, stdout, stderr io.Writer) *cobra.Command {
 		Long: `Re-fetch each fixture from the network and report any that no longer match.
 
 Only fixtures carrying capture provenance can be checked; hand-written ones,
-and ones captured with --sanitize, are skipped and reported as such rather
-than silently passing.
+and ones captured with --sanitize are skipped and reported as such rather
+than silently passing. Fixtures must have valid provenance (network, ledger, and transaction hash) to be re-fetched from the archive or history.
 
 Paths may be files, directories or patterns. A directory is searched all the
 way down, so fixtures kept in subdirectories are checked too; a pattern is

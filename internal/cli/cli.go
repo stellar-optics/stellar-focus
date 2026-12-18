@@ -688,7 +688,7 @@ func newRefreshCmd(stdout, stderr io.Writer) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "refresh [paths...]",
-		Short: "Re-render the decoded section of stored fixtures",
+		Short: "Update (re-render) the decoded section of stored fixtures",
 		Long: `Re-render the decoded section of every fixture from the XDR it stores.
 
 The XDR is the source of truth; the decoded tree beside it is what a human
