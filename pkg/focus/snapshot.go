@@ -99,8 +99,11 @@ func AssertSnapshot(t TB, name, got string, opts ...SnapshotOption) bool {
 
 	// Updating does not need to read the old value first: writing the new
 	// snapshot is the whole job, and doing it first means a corrupt or
-	// unreadable snapshot file cannot block its own replacement.
-	if cfg.updating() {
+	// unreadable snapshot file cannot block its own replacement. A non-empty
+	// FOCUS_UPDATE_RUN narrower selects which snapshots may be rewritten.
+	updating := cfg.updating()
+	filtered := updating && !UpdateRunMatches(name, filePath)
+	if updating && !filtered {
 		return writeSnapshot(t, name, filePath, want)
 	}
 
@@ -110,14 +113,22 @@ func AssertSnapshot(t TB, name, got string, opts ...SnapshotOption) bool {
 		if normalizeSnapshot(string(raw)) == want {
 			return true
 		}
-		t.Errorf("%s", snapshotMismatchMessage(name, filePath, normalizeSnapshot(string(raw)), want))
+		msg := snapshotMismatchMessage(name, filePath, normalizeSnapshot(string(raw)), want)
+		if filtered {
+			msg += snapshotRunFilteredHint(name)
+		}
+		t.Errorf("%s", msg)
 		return false
 
 	case errors.Is(readErr, fs.ErrNotExist):
-		t.Errorf("AssertSnapshot: no snapshot %q at %s\n\n"+
+		msg := fmt.Sprintf("AssertSnapshot: no snapshot %q at %s\n\n"+
 			"Create it by running:\n\n"+
 			"    %s=1 go test ./...\n",
 			name, filePath, SnapshotUpdateEnv)
+		if filtered {
+			msg += snapshotRunFilteredHint(name)
+		}
+		t.Errorf("%s", msg)
 		return false
 
 	default:
@@ -236,6 +247,13 @@ func snapshotLine(lines []string, i int) string {
 		return "(end of snapshot)"
 	}
 	return lines[i]
+}
+
+// snapshotRunFilteredHint explains how to update one snapshot that the
+// FOCUS_UPDATE_RUN filter excluded from a broad update run.
+func snapshotRunFilteredHint(name string) string {
+	return fmt.Sprintf("\nThis snapshot did not match %s; update it specifically with:\n\n    %s=1 %s='^%s$' go test ./...\n",
+		UpdateRunEnv, SnapshotUpdateEnv, UpdateRunEnv, SnapshotUpdateRunHint(name))
 }
 
 // normalizeSnapshot makes a snapshot platform-independent at the line-ending

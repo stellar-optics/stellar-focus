@@ -135,6 +135,24 @@ go test ./... -focus.update
 
 The flag is namespaced with `-focus.` to prevent collisions with other test flags.
 
+### Updating only selected fixtures
+
+Use `-focus.update.run=<regexp>` (or the `FOCUS_UPDATE_RUN` environment
+variable) to limit updates to fixtures whose name or path matches the
+expression. This is useful for table-driven suites where one test holds many
+rows:
+
+```sh
+go test ./... -focus.update -focus.update.run='^extend_ttl$'
+FOCUS_UPDATE_RUN='^extend_ttl$' go test ./... -focus.update
+```
+
+Non-matching fixtures still fail normally, and the failure message prints the
+specific command to update that fixture. At the end of a test, each rewritten
+fixture is reported on stderr as `golden: rewrote <path>`. The same
+`FOCUS_UPDATE_RUN` filter applies to snapshot updates through
+`FOCUS_UPDATE_SNAPSHOTS=1`.
+
 When run with `-focus.update`:
 1. Re-encodes the new actual value to canonical XDR.
 2. Re-generates the decoded lens tree.

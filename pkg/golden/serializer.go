@@ -454,12 +454,26 @@ func (yamlSerializer) Marshal(f *Fixture) ([]byte, error) {
 		if p.Ledger != 0 {
 			writeYAMLPair(&buf, 1, "ledger", number(p.Ledger))
 		}
+		if p.Protocol != 0 {
+			writeYAMLPair(&buf, 1, "protocol", number(p.Protocol))
+		}
 		if p.TxHash != "" {
 			writeYAMLPair(&buf, 1, "txHash", p.TxHash)
 		}
 		writeYAMLPair(&buf, 1, "at", p.At)
 		if p.Endpoint != "" {
 			writeYAMLPair(&buf, 1, "endpoint", p.Endpoint)
+		}
+	}
+
+	if r := f.Rendered; r != nil {
+		writeYAMLIndent(&buf, 0)
+		buf.WriteString("rendered:\n")
+		if r.Focus != "" {
+			writeYAMLPair(&buf, 1, "focus", r.Focus)
+		}
+		if r.Lens != "" {
+			writeYAMLPair(&buf, 1, "lens", r.Lens)
 		}
 	}
 
@@ -882,12 +896,24 @@ func (textSerializer) Marshal(f *Fixture) ([]byte, error) {
 		if p.Ledger != 0 {
 			add("captured.ledger", number(p.Ledger))
 		}
+		if p.Protocol != 0 {
+			add("captured.protocol", number(p.Protocol))
+		}
 		if p.TxHash != "" {
 			add("captured.txHash", p.TxHash)
 		}
 		add("captured.at", p.At)
 		if p.Endpoint != "" {
 			add("captured.endpoint", p.Endpoint)
+		}
+	}
+
+	if r := f.Rendered; r != nil {
+		if r.Focus != "" {
+			add("rendered.focus", r.Focus)
+		}
+		if r.Lens != "" {
+			add("rendered.lens", r.Lens)
 		}
 	}
 
@@ -1303,6 +1329,9 @@ func fixtureFromTree(tree any) (*Fixture, error) {
 	if f.Captured, err = provenanceFromTree(obj["captured"]); err != nil {
 		return nil, err
 	}
+	if f.Rendered, err = renderedFromTree(obj["rendered"]); err != nil {
+		return nil, err
+	}
 
 	if decoded, ok := obj["decoded"]; ok && decoded != nil {
 		raw, err := json.Marshal(decoded)
@@ -1364,7 +1393,32 @@ func provenanceFromTree(v any) (*Provenance, error) {
 			return nil, fmt.Errorf("captured.ledger %w", err)
 		}
 	}
+	if protocol, ok := obj["protocol"]; ok && protocol != nil {
+		if p.Protocol, err = treeUint32(protocol); err != nil {
+			return nil, fmt.Errorf("captured.protocol %w", err)
+		}
+	}
 	return p, nil
+}
+
+// renderedFromTree reads the rendered metadata block.
+func renderedFromTree(v any) (*RenderedVersions, error) {
+	if v == nil {
+		return nil, nil
+	}
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("rendered must be a mapping, got %s", describeTree(v))
+	}
+	r := &RenderedVersions{}
+	var err error
+	if r.Focus, err = treeString(obj, "focus"); err != nil {
+		return nil, err
+	}
+	if r.Lens, err = treeString(obj, "lens"); err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 // treeUint32 reads an unsigned integer field.

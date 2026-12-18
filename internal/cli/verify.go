@@ -465,6 +465,15 @@ func checkFixture(
 	default:
 		ch.item.Status = statusDrifted
 		ch.line = fmt.Sprintf("%-40s DRIFTED\n", path)
+		if f.Captured != nil && f.Captured.Protocol != 0 {
+			if ps, ok := src.(capture.ProtocolSource); ok && f.Captured.Ledger > 0 {
+				if current, perr := ps.Protocol(cmd.Context(), f.Captured.Ledger); perr == nil && current != 0 && current != f.Captured.Protocol {
+					note := fmt.Sprintf("protocol changed %d -> %d since capture", f.Captured.Protocol, current)
+					ch.line = fmt.Sprintf("%-40s DRIFTED %s\n", path, note)
+					ch.item.Error = note
+				}
+			}
+		}
 		ch.target = stderr
 		ch.counted = true
 		if res.Diff != nil {

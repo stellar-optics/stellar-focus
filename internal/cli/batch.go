@@ -53,16 +53,16 @@ type batchOutcome struct {
 // The pool writes from several goroutines at once, so the printing is
 // serialised: interleaved half-lines would be worse than no progress at all.
 type batchReporter struct {
-	mu          sync.Mutex
-	total       int
-	stdout      io.Writer
-	stderr      io.Writer
+	mu     sync.Mutex
+	total  int
+	stdout io.Writer
+	stderr io.Writer
 
-	captured    int
-	skipped     int
-	missing     int
-	failed      int
-	errors      []string
+	captured int
+	skipped  int
+	missing  int
+	failed   int
+	errors   []string
 }
 
 // report prints one entry's outcome and counts it.
@@ -90,6 +90,7 @@ func (r *batchReporter) report(outcome batchOutcome) {
 			entry.index, r.total, shortHash(entry.hash), outcome.err)
 	default:
 		r.failed++
+		r.errors = append(r.errors, outcome.err.Error())
 		fmt.Fprintf(r.stderr, "[%d/%d] failed tx %s: %v\n",
 			entry.index, r.total, shortHash(entry.hash), outcome.err)
 	}
@@ -97,21 +98,17 @@ func (r *batchReporter) report(outcome batchOutcome) {
 
 // summary prints the totals of a batch.
 func (r *batchReporter) summary(stdout io.Writer) {
-	fmt.Fprintf(stdout, "\nBatch capture summary:\n")
-	fmt.Fprintf(stdout, "  Total entries: %d\n", r.total)
-	fmt.Fprintf(stdout, "  Successfully captured: %d\n", r.captured)
-	fmt.Fprintf(stdout, "  Not found (missing ledger): %d\n", r.missing)
-	fmt.Fprintf(stdout, "  Failed: %d\n", r.failed)
+	fmt.Fprintf(stdout, "\n%d transaction(s): %d captured, %d not found, %d failed",
+		r.total, r.captured, r.missing, r.failed)
 	if r.skipped > 0 {
-		fmt.Fprintf(stdout, "  Skipped by capture filters: %d\n", r.skipped)
-	}
-	if r.failed > 0 {
-		fmt.Fprintf(stdout, "  Errors:\n")
-		for _, e := range r.errors {
-			fmt.Fprintf(stdout, "    - %v\n", e)
-		}
+		fmt.Fprintf(stdout, ", %d skipped by the capture filters", r.skipped)
 	}
 	fmt.Fprintln(stdout)
+	if r.failed > 0 {
+		for _, e := range r.errors {
+			fmt.Fprintf(stdout, "  failed: %v\n", e)
+		}
+	}
 }
 
 // captureBatchCmd captures every transaction listed in a batch file.

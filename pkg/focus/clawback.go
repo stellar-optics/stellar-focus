@@ -571,7 +571,12 @@ func claimableBalanceIDFromKey(key xdr.LedgerKey) (xdr.ClaimableBalanceId, error
 
 // claimableBalanceKeyID reduces a balance id to the canonical identity of the
 // ledger key that holds it, which is what a ledger change is matched by.
-func claimableBalanceKeyID(id xdr.ClaimableBalanceId) (string, error) {
+func claimableBalanceKeyID(id xdr.ClaimableBalanceId) (keyID string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("invalid claimable balance id: %v", r)
+		}
+	}()
 	key := xdr.LedgerKey{
 		Type:             xdr.LedgerEntryTypeClaimableBalance,
 		ClaimableBalance: &xdr.LedgerKeyClaimableBalance{BalanceId: id},

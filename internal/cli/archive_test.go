@@ -76,8 +76,6 @@ func TestCaptureFallsBackToTheArchive(t *testing.T) {
 	}
 }
 
-
-
 // TestCaptureAssertionFailure checks that assertion failures are properly reported
 // when capturing from an archive with invalid data.
 func TestCaptureAssertionFailure(t *testing.T) {
