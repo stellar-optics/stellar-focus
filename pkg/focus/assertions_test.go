@@ -819,6 +819,8 @@ func TestAssertionsNeverPanic(t *testing.T) {
 		focus.AssertOperationType(tb, v, 0, "payment")
 		focus.AssertSignatureCount(tb, v, 0)
 		focus.AssertFeeBump(tb, v, false)
+		focus.AssertFeeSourceAccount(tb, v, "G")
+		focus.AssertFeeBumpFee(tb, v, 1)
 		focus.AssertFeeBumpInner(tb, v, func(focus.Value) bool { return true })
 		focus.InnerEnvelope(tb, v)
 		focus.AssertSucceeded(tb, v)
