@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -239,7 +238,7 @@ func (s *HorizonSource) get(ctx context.Context, endpoint string) ([]byte, error
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := readBody(resp.Body, endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("reading horizon response %s: %w", endpoint, err)
 	}
