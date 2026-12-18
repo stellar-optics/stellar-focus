@@ -227,6 +227,45 @@ focus_verify:
 
 ---
 
+## Remote Fixture Sources (S3 and GCS)
+
+`--file-source` also accepts `s3://bucket/prefix` and `gs://bucket/prefix`. Objects are cached under `.focus/cache/remote/`.
+
+```sh
+focus capture tx <hash> --file-source s3://my-bucket/dumps
+```
+
+### S3 and S3-compatible stores
+
+| Variable | Purpose |
+|---|---|
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Sign requests (SigV4). Required unless anonymous. |
+| `AWS_SESSION_TOKEN` | Needed with temporary credentials, such as an OIDC role in CI. |
+| `AWS_REGION` (or `AWS_DEFAULT_REGION`) | Bucket region. Defaults to `us-east-1`. |
+| `AWS_ENDPOINT_URL` | An S3-compatible store such as MinIO or Cloudflare R2. Uses path-style addressing. |
+
+Credentials are read from the environment only; `~/.aws` profiles and instance roles are not. In GitHub Actions, `aws-actions/configure-aws-credentials` exports these variables.
+
+### Google Cloud Storage
+
+The access token is taken from the first of:
+
+1. `GOOGLE_OAUTH_ACCESS_TOKEN`
+2. the metadata server, when running on Google Cloud
+3. `gcloud auth application-default print-access-token`, then `gcloud auth print-access-token`
+
+A service-account key file in `GOOGLE_APPLICATION_CREDENTIALS` is used through `gcloud`, so it must be installed.
+
+### Public buckets
+
+Set `FOCUS_REMOTE_ANONYMOUS=true` to send no credentials.
+
+### "access denied"
+
+The error names where the credentials came from. S3 also answers 403, not 404, for a missing object when the credentials lack `s3:ListBucket`, so a dump holding only some of the three transaction files needs that permission.
+
+---
+
 ## Best Practices
 
 ### 1. Always Use `--format json` in CI
