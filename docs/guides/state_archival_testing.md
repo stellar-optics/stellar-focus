@@ -95,8 +95,7 @@ After a successful `ExtendFootprintTTLOp`, the new TTL is recorded in the
 `TransactionMeta` as a changed `TTL` ledger entry. Load a fixture that holds
 the meta and walk the changed entries:
 
-```go
-package archival_test
+```go package archival_test
 
 import (
     "testing"
@@ -119,10 +118,11 @@ func TestExtendTTLChangesLiveUntilLedgerSeq(t *testing.T) {
     }
 
     // Walk v3 ledger changes looking for the TTL entry that was updated.
+    // Use LoadAll for Protocol 23 metas that may contain multiple documents.
     const wantLiveUntil xdr.Uint32 = 5_000_000
 
     found := false
-    for _, op := range meta.MustV3().Operations {
+    for _, op := range meta.LoadAll().Operations {
         for _, change := range op.Changes {
             updated, ok := change.GetUpdated()
             if !ok {
@@ -141,6 +141,8 @@ func TestExtendTTLChangesLiveUntilLedgerSeq(t *testing.T) {
         t.Errorf("liveUntilLedgerSeq %d not found in any TTL ledger change", wantLiveUntil)
     }
 }
+
+<!-- doccheck: test -->
 ```
 
 ### Asserting the full meta with a golden fixture
@@ -164,6 +166,15 @@ A failure names the path:
 ~ V3.Operations[0].Changes[2].Updated.Data.Ttl.LiveUntilLedgerSeq
     - 4800000
     + 5000000
+```
+
+<!-- doccheck: test -->
+
+To create a golden assertion with IgnoreVolatile, use:
+
+```go
+g := golden.New(t, golden.WithOptions(focus.IgnoreVolatile()))
+g.Assert("extend_ttl", metaXDR)
 ```
 
 ---

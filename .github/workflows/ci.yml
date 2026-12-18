@@ -113,9 +113,13 @@ jobs:
             ./...
 
       - name: Coverage summary
-        run: |
-          go tool cover -func=coverage.out | tail -1
-          {
+      - name: Coverage floor check
+          go test -race -covermode=atomic \\
+            -coverprofile=coverage.out \\
+            -coverpkg=./pkg/...,./internal/cli \\
+            ./... \\
+          bash scripts/coverage_floor.sh \\
+          || exit 1
             echo "### Coverage"
             echo '```'
             go tool cover -func=coverage.out | tail -1

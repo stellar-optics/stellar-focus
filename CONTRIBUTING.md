@@ -229,3 +229,12 @@ This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
 
 By contributing, you agree that your contributions are licensed under
 Apache-2.0, the same licence as the project.
+
+## Coverage floor
+
+This project uses a coverage floor to ensure minimum test coverage per package.
+The floor is defined in `coverage_thresholds.txt` and checked via `scripts/coverage_floor.sh`.
+Developers must ensure per-package coverage meets the thresholds before submitting PRs.
+Run `bash scripts/coverage_floor.sh` locally to verify.
+
+<!-- doccheck: test -->

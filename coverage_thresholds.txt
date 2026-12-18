@@ -1,0 +1,8 @@
+# Coverage thresholds per package.
+# Format: package_go_import_path:minimum_percentage
+# Thresholds can be raised in a PR that also raises coverage.
+
+github.com/stellar-optics/stellar-focus/pkg/focus:85
+github.com/stellar-optics/stellar-focus/pkg/golden:85
+github.com/stellar-optics/stellar-focus/pkg/capture:75
+github.com/stellar-optics/stellar-focus/internal/cli:70
