@@ -94,6 +94,11 @@ func TestVerifyLedgerEntry(t *testing.T) {
 		return &golden.Fixture{Type: reduced[0].Type, XDR: reduced[0].XDR, Captured: &golden.Provenance{Network: capture.NetworkTestnet}}
 	}
 
+	captured := func(t *testing.T) *golden.Fixture {
+		t.Helper()
+		return captureEntry(t, entrySource(key, entry, 1234), key)
+	}
+
 	tests := []struct {
 		name     string
 		fixture  func(t *testing.T) *golden.Fixture
@@ -103,24 +108,24 @@ func TestVerifyLedgerEntry(t *testing.T) {
 	}{
 		{
 			name:    "unchanged",
-			fixture: func(t *testing.T) *golden.Fixture { return captureEntry(t, entrySource(key, entry, 1234), key) },
+			fixture: captured,
 			now:     entrySource(key, entry, 1234),
 		},
 		{
 			name:    "ttl extended",
-			fixture: func(t *testing.T) *golden.Fixture { return captureEntry(t, entrySource(key, entry, 1234), key) },
+			fixture: captured,
 			now:     entrySource(key, entry, 5678),
 			wantTTL: "ttl changed: 1234 -> 5678",
 		},
 		{
 			name:     "data changed",
-			fixture:  func(t *testing.T) *golden.Fixture { return captureEntry(t, entrySource(key, entry, 1234), key) },
+			fixture:  captured,
 			now:      entrySource(key, changed, 1234),
 			wantDiff: true,
 		},
 		{
 			name:     "both changed",
-			fixture:  func(t *testing.T) *golden.Fixture { return captureEntry(t, entrySource(key, entry, 1234), key) },
+			fixture:  captured,
 			now:      entrySource(key, changed, 5678),
 			wantTTL:  "ttl changed: 1234 -> 5678",
 			wantDiff: true,
