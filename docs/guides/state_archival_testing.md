@@ -93,37 +93,33 @@ focus.AssertLedgerKeyEqual(t, key, want)
 
 After a successful `ExtendFootprintTTLOp`, the new TTL is recorded in the
 `TransactionMeta` as a changed `TTL` ledger entry. Load a fixture that holds
-the meta and walk the changed entries:
+the meta and walk the changed entries. Protocol 23 metas use the V4 arm, so
+handle both V3 and V4 instead of calling `MustV3`, which panics on V4 metas:
 
-```go package archival_test
+<!-- doccheck: test -->
+```go
+package archival_test
 
 import (
+    "os"
     "testing"
 
     "github.com/stellar/go-stellar-sdk/xdr"
-    "github.com/stellar-optics/stellar-focus/pkg/focus"
-    "github.com/stellar-optics/stellar-focus/pkg/ledgerkey"
 )
 
-// fixtureXDR reads a base64 XDR string from a testdata file (project helper).
-func fixtureXDR(t *testing.T, name string) string { /* ... */ }
-
 func TestExtendTTLChangesLiveUntilLedgerSeq(t *testing.T) {
-    metaXDR := fixtureXDR(t, "extend_ttl.meta.txt")
+    metaXDR := os.Getenv("FOCUS_META_XDR")
 
-    // Decode the meta into the generated SDK type.
     var meta xdr.TransactionMeta
     if err := xdr.SafeUnmarshalBase64(metaXDR, &meta); err != nil {
         t.Fatalf("decoding meta: %v", err)
     }
 
-    // Walk v3 ledger changes looking for the TTL entry that was updated.
-    // Use LoadAll for Protocol 23 metas that may contain multiple documents.
     const wantLiveUntil xdr.Uint32 = 5_000_000
 
     found := false
-    for _, op := range meta.LoadAll().Operations {
-        for _, change := range op.Changes {
+    check := func(changes xdr.LedgerEntryChanges) {
+        for _, change := range changes {
             updated, ok := change.GetUpdated()
             if !ok {
                 continue
@@ -137,26 +133,59 @@ func TestExtendTTLChangesLiveUntilLedgerSeq(t *testing.T) {
             }
         }
     }
+
+    switch meta.V {
+    case 3:
+        if meta.V3 != nil {
+            for _, op := range meta.V3.Operations {
+                check(op.Changes)
+            }
+            check(meta.V3.TxChangesBefore)
+            check(meta.V3.TxChangesAfter)
+        }
+    case 4:
+        if meta.V4 != nil {
+            for _, op := range meta.V4.Operations {
+                check(op.Changes)
+            }
+            check(meta.V4.TxChangesBefore)
+            check(meta.V4.TxChangesAfter)
+        }
+    }
+
     if !found {
         t.Errorf("liveUntilLedgerSeq %d not found in any TTL ledger change", wantLiveUntil)
     }
 }
-
-<!-- doccheck: test -->
 ```
 
 ### Asserting the full meta with a golden fixture
 
 For a richer assertion that names every field that deviated, compare the whole
-`TransactionMeta` against a golden fixture. The decoded diff shows the changed
-`liveUntilLedgerSeq` path rather than two opaque base64 strings:
+`TransactionMeta` against a golden fixture. Assertion options go through
+`golden.WithOptions` when the suite is constructed; `Assert` takes only the
+fixture name and the value:
 
+<!-- doccheck: test -->
 ```go
-func TestExtendTTLMetaMatchesGolden(t *testing.T) {
-    metaXDR := RunExtendFootprintTTL(t) // whatever exercises your contract
+package archival_test
 
-    g := golden.New(t, golden.WithType("TransactionMeta"))
-    g.Assert("extend_ttl", metaXDR, focus.IgnoreVolatile())
+import (
+    "os"
+    "testing"
+
+    "github.com/stellar-optics/stellar-focus/pkg/focus"
+    "github.com/stellar-optics/stellar-focus/pkg/golden"
+)
+
+func TestExtendTTLMetaMatchesGolden(t *testing.T) {
+    metaXDR := os.Getenv("FOCUS_META_XDR")
+
+    g := golden.New(t,
+        golden.WithType("TransactionMeta"),
+        golden.WithOptions(focus.IgnoreVolatile()),
+    )
+    g.Assert("extend_ttl", metaXDR)
 }
 ```
 
@@ -166,15 +195,6 @@ A failure names the path:
 ~ V3.Operations[0].Changes[2].Updated.Data.Ttl.LiveUntilLedgerSeq
     - 4800000
     + 5000000
-```
-
-<!-- doccheck: test -->
-
-To create a golden assertion with IgnoreVolatile, use:
-
-```go
-g := golden.New(t, golden.WithOptions(focus.IgnoreVolatile()))
-g.Assert("extend_ttl", metaXDR)
 ```
 
 ---

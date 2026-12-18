@@ -194,3 +194,17 @@ func zstdBytes(data []byte) ([]byte, error) {
 // compressedTwinSuffixes are the storage forms Assert looks for when the plain
 // fixture it was asked for does not exist.
 var compressedTwinSuffixes = []string{GzipSuffix, ZstdSuffix}
+
+// compressPath returns the path for a compressed fixture based on the codec.
+// For "zstd" it returns the path with .zst suffix, for "gzip" it returns
+// the path with .gz suffix.
+func compressPath(path string, codec AutoCompressCodec) string {
+	switch codec {
+	case AutoCompressZstd:
+		return path + ZstdSuffix
+	case AutoCompressGzip:
+		return path + GzipSuffix
+	default:
+		return path
+	}
+}

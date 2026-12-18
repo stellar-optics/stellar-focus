@@ -130,6 +130,11 @@ type Golden struct {
 	// normalizers run over the decoded value tree before it is compared or
 	// written to a golden file. See WithCustomNormalizer.
 	normalizers []NormalizerFunc
+	// autoCompressThreshold is the size in bytes above which fixtures are
+	// automatically compressed. 0 means off.
+	autoCompressThreshold int
+	// autoCompressCodec is the codec used for auto-compression.
+	autoCompressCodec AutoCompressCodec
 }
 
 // Opt configures a Golden.
@@ -555,6 +560,10 @@ func (buf *messageBuffer) text() string {
 //
 // A description given for one case overrides the suite's own, so a table can
 // say what each of its fixtures is for.
+//
+// If autoCompressThreshold is set and the fixture size exceeds it, the fixture
+// is written compressed with the configured codec, and any stale uncompressed
+// sibling is deleted.
 func (g *Golden) write(path string, actual focus.Value, description string) error {
 	if description == "" {
 		description = g.desc
@@ -574,6 +583,26 @@ func (g *Golden) write(path string, actual focus.Value, description string) erro
 			return fmt.Errorf("normalizing decoded form of %s: %w", path, err)
 		}
 		fixture.Decoded = normalized
+	}
+	// Auto-compress if threshold is set and fixture exceeds it.
+	if g.autoCompressThreshold > 0 {
+		ser, err := SerializerFor(g.format)
+		if err != nil {
+			return err
+		}
+		serialized, err := ser.Marshal(fixture)
+		if err != nil {
+			return fmt.Errorf("marshaling fixture for auto-compress: %w", err)
+		}
+		if len(serialized) > g.autoCompressThreshold {
+			compressedPath := compressPath(path, g.autoCompressCodec)
+			if err := WriteFile(compressedPath, serialized); err != nil {
+				return fmt.Errorf("writing compressed fixture %s: %w", compressedPath, err)
+			}
+			// Delete stale uncompressed sibling.
+			os.Remove(path)
+			return nil
+		}
 	}
 	return SaveAs(path, fixture, g.format)
 }
