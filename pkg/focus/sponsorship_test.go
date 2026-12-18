@@ -6,6 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
+	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
+
 	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
@@ -421,4 +423,96 @@ func TestAssertRevokeSponsorship(t *testing.T) {
 			t.Errorf("message does not report the target mismatch:\n%s", tb.Output())
 		}
 	})
+}
+
+// sponsoredTrustline is a trustline entry carrying sponsor in its extension,
+// the shape `focus capture ledger-entry` now records.
+func sponsoredTrustline(t *testing.T, sponsor string) xdr.LedgerEntry {
+	t.Helper()
+	entry := trustlineEntryValue(t, 5, 100)
+	if sponsor != "" {
+		aid := mustAccountID(t, sponsor)
+		entry.Ext = xdr.LedgerEntryExt{V: 1, V1: &xdr.LedgerEntryExtensionV1{SponsoringId: &aid}}
+	}
+	return entry
+}
+
+// TestAssertEntrySponsoredByOnACapturedEntry passes a captured ledger entry
+// in place of the meta, in each form a fixture can be read as.
+func TestAssertEntrySponsoredByOnACapturedEntry(t *testing.T) {
+	t.Parallel()
+
+	entry := sponsoredTrustline(t, testSource)
+	encoded := mustMarshal(t, entry)
+	decoded, err := lens.DecodeAs(encoded, "LedgerEntry")
+	if err != nil {
+		t.Fatalf("decoding the entry: %v", err)
+	}
+	key := ledgerKeyOf(t, entry)
+
+	for _, tc := range []struct {
+		name  string
+		entry focus.Value
+	}{
+		{name: "xdr value", entry: entry},
+		{name: "pointer", entry: &entry},
+		{name: "base64 from a fixture", entry: encoded},
+		{name: "decoded lens value", entry: decoded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tb := faketb.New()
+			if !focus.AssertEntrySponsoredBy(tb, tc.entry, key, testSource) {
+				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
+			}
+		})
+	}
+}
+
+func TestAssertEntrySponsoredByOnACapturedEntryFailureMessages(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		entry  xdr.LedgerEntry
+		target focus.Value
+		want   []string
+	}{
+		{
+			name:   "not sponsored",
+			entry:  sponsoredTrustline(t, ""),
+			target: ledgerKeyOf(t, sponsoredTrustline(t, "")),
+			want:   []string{"AssertEntrySponsoredBy: captured trustline", "is not sponsored, want sponsored by GCJN"},
+		},
+		{
+			name:   "another sponsor",
+			entry:  sponsoredTrustline(t, testIssuer),
+			target: ledgerKeyOf(t, sponsoredTrustline(t, "")),
+			want:   []string{"is sponsored by GA2J", "want sponsored by GCJN"},
+		},
+		{
+			name:   "a different entry",
+			entry:  sponsoredTrustline(t, testSource),
+			target: ledgerKeyOf(t, accountEntryValue(t, testDest, 1, xdr.NewThreshold(1, 0, 0, 0))),
+			want:   []string{"AssertEntrySponsoredBy: the captured entry is trustline", ", not account"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tb := faketb.New()
+			if focus.AssertEntrySponsoredBy(tb, tc.entry, tc.target, testSource) {
+				t.Fatal("assertion passed unexpectedly")
+			}
+			msg, err := tb.Message()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(msg, want) {
+					t.Errorf("message does not contain %q:\n%s", want, msg)
+				}
+			}
+		})
+	}
 }
