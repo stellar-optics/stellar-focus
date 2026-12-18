@@ -11,6 +11,7 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
+	"github.com/stellar/go-stellar-sdk/clients/rpcclient"
 	protocol "github.com/stellar/go-stellar-sdk/protocols/rpc"
 )
 
@@ -294,7 +295,9 @@ func authName(op, idx, size int) string {
 // It lives on RPCSource rather than a separate type so one configured source
 // serves both transaction history, ledger entries and preflight simulations.
 func (s *RPCSource) SimulateTransaction(ctx context.Context, req protocol.SimulateTransactionRequest) (*protocol.SimulateTransactionResponse, error) {
-	resp, err := s.client.SimulateTransaction(ctx, req)
+	resp, err := rpcDo(ctx, s, func(c *rpcclient.Client, ctx context.Context) (protocol.SimulateTransactionResponse, error) {
+		return c.SimulateTransaction(ctx, req)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("rpc simulateTransaction: %w", err)
 	}
