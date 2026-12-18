@@ -2,6 +2,8 @@ package cli
 
 import (
 	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -31,5 +33,22 @@ func TestDoctorMinimumGoMatchesGoMod(t *testing.T) {
 	}
 	if want := "Go 1." + strconv.Itoa(minimumGoMinor) + " or newer"; !strings.Contains(help, want) {
 		t.Errorf("help does not say %q:\n%s", want, help)
+	}
+}
+
+func TestDoctorDetectsLens(t *testing.T) {
+	dir := t.TempDir()
+	name := "lens"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+
+	check := checkCompanionTools()[0]
+	if !check.OK || check.Label != "Optional: lens" {
+		t.Errorf("lens on PATH was not detected: %+v", check)
 	}
 }

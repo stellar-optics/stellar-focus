@@ -54,8 +54,8 @@ The checks are:
   - Soroban RPC: the configured RPC endpoint answers over HTTPS.
   - Horizon: the configured Horizon endpoint answers over HTTPS.
   - Cache Directory: .focus/cache exists and is writable.
-  - Companion tools: stellar-xdr-lens and the gh CLI are on PATH. These are
-    optional and only improve diffs and issue links.
+  - Companion tools: lens (from stellar-xdr-lens), the stellar CLI and the gh
+    CLI are on PATH. These are optional.
 
 Exit status is 0 when every required check passes and 1 when one fails.`, minimumGoMinor),
 		Example: `  focus doctor
@@ -214,7 +214,8 @@ func checkCacheDirectory() doctorCheck {
 // checkCompanionTools reports the optional tools that improve the CLI.
 func checkCompanionTools() []doctorCheck {
 	return []doctorCheck{
-		optionalTool("stellar-xdr-lens", "enhanced diffs"),
+		optionalTool("lens", "explaining XDR; built from stellar-xdr-lens"),
+		optionalTool("stellar", "the official Stellar CLI"),
 		optionalTool("gh", "pull-request links"),
 	}
 }
