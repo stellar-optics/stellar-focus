@@ -232,9 +232,11 @@ Known limits, stated plainly:
   pushing it down there is still the better home for it.
 - **YAML is a subset.** Write and read by `pkg/golden` itself, since a YAML
   library would be inherited by everyone who imports these test helpers. Block
-  mappings, block sequences, single-line scalars and `{}`/`[]` are supported;
-  anchors, aliases, tags, block scalars and multi-document streams are rejected
-  with a message naming the line. JSON remains the default and the format every
+  mappings, block sequences, single-line scalars, `{}`/`[]` and literal (`|`)
+  and folded (`>`) block scalars are supported, so a long `xdr:` can be
+  wrapped across lines (`golden.WithYAMLWrap(76)` writes it that way);
+  anchors, aliases, tags and multi-document streams are rejected with a
+  message naming the line. JSON remains the default and the format every
   existing fixture is written in.
 - **A meta cannot fully describe a trade.** It records the offers that changed,
   so the amount a matched offer gave up is exact while what it was paid is not
@@ -287,9 +289,10 @@ is still only visible through the decoded value.
 ### A wider YAML subset
 
 The YAML reader is deliberately strict: it reads what the writer emits, and
-rejects the rest with a message naming the line rather than guessing. Flow
-style (`[a, b]`), block scalars (`|`, `>`) and multi-document streams are the
-constructs most likely to appear in a hand-written fixture, and each is a
+rejects the rest with a message naming the line rather than guessing. Block
+scalars (`|`, `>`) are read now. Flow style (`[a, b]`) and multi-document
+streams are the constructs most likely to appear next in a hand-written
+fixture, and each is a
 small, self-contained addition once there is a fixture that needs it —
 rejecting is the safe default until then.
 

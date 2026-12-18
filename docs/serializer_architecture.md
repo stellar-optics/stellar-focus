@@ -92,7 +92,7 @@ YAML 1.2 includes complex, ambiguous constructs that introduce non-determinism, 
 - **Anchors & Aliases**: `&anchor` and `*alias` references are forbidden to avoid cyclic structures and billion-laughs attacks.
 - **Custom Tags**: Type tags (`!customTag`) are rejected.
 - **Explicit Keys**: Complex key indicators (`? explicitKey`) are rejected.
-- **Multi-line Block Scalars**: Folded (`>`) and literal (`|`) block scalar modes are rejected in favor of single-line escaped strings.
+- **Multi-line Block Scalars**: Folded (`>`) and literal (`|`) block scalars, with `-`/`+` chomping and an indentation digit, are read and rewritten into a double-quoted scalar before parsing. The writer emits single-line strings, except `xdr` under `golden.WithYAMLWrap(n)`.
 - **Duplicate Keys**: Parsing fails loudly if a duplicate mapping key is encountered at the same level.
 
 ---

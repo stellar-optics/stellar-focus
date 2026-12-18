@@ -22,9 +22,14 @@
 // what this file writes.
 //
 // The subset is block mappings, block sequences and single-line scalars, plus
-// the flow forms "{}" and "[]". Anchors, aliases, tags, block scalars,
-// multi-document streams and compact mappings on a dash line are not read;
-// the reader rejects what it does not understand rather than guessing.
+// the flow forms "{}" and "[]", and literal (|) and folded (>) block scalars
+// with their chomping (- and +) and indentation indicators, so a long xdr
+// payload can be wrapped across lines. Whitespace inside the xdr value is
+// dropped on read, which makes a wrapped payload equal its one-line form.
+// Before parsing, runs of blank lines collapse to one (NormalizeWhitespace),
+// inside a block scalar too. Anchors, aliases, tags, multi-document streams
+// and compact mappings on a dash line are not read; the reader rejects what
+// it does not understand rather than guessing.
 package golden
 
 import (
@@ -423,7 +428,12 @@ func sortedJSON(v any) any {
 
 // YAML.
 
-type yamlSerializer struct{}
+type yamlSerializer struct {
+	// wrap, when positive, writes an xdr payload longer than wrap characters
+	// as a literal block scalar wrapped at wrap columns. Zero keeps the
+	// one-line form, so existing fixtures stay byte-identical.
+	wrap int
+}
 
 // Format implements Serializer.
 func (yamlSerializer) Format() Format { return YAML }
@@ -434,7 +444,7 @@ func (yamlSerializer) Format() Format { return YAML }
 // keys for the decoded tree — because two runs must produce identical bytes.
 // Unmarshal reads exactly what this writes, so a fixture written here always
 // reads back.
-func (yamlSerializer) Marshal(f *Fixture) ([]byte, error) {
+func (s yamlSerializer) Marshal(f *Fixture) ([]byte, error) {
 	var buf bytes.Buffer
 
 	writeYAMLPair(&buf, 0, "format", f.Format)
@@ -442,7 +452,16 @@ func (yamlSerializer) Marshal(f *Fixture) ([]byte, error) {
 	if f.Description != "" {
 		writeYAMLPair(&buf, 0, "description", f.Description)
 	}
-	writeYAMLPair(&buf, 0, "xdr", f.XDR)
+	if s.wrap > 0 && len(f.XDR) > s.wrap {
+		buf.WriteString("xdr: |-\n")
+		for rest := f.XDR; rest != ""; {
+			n := min(s.wrap, len(rest))
+			buf.WriteString("  " + rest[:n] + "\n")
+			rest = rest[n:]
+		}
+	} else {
+		writeYAMLPair(&buf, 0, "xdr", f.XDR)
+	}
 
 	if p := f.Captured; p != nil {
 		writeYAMLIndent(&buf, 0)
@@ -494,7 +513,14 @@ func (yamlSerializer) Unmarshal(data []byte) (*Fixture, error) {
 	if !p.done() {
 		return nil, p.errorf(p.cur(), "unexpected trailing content")
 	}
-	return fixtureFromTree(tree)
+	f, err := fixtureFromTree(tree)
+	if err != nil {
+		return nil, err
+	}
+	// Base64 has no whitespace of its own: what is there came from wrapping
+	// the payload in a block scalar.
+	f.XDR = strings.Join(strings.Fields(f.XDR), "")
+	return f, nil
 }
 
 // writeYAMLIndent writes the indentation for a block level.
@@ -589,7 +615,9 @@ type yamlLine struct {
 // path.
 func splitYAMLLines(data []byte) ([]yamlLine, error) {
 	var out []yamlLine
-	for i, raw := range strings.Split(string(data), "\n") {
+	raws := strings.Split(string(data), "\n")
+	for i := 0; i < len(raws); i++ {
+		raw := raws[i]
 		num := i + 1
 
 		indent := 0
@@ -605,6 +633,17 @@ func splitYAMLLines(data []byte) ([]yamlLine, error) {
 			continue
 		}
 
+		if prefix, header, ok := blockScalarHeader(text); ok {
+			value, consumed := readBlockScalar(raws[i+1:], indent, header)
+			quoted, err := json.Marshal(value)
+			if err != nil {
+				return nil, fmt.Errorf("line %d: %w", num, err)
+			}
+			out = append(out, yamlLine{indent: indent, text: prefix + string(quoted), num: num})
+			i += consumed
+			continue
+		}
+
 		if rest, ok := compactSeqBody(text); ok {
 			out = append(out,
 				yamlLine{indent: indent, text: "-", num: num},
@@ -614,6 +653,135 @@ func splitYAMLLines(data []byte) ([]yamlLine, error) {
 		out = append(out, yamlLine{indent: indent, text: text, num: num})
 	}
 	return out, nil
+}
+
+// blockScalarHeader reports whether a line's value is a block scalar header
+// such as "|", "|-", ">+" or "|2", returning the line up to that value and
+// the header itself.
+func blockScalarHeader(text string) (prefix, header string, ok bool) {
+	value := ""
+	if rest, isEntry := strings.CutPrefix(text, "- "); isEntry {
+		value = strings.TrimSpace(rest)
+	} else if _, rest, isKey := splitYAMLKey(text); isKey {
+		value = rest
+	}
+	if value == "" || (value[0] != '|' && value[0] != '>') {
+		return "", "", false
+	}
+	header = value
+	if i := strings.Index(value, " #"); i >= 0 {
+		header = strings.TrimSpace(value[:i])
+	}
+	for _, c := range header[1:] {
+		if c != '-' && c != '+' && (c < '1' || c > '9') {
+			return "", "", false
+		}
+	}
+	if len(header) > 3 || strings.Count(header, "-")+strings.Count(header, "+") > 1 {
+		return "", "", false
+	}
+	return text[:len(text)-len(value)], header, true
+}
+
+// readBlockScalar reads the lines of a block scalar whose header sits on a
+// line indented by parent, returning its value and how many lines it took.
+// The content is indented by the header's indentation indicator, or by its
+// first non-blank line, and ends at the first non-blank line indented less.
+func readBlockScalar(lines []string, parent int, header string) (string, int) {
+	literal := header[0] == '|'
+	chomp, explicit := byte(0), 0
+	for _, c := range []byte(header[1:]) {
+		if c == '-' || c == '+' {
+			chomp = c
+		} else {
+			explicit = int(c - '0')
+		}
+	}
+
+	indent := parent + explicit
+	if explicit == 0 {
+		indent = -1
+		for _, l := range lines {
+			if strings.TrimSpace(l) != "" {
+				indent = len(l) - len(strings.TrimLeft(l, " "))
+				break
+			}
+		}
+	}
+
+	var body []string
+	consumed := 0
+	if indent > parent {
+		for _, l := range lines {
+			lead := len(l) - len(strings.TrimLeft(l, " "))
+			blank := strings.TrimSpace(l) == ""
+			if !blank && lead < indent {
+				break
+			}
+			if blank {
+				body = append(body, "")
+			} else {
+				body = append(body, l[indent:])
+			}
+			consumed++
+		}
+	}
+
+	// Trailing blank lines are not content; chomping decides what they become.
+	trailing := 0
+	for len(body) > 0 && body[len(body)-1] == "" {
+		body = body[:len(body)-1]
+		trailing++
+	}
+
+	var text string
+	if literal {
+		text = strings.Join(body, "\n")
+	} else {
+		text = foldLines(body)
+	}
+	if len(body) == 0 {
+		if chomp == '+' {
+			return strings.Repeat("\n", trailing), consumed
+		}
+		return "", consumed
+	}
+	switch chomp {
+	case '-':
+	case '+':
+		text += "\n" + strings.Repeat("\n", trailing)
+	default:
+		text += "\n"
+	}
+	return text, consumed
+}
+
+// foldLines joins the lines of a folded block scalar: a line break between
+// two lines becomes a space, a blank line becomes a line break, and lines
+// that are more indented keep their line breaks.
+func foldLines(lines []string) string {
+	var b strings.Builder
+	breaks, started, prevMore := 0, false, false
+	for _, l := range lines {
+		if l == "" {
+			breaks++
+			continue
+		}
+		more := l[0] == ' ' || l[0] == '\t'
+		switch {
+		case !started:
+			b.WriteString(strings.Repeat("\n", breaks))
+		case more || prevMore:
+			b.WriteString(strings.Repeat("\n", breaks+1))
+		case breaks == 0:
+			b.WriteByte(' ')
+		default:
+			b.WriteString(strings.Repeat("\n", breaks))
+		}
+		b.WriteString(l)
+		started, prevMore, breaks = true, more, 0
+	}
+	return b.String()
 }
 
 // compactSeqBody reports whether a sequence entry line carries the start of a

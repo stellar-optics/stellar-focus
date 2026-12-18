@@ -130,6 +130,8 @@ type Golden struct {
 	// normalizers run over the decoded value tree before it is compared or
 	// written to a golden file. See WithCustomNormalizer.
 	normalizers []NormalizerFunc
+	// yamlWrap wraps a long xdr payload in YAML fixtures. See WithYAMLWrap.
+	yamlWrap int
 }
 
 // Opt configures a Golden.
@@ -574,6 +576,13 @@ func (g *Golden) write(path string, actual focus.Value, description string) erro
 			return fmt.Errorf("normalizing decoded form of %s: %w", path, err)
 		}
 		fixture.Decoded = normalized
+	}
+	if g.format == YAML && g.yamlWrap > 0 {
+		data, err := yamlSerializer{wrap: g.yamlWrap}.Marshal(fixture)
+		if err != nil {
+			return err
+		}
+		return WriteFile(path, data)
 	}
 	return SaveAs(path, fixture, g.format)
 }

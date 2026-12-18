@@ -29,6 +29,16 @@ func WithCompact(compact bool) Option {
 	}
 }
 
+// WithYAMLWrap makes YAML fixtures this Golden writes store an xdr payload
+// longer than n characters as a literal block scalar ("xdr: |-") wrapped at
+// n columns, which keeps a multi-kilobyte LedgerCloseMeta reviewable. 76 is
+// the usual width. The reader accepts the wrapped and the one-line form
+// alike, so the choice only affects new writes; n <= 0, the default, keeps
+// the one-line form and leaves existing fixtures byte-identical.
+func WithYAMLWrap(n int) Option {
+	return func(g *Golden) { g.yamlWrap = max(n, 0) }
+}
+
 // NormalizerFunc transforms the value found at path in the decoded value
 // tree, returning the value to use in its place. path is a slash-separated
 // walk of the map keys and array indices leading to value, e.g.

@@ -102,6 +102,8 @@ func TestEveryMirrorReportsFatally(t *testing.T) {
 		{"EventEmitted", func(tb *faketb.TB) { require.EventEmitted(tb, "bad", focusEvent()) }},
 		{"EventCount", func(tb *faketb.TB) { require.EventCount(tb, "bad", 1) }},
 		{"EventsEqual", func(tb *faketb.TB) { require.EventsEqual(tb, "bad", []focus.Event{}) }},
+		{"OperationEventEmitted", func(tb *faketb.TB) { require.OperationEventEmitted(tb, "bad", 0, focusEvent()) }},
+		{"OperationEventCount", func(tb *faketb.TB) { require.OperationEventCount(tb, "bad", 0, 1) }},
 		{"Payment", func(tb *faketb.TB) { require.Payment(tb, "bad", 0, "G", 1, "native") }},
 		{"CreateAccount", func(tb *faketb.TB) { require.CreateAccount(tb, "bad", 0, "G", 1) }},
 		{"ChangeTrust", func(tb *faketb.TB) { require.ChangeTrust(tb, "bad", 0, "native", 1) }},
