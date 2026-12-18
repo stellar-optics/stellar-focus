@@ -182,6 +182,42 @@ func TestContractCode(t *testing.T) {
 	}
 }
 
+func TestTTLAndTTLKeyHash(t *testing.T) {
+	t.Parallel()
+
+	var codeHash [32]byte
+	copy(codeHash[:], "contract-code-hash-for-ttl-key!!")
+	codeKey, err := ledgerkey.ContractCode(codeHash)
+	if err != nil {
+		t.Fatalf("ContractCode: %v", err)
+	}
+
+	hash, err := ledgerkey.TTLKeyHash(codeKey)
+	if err != nil {
+		t.Fatalf("TTLKeyHash: %v", err)
+	}
+	ttlEncoded, err := ledgerkey.TTL(codeKey)
+	if err != nil {
+		t.Fatalf("TTL: %v", err)
+	}
+	ttlKey := decodeKey(t, ttlEncoded)
+	if ttlKey.Type != xdr.LedgerEntryTypeTtl || ttlKey.Ttl == nil {
+		t.Fatalf("expected TTL ledger key, got %v", ttlKey.Type)
+	}
+	if ttlKey.Ttl.KeyHash != hash {
+		t.Errorf("TTL key hash = %x, want %x", ttlKey.Ttl.KeyHash, hash)
+	}
+
+	// Passing an already-hashed TTL key is idempotent.
+	idempotentHash, err := ledgerkey.TTLKeyHash(ttlKey)
+	if err != nil {
+		t.Fatalf("TTLKeyHash(ttlKey): %v", err)
+	}
+	if idempotentHash != hash {
+		t.Errorf("idempotent TTL hash = %x, want %x", idempotentHash, hash)
+	}
+}
+
 // configSettingIDs returns every id the ConfigSettingID enum defines. The
 // enum is contiguous from zero, so it is walked until an id is no longer valid
 // rather than listed by hand — a setting added by a protocol upgrade is then

@@ -1397,6 +1397,44 @@ func metaContractEvents(t TB, assertion string, meta Value) (metaEvents, bool) {
 	return metaEvents{events: soroban.Events, operations: 1}, true
 }
 
+// v4OperationEvents extracts every contract event emitted across operations in
+// a Protocol 23 (V4) TransactionMeta, preserving operation and event order.
+// It fails with a clear message on pre-V4 metas.
+func v4OperationEvents(t TB, assertion string, meta Value) ([]xdr.ContractEvent, bool) {
+	t.Helper()
+
+	decoded, ok := resolve(t, assertion, "", meta, "TransactionMeta")
+	if !ok {
+		return nil, false
+	}
+	m, ok := decoded.Raw.(*xdr.TransactionMeta)
+	if !ok {
+		t.Errorf("%s: value is a %s, want a TransactionMeta", assertion, decoded.Type)
+		return nil, false
+	}
+
+	var (
+		version int32
+		events  []xdr.ContractEvent
+	)
+	if !guard(t, assertion, func() {
+		version = m.V
+		if m.V == 4 && m.V4 != nil {
+			for _, op := range m.V4.Operations {
+				events = append(events, op.Events...)
+			}
+		}
+	}) {
+		return nil, false
+	}
+	if version != 4 {
+		t.Errorf("%s: meta is TransactionMetaV%d; CAP-67 unified operation asset events start at "+
+			"TransactionMetaV4 (Protocol 23)", assertion, version)
+		return nil, false
+	}
+	return events, true
+}
+
 // sorobanData returns the Soroban transaction data of an envelope.
 //
 // The resource limits and the resource fee live in the transaction's

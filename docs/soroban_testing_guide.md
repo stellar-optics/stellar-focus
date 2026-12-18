@@ -184,6 +184,45 @@ func TestResourceBudget(t *testing.T) {
 
 ---
 
+## Step 7: Protocol 23 (CAP-67) Unified Asset Events & Fee Events
+
+In Protocol 23 (`TransactionMetaV4`), classic operations (payments, path payments, DEX trades, clawbacks, mints, burns) emit Stellar Asset Contract-style events under `Operations[i].Events`.
+
+Use `focus.AssertAssetTransfer` to assert a single transfer (including optional `ToMuxedID`), or `focus.AssertAssetEvents` to assert an ordered sequence of `TransferEvent`, `MintEvent`, `BurnEvent`, and `ClawbackEvent`:
+
+```go
+func TestCAP67AssetEvents(t *testing.T) {
+    // Single transfer with offline SAC contract ID verification
+    focus.AssertAssetTransfer(t, metaV4, focus.TransferEvent{
+        From:      sender,
+        To:        recipient,
+        Asset:     "native",
+        Amount:    int64(25_0000000),
+        ToMuxedID: uint64(424242),
+    }, focus.WithNetworkPassphrase("Test SDF Network ; September 2015"))
+
+    // Ordered sequence across a path payment or DEX trade
+    focus.AssertAssetEvents(t, metaV4, []focus.AssetEvent{
+        focus.TransferEvent{From: sender, To: pool, Asset: "native", Amount: int64(100_0000000)},
+        focus.MintEvent{To: recipient, Asset: "USDC:" + issuer, Amount: int64(50_0000000)},
+    })
+}
+```
+
+Transaction-level fee charges and Soroban refunds live in `TransactionMetaV4.Events` and can be asserted with `focus.AssertFeeEvents` and `focus.AssertNetFeeCharged`:
+
+```go
+func TestFeeEvents(t *testing.T) {
+    focus.AssertFeeEvents(t, metaV4,
+        focus.FeeEvent{Stage: focus.FeeStageBeforeAllTxs, Account: sender, Amount: 1_500_000},
+        focus.FeeEvent{Stage: focus.FeeStageAfterTx, Account: sender, Amount: -450_000},
+    )
+    focus.AssertNetFeeCharged(t, metaV4, 1_050_000)
+}
+```
+
+---
+
 ## Using `pkg/focus/require` for Fatal Assertions
 
 Every assertion in `pkg/focus` has an identical mirror in `pkg/focus/require` that calls `t.Fatalf` on failure, stopping execution immediately when a prerequisite step fails:
