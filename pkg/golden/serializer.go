@@ -635,7 +635,10 @@ func splitYAMLLines(data []byte) ([]yamlLine, error) {
 
 		if prefix, header, ok := blockScalarHeader(text); ok {
 			value, consumed := readBlockScalar(raws[i+1:], indent, header)
-			quoted, _ := json.Marshal(value)
+			quoted, err := json.Marshal(value)
+			if err != nil {
+				return nil, fmt.Errorf("line %d: %w", num, err)
+			}
 			out = append(out, yamlLine{indent: indent, text: prefix + string(quoted), num: num})
 			i += consumed
 			continue
@@ -711,10 +714,12 @@ func readBlockScalar(lines []string, parent int, header string) (string, int) {
 	if indent > parent {
 		for _, l := range lines {
 			lead := len(l) - len(strings.TrimLeft(l, " "))
-			if strings.TrimSpace(l) == "" {
-				body = append(body, "")
-			} else if lead < indent {
+			blank := strings.TrimSpace(l) == ""
+			if !blank && lead < indent {
 				break
+			}
+			if blank {
+				body = append(body, "")
 			} else {
 				body = append(body, l[indent:])
 			}
