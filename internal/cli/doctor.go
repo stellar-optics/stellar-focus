@@ -4,13 +4,14 @@ package cli
 //
 // A contributor whose first run fails should be told which piece is wrong —
 // the toolchain, the endpoint, the cache directory, a missing companion
-// binary — rather than left to infer it from a stack trace. The checks are
-// read-only apart from creating the cache directory, which is the directory
-// the tool would create on its first capture anyway.
+// binary — rather than left to infer it from a stack trace. The checks leave
+// nothing behind in the working directory.
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -53,7 +54,8 @@ The checks are:
   - Go Runtime: this binary was built with Go 1.%d or newer.
   - Soroban RPC: the configured RPC endpoint answers over HTTPS.
   - Horizon: the configured Horizon endpoint answers over HTTPS.
-  - Cache Directory: .focus/cache exists and is writable.
+  - Cache Directory: .focus/cache is writable, or can be created. Nothing is
+    created by this check.
   - Companion tools: lens (from stellar-xdr-lens), the stellar CLI and the gh
     CLI are on PATH. These are optional.
 
@@ -188,27 +190,47 @@ func probeEndpoint(label, endpoint string, timeout time.Duration) doctorCheck {
 	return doctorCheck{Label: label, Detail: detail, OK: true}
 }
 
-// checkCacheDirectory reports whether .focus/cache exists and can be written.
+// checkCacheDirectory reports whether .focus/cache can be written, without
+// creating it.
 //
 // It lives in the working directory, beside the verify cache, so a project
 // keeps its local artifacts together rather than scattering them under the
 // home directory.
 func checkCacheDirectory() doctorCheck {
-	cacheDir := filepath.Join(".focus", "cache")
-
-	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+	cacheDir := filepath.FromSlash(capture.DefaultCacheDir)
+	fail := func(err error) doctorCheck {
 		return doctorCheck{Label: "Cache Directory", Detail: fmt.Sprintf("%s is not writable: %v", absolutePath(cacheDir), err)}
 	}
 
-	probe, err := os.CreateTemp(cacheDir, ".doctor-*")
+	// Probe the nearest ancestor that exists, which is where creating the
+	// cache would first need to write.
+	existing := cacheDir
+	for {
+		info, err := os.Stat(existing)
+		if err == nil {
+			if !info.IsDir() {
+				return fail(fmt.Errorf("%s is not a directory", existing))
+			}
+			break
+		}
+		if !errors.Is(err, fs.ErrNotExist) || existing == filepath.Dir(existing) {
+			return fail(err)
+		}
+		existing = filepath.Dir(existing)
+	}
+
+	probe, err := os.CreateTemp(existing, ".doctor-*")
 	if err != nil {
-		return doctorCheck{Label: "Cache Directory", Detail: fmt.Sprintf("%s is not writable: %v", absolutePath(cacheDir), err)}
+		return fail(err)
 	}
-	name := probe.Name()
 	_ = probe.Close()
-	_ = os.Remove(name)
+	_ = os.Remove(probe.Name())
 
-	return doctorCheck{Label: "Cache Directory", Detail: absolutePath(cacheDir) + " (writable)", OK: true}
+	state := " (writable)"
+	if existing != cacheDir {
+		state = " (will be created on first capture)"
+	}
+	return doctorCheck{Label: "Cache Directory", Detail: absolutePath(cacheDir) + state, OK: true}
 }
 
 // checkCompanionTools reports the optional tools that improve the CLI.
