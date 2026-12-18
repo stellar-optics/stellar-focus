@@ -12,6 +12,11 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
+// MaxDecompressedFixtureBytes bounds how large a compressed fixture may expand
+// to. ReadFile refuses anything larger, so a crafted gzip or zstd frame cannot
+// turn a load into an unbounded allocation.
+const MaxDecompressedFixtureBytes = 64 << 20 // 64 MiB
+
 // GzipSuffix marks a gzipped golden file, e.g. envelope.golden.json.gz.
 const GzipSuffix = ".gz"
 
@@ -71,15 +76,15 @@ func gunzip(path string, raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decompressing %s: %w", path, err)
 	}
-	out, readErr := io.ReadAll(zr)
+	out, readErr := readDecompressed(path, zr)
 	closeErr := zr.Close()
 	if readErr != nil {
-		return nil, fmt.Errorf("decompressing %s: %w", path, readErr)
+		return nil, readErr
 	}
 	if closeErr != nil {
 		return nil, fmt.Errorf("decompressing %s: %w", path, closeErr)
 	}
-	return NormalizeLineEndings(out), nil
+	return out, nil
 }
 
 // gunzstd decompresses raw, which the caller has already identified as a
@@ -91,9 +96,19 @@ func gunzstd(path string, raw []byte) ([]byte, error) {
 	}
 	defer zr.Close()
 
-	out, err := io.ReadAll(zr)
+	return readDecompressed(path, zr)
+}
+
+// readDecompressed reads a decompressor's output up to the size limit, so a
+// decompression bomb is an error rather than an out-of-memory crash. One byte
+// beyond the limit is read to tell "exactly at the limit" from "over it".
+func readDecompressed(path string, r io.Reader) ([]byte, error) {
+	out, err := io.ReadAll(io.LimitReader(r, MaxDecompressedFixtureBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("decompressing %s: %w", path, err)
+	}
+	if int64(len(out)) > MaxDecompressedFixtureBytes {
+		return nil, fmt.Errorf("decompressing %s: fixture exceeds the %d byte limit", path, MaxDecompressedFixtureBytes)
 	}
 	return NormalizeLineEndings(out), nil
 }

@@ -37,6 +37,9 @@ type config struct {
 	// label names the step or scenario an assertion belongs to. When set, it
 	// is shown beside the assertion name in every failure message.
 	label string
+	// networkPassphrase identifies the Stellar network for offline SAC
+	// contract ID derivation in CAP-67 asset event assertions.
+	networkPassphrase string
 }
 
 type normalizer struct {
@@ -176,6 +179,14 @@ func IgnoreSorobanAuth() Option {
 // empty label is the same as not setting one.
 func WithLabel(label string) Option {
 	return func(c *config) { c.label = label }
+}
+
+// WithNetworkPassphrase supplies the Stellar network passphrase so assertions
+// that need offline contract ID resolution (such as CAP-67 asset event SAC
+// checks) can derive the expected Stellar Asset Contract ID without network
+// access.
+func WithNetworkPassphrase(passphrase string) Option {
+	return func(c *config) { c.networkPassphrase = passphrase }
 }
 
 // assertionName renders an assertion's name with the configured label.

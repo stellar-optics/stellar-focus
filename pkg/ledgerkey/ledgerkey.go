@@ -27,6 +27,7 @@ package ledgerkey
 
 import (
 	"container/list"
+	"crypto/sha256"
 	"fmt"
 	"strings"
 	"sync"
@@ -240,6 +241,64 @@ func ContractCode(hash [32]byte) (string, error) {
 		return "", fmt.Errorf("build contract code ledger key: %w", err)
 	}
 	return encode(key)
+}
+
+// TTL returns the LedgerEntryTypeTtl LedgerKey corresponding to an inner
+// contract data or contract code LedgerKey, as base64 XDR.
+//
+// In Soroban state archival, a TTL entry is keyed by the SHA-256 hash of the
+// XDR-encoded inner LedgerKey. Passing an already-hashed TTL key returns it
+// unchanged in canonical base64 XDR.
+func TTL(inner focus.Value) (string, error) {
+	hash, err := TTLKeyHash(inner)
+	if err != nil {
+		return "", err
+	}
+	var key xdr.LedgerKey
+	if err := key.SetTtl(hash); err != nil {
+		return "", fmt.Errorf("build ttl ledger key: %w", err)
+	}
+	return encode(key)
+}
+
+// TTLKeyHash computes the SHA-256 hash identifying the TTL entry for a
+// contract data or contract code LedgerKey.
+func TTLKeyHash(inner focus.Value) (xdr.Hash, error) {
+	var key xdr.LedgerKey
+	switch v := inner.(type) {
+	case xdr.LedgerKey:
+		key = v
+	case *xdr.LedgerKey:
+		if v == nil {
+			return xdr.Hash{}, fmt.Errorf("ledger key is a nil *xdr.LedgerKey")
+		}
+		key = *v
+	case string:
+		decoded, err := Decode(v)
+		if err != nil {
+			return xdr.Hash{}, err
+		}
+		key = decoded
+	default:
+		encoded, _, err := focus.Encode(inner, "LedgerKey")
+		if err != nil {
+			return xdr.Hash{}, fmt.Errorf("parse inner ledger key: %w", err)
+		}
+		decoded, err := Decode(encoded)
+		if err != nil {
+			return xdr.Hash{}, err
+		}
+		key = decoded
+	}
+
+	if key.Type == xdr.LedgerEntryTypeTtl && key.Ttl != nil {
+		return key.Ttl.KeyHash, nil
+	}
+	raw, err := key.MarshalBinary()
+	if err != nil {
+		return xdr.Hash{}, fmt.Errorf("encode inner ledger key for ttl hash: %w", err)
+	}
+	return xdr.Hash(sha256.Sum256(raw)), nil
 }
 
 // ConfigSetting returns the LedgerKey for the network configuration setting

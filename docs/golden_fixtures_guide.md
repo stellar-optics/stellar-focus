@@ -86,7 +86,7 @@ import (
 )
 
 func TestPaymentEnvelope(t *testing.T) {
-    g := golden.New(t, "testdata")
+    g := golden.New(t, golden.WithDir("testdata"))
 
     // got is whatever your generator or system under test produced
     gotEnvelope := BuildTestPayment()
@@ -96,7 +96,7 @@ func TestPaymentEnvelope(t *testing.T) {
 }
 ```
 
-If the golden file does not exist, `g.Assert` creates it automatically on the first run.
+If the golden file does not exist, `g.Assert` fails and names the command that records it: `go test ./... -focus.update`.
 
 ### 2. Table-Driven Fixture Assertion: `golden.AssertAll`
 
@@ -104,7 +104,7 @@ When testing a suite of variants or protocol edge cases:
 
 ```go
 func TestTransactionVariants(t *testing.T) {
-    g := golden.New(t, "testdata/variants")
+    g := golden.New(t, golden.WithDir("testdata/variants"))
 
     cases := []golden.Case{
         {

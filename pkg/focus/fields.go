@@ -44,8 +44,9 @@ func summarize(t TB, assertion string, v Value, typeName string) (*lens.Summary,
 // address.
 //
 // A fee-bump envelope is read through to the inner transaction, so this is
-// the account the inner transaction is sourced from — the account the
-// protocol charges the fee to.
+// the account the inner transaction is sourced from. It is not the fee
+// payer: that is the outer envelope's fee source, checked by
+// AssertFeeSourceAccount.
 func AssertSourceAccount(t TB, envelope Value, want string, opts ...Option) bool {
 	t.Helper()
 	c := newConfig(opts...)
@@ -60,7 +61,84 @@ func AssertSourceAccount(t TB, envelope Value, want string, opts ...Option) bool
 	return true
 }
 
-// AssertFee checks the fee bid, in stroops.
+// AssertFeeSourceAccount checks the fee payer of a fee-bump envelope, as a
+// strkey address.
+//
+// A fee-bump envelope (CAP-0015) wraps an inner transaction in an outer
+// envelope whose fee source pays the fee. That account is distinct from the
+// inner transaction's source account — AssertSourceAccount reads through the
+// wrapper to the inner one — and confusing the two is the common fee-bump
+// test bug: the inner source may hold no XLM for fees at all, which is the
+// point of bumping.
+//
+// An envelope that is not fee-bumped has no fee source. That is reported as
+// such rather than as a mismatch against an empty address, because the fix
+// is different: either the transaction was never wrapped, or the assertion
+// wanted AssertSourceAccount.
+func AssertFeeSourceAccount(t TB, envelope Value, want string, opts ...Option) bool {
+	t.Helper()
+	c := newConfig(opts...)
+	s, ok := summarize(t, "AssertFeeSourceAccount", envelope, "TransactionEnvelope")
+	if !ok {
+		return false
+	}
+	if s.FeeBumpSource == "" {
+		t.Errorf("AssertFeeSourceAccount: transaction is not fee-bumped, so it has no fee source account; " +
+			"use AssertSourceAccount for the transaction's own source")
+		return false
+	}
+	if s.FeeBumpSource != want {
+		t.Errorf("%s", mismatchMessage("AssertFeeSourceAccount", "fee source account", want, s.FeeBumpSource, c))
+		return false
+	}
+	return true
+}
+
+// AssertFeeBumpFee checks the outer fee bid of a fee-bump envelope, in
+// stroops: the ceiling the fee source agreed to pay.
+//
+// AssertFee reads through the wrapper to the inner transaction's own bid,
+// like the other field assertions, so the outer bid needs its own
+// assertion. The two figures answer different questions — what the inner
+// transaction originally offered, and what the fee payer raised it to —
+// and a relayer test usually pins both.
+//
+// An envelope that is not fee-bumped has no outer bid, and that is
+// reported as such rather than as a mismatch.
+func AssertFeeBumpFee(t TB, envelope Value, want int64) bool {
+	t.Helper()
+	const assertion = "AssertFeeBumpFee"
+	env, _, ok := envelopeFrom(t, assertion, envelope)
+	if !ok {
+		return false
+	}
+	var (
+		fee     int64
+		wrapped bool
+	)
+	if !guard(t, assertion, func() {
+		wrapped = env.IsFeeBump()
+		if wrapped {
+			fee = int64(env.FeeBump.Tx.Fee)
+		}
+	}) {
+		return false
+	}
+	if !wrapped {
+		t.Errorf("%s: transaction is not fee-bumped, so it has no outer fee bid; "+
+			"use AssertFee for the transaction's own fee bid", assertion)
+		return false
+	}
+	if fee != want {
+		t.Errorf("%s: outer fee bid is %s, want %s", assertion, stroops(fee), stroops(want))
+		return false
+	}
+	return true
+}
+
+// AssertFee checks the fee bid, in stroops. A fee-bump envelope is read
+// through to the inner transaction, so this is the inner bid; the outer
+// bid the fee source agreed to is AssertFeeBumpFee.
 func AssertFee(t TB, envelope Value, want int64) bool {
 	t.Helper()
 	s, ok := summarize(t, "AssertFee", envelope, "TransactionEnvelope")
