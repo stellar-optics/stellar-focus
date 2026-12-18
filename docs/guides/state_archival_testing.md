@@ -153,6 +153,23 @@ Use `require.EntryRestored`, `require.RestoredTTL`, `require.NoEntriesRestored`,
 `require.TTLExtended`, `require.TTLAtLeast`, and `require.TTLExtendedBy` when
 a failure should stop the test immediately.
 
+The envelope side is worth checking too. Protocol 23 lets an invocation declare
+which read-write footprint entries it expects to be archived, as indices into
+the footprint. `AssertArchivedEntries` resolves those indices to keys and
+compares them as a set, and `AssertNoArchivedEntries` guards a hot path:
+
+```go
+// The envelope declared that this entry is archived.
+focus.AssertArchivedEntries(t, envelopeXDR, key)
+
+// The envelope declared no archived entries.
+focus.AssertNoArchivedEntries(t, envelopeXDR)
+```
+
+Both read through a fee bump to the inner transaction, and both report an
+out-of-range or read-only index as malformed instead of panicking. Use
+`require.ArchivedEntries` and `require.NoArchivedEntries` to stop on failure.
+
 ### Asserting the full meta with a golden fixture
 
 For a richer assertion that names every field that deviated, compare the whole
@@ -330,6 +347,8 @@ how to wire `focus verify` into CI.
   `EvictionIterator`, and `Encode` / `Decode` helpers.
 - [`focus.AssertResourceFee`](https://pkg.go.dev/github.com/stellar-optics/stellar-focus/pkg/focus#AssertResourceFee)
   — resource fee assertion.
+- [Ledger close meta cookbook](../cookbook/ledger_close_meta.md) — evictions,
+  live Soroban state size, upgrades and result-meta fee handling.
 - [Offline Fixture Encoding Guide](offline_fixture_encoding.md) — turning raw
   XDR into reviewable golden fixtures without a network.
 - [Stellar Protocol 21 — State Archival](https://developers.stellar.org/docs/learn/encyclopedia/storage/state-archival)
