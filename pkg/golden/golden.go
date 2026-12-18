@@ -108,7 +108,11 @@ type Provenance struct {
 	At                string `json:"at"`
 	Endpoint          string `json:"endpoint,omitempty"`
 	Anonymized        bool   `json:"anonymized,omitempty"`
-	Sanitized         bool   `json:"sanitized,omitempty"`
+	// SignaturesMasked marks a fixture whose signature bytes were replaced
+	// with filler by anonymization: they verify against no key, so an
+	// assertion that checks a signature cryptographically fails on it.
+	SignaturesMasked bool `json:"signaturesMasked,omitempty"`
+	Sanitized        bool `json:"sanitized,omitempty"`
 }
 
 // Golden compares values against golden files on disk.

@@ -1,14 +1,20 @@
 package capture_test
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stellar/go-stellar-sdk/keypair"
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
+	"github.com/stellar-optics/stellar-focus/internal/fakesource"
 	"github.com/stellar-optics/stellar-focus/pkg/capture"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
@@ -168,5 +174,166 @@ func TestAnonymizeRejectsInvalidXDR(t *testing.T) {
 	_, err := capture.Anonymize([]capture.Record{{Type: "TransactionEnvelope", XDR: "not-xdr"}})
 	if err == nil {
 		t.Fatal("Anonymize() accepted invalid XDR")
+	}
+}
+
+// signedEnvelope is selfPayingEnvelope signed by its own account and by a
+// co-signer that appears nowhere else in the transaction.
+func signedEnvelope(t *testing.T) (*xdr.TransactionEnvelope, []*keypair.Full) {
+	t.Helper()
+	env, _ := selfPayingEnvelope(t)
+	var signers []*keypair.Full
+	for _, seed := range [][32]byte{{9, 9, 9}, {7, 7, 7}} {
+		kp, err := keypair.FromRawSeed(seed)
+		if err != nil {
+			t.Fatalf("building keypair: %v", err)
+		}
+		sig, err := kp.SignDecorated([]byte("payload"))
+		if err != nil {
+			t.Fatalf("signing: %v", err)
+		}
+		env.V1.Signatures = append(env.V1.Signatures, sig)
+		signers = append(signers, kp)
+	}
+	return env, signers
+}
+
+func anonymizeOne(t *testing.T, env *xdr.TransactionEnvelope, opts capture.AnonymizeOptions) *xdr.TransactionEnvelope {
+	t.Helper()
+	encoded, err := xdr.MarshalBase64(env)
+	if err != nil {
+		t.Fatalf("encoding: %v", err)
+	}
+	out, err := capture.AnonymizeWithOptions([]capture.Record{{Type: "TransactionEnvelope", XDR: encoded}}, opts)
+	if err != nil {
+		t.Fatalf("AnonymizeWithOptions() error = %v", err)
+	}
+	var masked xdr.TransactionEnvelope
+	if err := xdr.SafeUnmarshalBase64(out[0].XDR, &masked); err != nil {
+		t.Fatalf("decoding anonymized envelope: %v", err)
+	}
+	return &masked
+}
+
+// TestAnonymizeLeavesNoKeySuffix scans the anonymized bytes for the four
+// bytes a signature hint would give away, for the source account and for a
+// co-signer the transaction never names, and for the signatures themselves.
+func TestAnonymizeLeavesNoKeySuffix(t *testing.T) {
+	t.Parallel()
+
+	env, signers := signedEnvelope(t)
+	masked := anonymizeOne(t, env, capture.AnonymizeOptions{})
+	raw, err := masked.MarshalBinary()
+	if err != nil {
+		t.Fatalf("encoding: %v", err)
+	}
+
+	for _, kp := range signers {
+		key := kp.Address()
+		decoded := strkey.MustDecode(strkey.VersionByteAccountID, key)
+		if bytes.Contains(raw, decoded[28:]) {
+			t.Errorf("anonymized XDR still contains the last four bytes of %s", key)
+		}
+	}
+	for i, sig := range env.V1.Signatures {
+		if bytes.Contains(raw, sig.Signature) {
+			t.Errorf("signature %d survived anonymization", i)
+		}
+		if got := masked.V1.Signatures[i].Signature; len(got) != len(sig.Signature) {
+			t.Errorf("signature %d is %d bytes, want the original length %d", i, len(got), len(sig.Signature))
+		}
+	}
+
+	// The source's hint follows its pseudonym, so the anonymized fixture is
+	// still internally consistent about who signed.
+	source := masked.V1.Tx.SourceAccount.ToAccountId()
+	mockKey := strkey.MustDecode(strkey.VersionByteAccountID, source.Address())
+	if !bytes.Equal(masked.V1.Signatures[0].Hint[:], mockKey[28:]) {
+		t.Errorf("source signature hint = %x, want the pseudonym's %x", masked.V1.Signatures[0].Hint, mockKey[28:])
+	}
+
+	if again := anonymizeOne(t, env, capture.AnonymizeOptions{}); !reflect.DeepEqual(again, masked) {
+		t.Error("anonymizing the same envelope twice gave different results")
+	}
+}
+
+func TestAnonymizeCanKeepSignatures(t *testing.T) {
+	t.Parallel()
+
+	env, _ := signedEnvelope(t)
+	masked := anonymizeOne(t, env, capture.AnonymizeOptions{KeepSignatures: true})
+	for i, sig := range env.V1.Signatures {
+		if !bytes.Equal(masked.V1.Signatures[i].Signature, sig.Signature) {
+			t.Errorf("signature %d changed under KeepSignatures", i)
+		}
+		if masked.V1.Signatures[i].Hint == sig.Hint {
+			t.Errorf("hint %d was left as captured; hints are rewritten either way", i)
+		}
+	}
+}
+
+// TestAnonymizeDropsProvenance covers the hash, ledger and endpoint that
+// point at the original transaction, and KeepProvenance giving them back.
+func TestAnonymizeDropsProvenance(t *testing.T) {
+	t.Parallel()
+
+	const hash = "2b2e276a8f99a2927580eca2c8d665c0adaef9526476f5549269798380a66648"
+	src := fakesource.New(capture.NetworkTestnet, "https://private-node.example")
+	record := capture.Record{
+		Name: "envelope", Type: "TransactionEnvelope", XDR: envelopeXDR(t),
+		Ledger: 1234, TxHash: hash, Description: "envelope of transaction " + hash,
+	}
+
+	tests := []struct {
+		name string
+		opts capture.AnonymizeOptions
+		keep bool
+	}{
+		{name: "dropped by default", opts: capture.AnonymizeOptions{}},
+		{name: "kept on request", opts: capture.AnonymizeOptions{KeepProvenance: true}, keep: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			masked, err := capture.AnonymizeWithOptions([]capture.Record{record}, tc.opts)
+			if err != nil {
+				t.Fatalf("AnonymizeWithOptions() error = %v", err)
+			}
+			fixtures, err := capture.Capture(context.Background(), src, masked, time.Unix(0, 0))
+			if err != nil {
+				t.Fatalf("Capture() error = %v", err)
+			}
+			p := fixtures[0].Captured
+			if !p.Anonymized || !p.SignaturesMasked {
+				t.Errorf("provenance = %+v, want anonymized with signatures masked", p)
+			}
+			encoded, err := json.Marshal(fixtures[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			kept := strings.Contains(string(encoded), hash)
+			if kept != tc.keep {
+				t.Errorf("hash in fixture = %v, want %v:\n%s", kept, tc.keep, encoded)
+			}
+			if (p.Ledger == 1234) != tc.keep || (p.Endpoint != "") != tc.keep {
+				t.Errorf("ledger %d, endpoint %q; want them kept = %v", p.Ledger, p.Endpoint, tc.keep)
+			}
+		})
+	}
+}
+
+func TestVerifyExplainsAnAnonymizedFixture(t *testing.T) {
+	t.Parallel()
+
+	f := &golden.Fixture{Type: "TransactionEnvelope", XDR: envelopeXDR(t), Captured: &golden.Provenance{
+		Network: capture.NetworkTestnet, Anonymized: true, SignaturesMasked: true,
+	}}
+	res := capture.Verify(context.Background(), fakesource.New(capture.NetworkTestnet, ""), "x.golden.json", f)
+	want := "fixture was anonymized, so it cannot be verified against the live network: " +
+		"its accounts, signature hints and signatures were replaced, so no transaction on chain matches it; " +
+		"capture it again without --mask-addresses to verify it"
+	if res.Err == nil || res.Err.Error() != want {
+		t.Errorf("Verify() error = %v\nwant %s", res.Err, want)
 	}
 }

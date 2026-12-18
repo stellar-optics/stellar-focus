@@ -21,6 +21,7 @@
         "at": {"type": "string", "format": "date-time"},
         "endpoint": {"type": "string"},
         "anonymized": {"type": "boolean"},
+        "signaturesMasked": {"type": "boolean"},
         "sanitized": {"type": "boolean"}
       }
     },
