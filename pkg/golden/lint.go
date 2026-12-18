@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -68,6 +69,22 @@ func Lint(path string) []LintError {
 
 	var problems []LintError
 
+	// A name that disagrees with the content still loads, but it misleads
+	// whoever reads the tree and every tool that goes by the name.
+	if mismatch := compressionMismatch(path, raw); mismatch != nil {
+		problems = append(problems, *mismatch)
+	}
+	// The remaining checks read the fixture's text, not how it is stored.
+	switch detectCompression(raw) {
+	case compressionGzip:
+		raw, err = gunzip(path, raw)
+	case compressionZstd:
+		raw, err = gunzstd(path, raw)
+	}
+	if err != nil {
+		return append(problems, LintError{Message: err.Error()})
+	}
+
 	// CRLF (or lone CR) line endings are a checkout artefact, not content.
 	if idx := bytes.IndexByte(raw, '\r'); idx >= 0 {
 		line := 1
@@ -105,6 +122,25 @@ func Lint(path string) []LintError {
 	}
 
 	return append(problems, lintContent(fixture)...)
+}
+
+// compressionMismatch reports a fixture whose name promises one storage form
+// while its content is another, such as a gzipped file without .gz or a plain
+// file called .zst, and says what to rename it to.
+func compressionMismatch(path string, raw []byte) *LintError {
+	named, stored := suffixCompression(path), detectCompression(raw)
+	if named == stored {
+		return nil
+	}
+	rename := TrimCompressionSuffix(filepath.Base(path))
+	switch stored {
+	case compressionGzip:
+		rename += GzipSuffix
+	case compressionZstd:
+		rename += ZstdSuffix
+	}
+	return &LintError{Message: fmt.Sprintf(
+		"the name says %s but the content is %s; rename it to %s", named, stored, rename)}
 }
 
 // parseForLint reads a fixture for linting.
