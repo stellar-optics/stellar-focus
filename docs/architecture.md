@@ -1029,6 +1029,12 @@ rule holds:
   they become fixtures, masking text memos, data values and secret-key
   shaped strings. Sanitized and anonymized fixtures are marked in their
   provenance and are not verified against the chain.
+- `capture.AnonymizeWithOptions` (`pkg/capture/anonymize.go`) replaces
+  accounts with deterministic pseudonyms in a first pass over every record,
+  then rewrites signature hints to the pseudonyms' (filler for a signer seen
+  nowhere else), replaces signatures with filler and drops the hash, ledger,
+  ledger key and endpoint. `AnonymizeOptions` gives back signatures or
+  provenance; the zero value hides everything it can.
 
 ## The fuzz corpus
 
