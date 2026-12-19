@@ -16,9 +16,12 @@ import (
 // compute from the envelope alone — it exists only once the operation has
 // run and the result records what the ledger assigned.
 //
+// result accepts the operation result in any Value form: an
+// xdr.OperationResult, base64 XDR, raw bytes or a decoded *lens.Value.
+//
 // wantID accepts the id as an xdr.ClaimableBalanceId, a 32-byte raw hash
 // ([32]byte or []byte), or a 64-character hex string.
-func AssertClaimableBalanceID(t TB, result xdr.OperationResult, wantID Value, opts ...Option) bool {
+func AssertClaimableBalanceID(t TB, result Value, wantID Value, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertClaimableBalanceID"
 	_ = newConfig(opts...)
@@ -28,7 +31,12 @@ func AssertClaimableBalanceID(t TB, result xdr.OperationResult, wantID Value, op
 		return false
 	}
 
-	got, ok := createdBalanceHashOf(t, assertion, result)
+	opResult, err := xdrAs[xdr.OperationResult](result, "OperationResult")
+	if err != nil {
+		t.Errorf("%s: operation result value could not be read: %v", assertion, err)
+		return false
+	}
+	got, ok := createdBalanceHashOf(t, assertion, opResult)
 	if !ok {
 		return false
 	}

@@ -281,8 +281,8 @@ func AssertTradeExecuted(t TB, value Value, want Trade) bool {
 // what they received. A zero expected amount is checked like any other, so a
 // caller that means any volume should use AssertTradeExecuted.
 func AssertTradeVolume(
-	t TestingT,
-	resultInput any,
+	t TB,
+	resultInput Value,
 	sellerAccount string,
 	soldAsset, boughtAsset string,
 	wantSoldAmount, wantBoughtAmount int64,
@@ -1082,7 +1082,7 @@ func orAny(label string) string {
 //
 // opInput accepts CreatePassiveSellOfferOp, ManageSellOfferOp, ManageBuyOfferOp,
 // OfferEntry, LedgerEntry, Operation, TransactionEnvelope, or base64/bytes/*lens.Value of those.
-func AssertPassiveOffer(t TestingT, opInput any, wantPassive bool, opts ...Option) bool {
+func AssertPassiveOffer(t TB, opInput Value, wantPassive bool, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertPassiveOffer"
 	_ = newConfig(opts...)
@@ -1106,7 +1106,7 @@ func AssertPassiveOffer(t TestingT, opInput any, wantPassive bool, opts ...Optio
 //
 // opInput accepts CreatePassiveSellOfferOp, ManageSellOfferOp, ManageBuyOfferOp,
 // OfferEntry, LedgerEntry, Operation, TransactionEnvelope, or base64/bytes/*lens.Value of those.
-func AssertOfferPriceRatio(t TestingT, opInput any, wantNumerator, wantDenominator int32, opts ...Option) bool {
+func AssertOfferPriceRatio(t TB, opInput Value, wantNumerator, wantDenominator int32, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertOfferPriceRatio"
 	_ = newConfig(opts...)

@@ -566,7 +566,7 @@ func describeCloseTime(t time.Time) string {
 // (e.g. "/user \d+ deposited/").
 //
 // When no match is found, failure output shows all captured diagnostic log events.
-func AssertContractLogMessage(t TestingT, metaInput any, pattern string, opts ...Option) bool {
+func AssertContractLogMessage(t TB, metaInput Value, pattern string, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertContractLogMessage"
 	_ = newConfig(opts...)

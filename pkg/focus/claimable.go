@@ -308,7 +308,7 @@ func shortenID(id string) string {
 //
 // In failure messages, the structural path of any deviating branch is displayed alongside
 // pretty-printed predicate trees with human-readable timestamps.
-func AssertClaimPredicateTree(t TestingT, opOrEntry any, claimantIndex int, wantPredicate xdr.ClaimPredicate, opts ...Option) bool {
+func AssertClaimPredicateTree(t TB, opOrEntry Value, claimantIndex int, wantPredicate xdr.ClaimPredicate, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertClaimPredicateTree"
 	_ = newConfig(opts...)

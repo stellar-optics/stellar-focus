@@ -3,6 +3,7 @@ package focus
 import (
 	"encoding/base64"
 	"fmt"
+	"reflect"
 	"strings"
 
 	rpcproto "github.com/stellar/go-stellar-sdk/protocols/rpc"
@@ -13,16 +14,27 @@ import (
 
 // AssertNoFootprintConflicts asserts that the given Soroban transactions have no resource
 // footprint collisions (ReadWrite or WriteWrite) that would prevent concurrent execution in the same ledger.
-func AssertNoFootprintConflicts(t TB, txs []xdr.TransactionEnvelope) bool {
+//
+// txs is a slice of transaction envelopes, each in any Value form: a
+// []xdr.TransactionEnvelope as before, or a []string of base64 envelopes read
+// from fixtures, a [][]byte, or a []focus.Value mixing the forms.
+func AssertNoFootprintConflicts(t TB, txs Value) bool {
 	t.Helper()
-	conflicts := simulate.DetectFootprintConflicts(txs)
+	const assertion = "AssertNoFootprintConflicts"
+
+	envelopes, err := envelopesFrom(txs)
+	if err != nil {
+		t.Errorf("%s: transactions could not be read: %v", assertion, err)
+		return false
+	}
+	conflicts := simulate.DetectFootprintConflicts(envelopes)
 	if len(conflicts) == 0 {
 		return true
 	}
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "AssertNoFootprintConflicts: found %d footprint conflict(s) across %d transaction(s):\n\n",
-		len(conflicts), len(txs))
+		len(conflicts), len(envelopes))
 	for i, c := range conflicts {
 		raw, err := c.Key.MarshalBinary()
 		var keyB64 string
@@ -141,4 +153,31 @@ func resourcesFromValue(t TB, assertion string, v Value) (xdr.SorobanResources, 
 		return xdr.SorobanResources{}, false
 	}
 	return data.Resources, true
+}
+
+// envelopesFrom reads a slice of transaction envelopes, each in any Value
+// form. A []byte is raw XDR for one value, not a list, so it is refused here
+// rather than read as a list of bytes.
+func envelopesFrom(v Value) ([]xdr.TransactionEnvelope, error) {
+	switch list := v.(type) {
+	case nil:
+		return nil, fmt.Errorf("value is nil; pass a slice of transaction envelopes")
+	case []xdr.TransactionEnvelope:
+		return list, nil
+	case []byte:
+		return nil, fmt.Errorf("value is a single []byte; pass a slice of transaction envelopes")
+	}
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Slice && rv.Kind() != reflect.Array {
+		return nil, fmt.Errorf("value is a %T; pass a slice of transaction envelopes", v)
+	}
+	out := make([]xdr.TransactionEnvelope, 0, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		env, err := xdrAs[xdr.TransactionEnvelope](rv.Index(i).Interface(), "TransactionEnvelope")
+		if err != nil {
+			return nil, fmt.Errorf("transaction %d: %w", i, err)
+		}
+		out = append(out, env)
+	}
+	return out, nil
 }

@@ -327,7 +327,7 @@ func describeScError(e xdr.ScError) string {
 //   - uint32 / int / numeric (contract error code, e.g. 101 -> Error(Contract, #101))
 //   - xdr.ScError (exact host error structure)
 //   - string (error symbol name or expected diagnostic substring)
-func AssertContractPanicReason(t TestingT, resultOrMeta any, wantReason any, opts ...Option) bool {
+func AssertContractPanicReason(t TB, resultOrMeta Value, wantReason any, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertContractPanicReason"
 	_ = newConfig(opts...)
