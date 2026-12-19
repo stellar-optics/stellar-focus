@@ -222,6 +222,10 @@ func lintContent(f *Fixture) []LintError {
 		return problems
 	}
 
+	// A negative fixture from focus mutate is malformed on purpose, so an
+	// XDR that does not decode is what it is for, not a problem.
+	mutated := f.Captured != nil && f.Captured.Mutated
+
 	if _, err := base64.StdEncoding.DecodeString(payload); err != nil {
 		problems = append(problems, LintError{
 			Field:   "xdr",
@@ -229,7 +233,7 @@ func lintContent(f *Fixture) []LintError {
 		})
 	} else if f.Type == "" {
 		problems = append(problems, LintError{Field: "type", Message: "is missing"})
-	} else {
+	} else if !mutated {
 		decoded, err := lens.DecodeAs(payload, f.Type)
 		switch {
 		case err != nil:

@@ -145,6 +145,8 @@ precedence.`,
 		newDoctorCmd(cfg, stdout),
 		newStatsCmd(stdout),
 		newCacheCmd(cfg, stdout),
+		newGenCmd(cfg, stdout),
+		newMutateCmd(stdout),
 	)
 	return root
 }
@@ -573,7 +575,8 @@ talking about.`,
 	cfg.bindCaptureFlags(cmd)
 	cfg.bindFilterFlags(txCmd)
 	cfg.bindBatchFlags(txCmd)
-	cmd.AddCommand(txCmd, entryCmd, simCmd, wasmCmd)
+	cmd.AddCommand(txCmd, entryCmd, simCmd, wasmCmd,
+		newCaptureLedgerHeaderCmd(cfg, stdout), newCaptureLedgersCmd(cfg, stdout))
 	return cmd
 }
 

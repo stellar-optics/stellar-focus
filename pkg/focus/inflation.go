@@ -217,16 +217,30 @@ func AssertFeePoolChanged(t TB, before, after Value, delta int64) bool {
 func resolveLedgerHeader(t TB, assertion string, v Value) (xdr.LedgerHeader, bool) {
 	t.Helper()
 
+	// A base64 LedgerHeaderHistoryEntry — what getLedgers returns and what
+	// focus capture ledger-header records — is accepted too, and its header
+	// used. A bare LedgerHeader is read as one first, so a payload that
+	// happens to parse both ways keeps its old meaning.
+	if s, isString := v.(string); isString {
+		var entry xdr.LedgerHeaderHistoryEntry
+		var header xdr.LedgerHeader
+		if xdr.SafeUnmarshalBase64(s, &header) != nil && xdr.SafeUnmarshalBase64(s, &entry) == nil {
+			return entry.Header, true
+		}
+	}
+
 	decoded, ok := resolve(t, assertion, "header", v, "LedgerHeader")
 	if !ok {
 		return xdr.LedgerHeader{}, false
 	}
-	h, ok := decoded.Raw.(*xdr.LedgerHeader)
-	if !ok {
-		t.Errorf("%s: value is a %s, want a LedgerHeader", assertion, decoded.Type)
-		return xdr.LedgerHeader{}, false
+	switch raw := decoded.Raw.(type) {
+	case *xdr.LedgerHeader:
+		return *raw, true
+	case *xdr.LedgerHeaderHistoryEntry:
+		return raw.Header, true
 	}
-	return *h, true
+	t.Errorf("%s: value is a %s, want a LedgerHeader", assertion, decoded.Type)
+	return xdr.LedgerHeader{}, false
 }
 
 // inflationPayouts extracts the payouts an inflation operation result carries.

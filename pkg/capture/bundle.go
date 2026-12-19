@@ -273,6 +273,9 @@ type LedgerBatchEntry struct {
 	Type string `json:"type"`
 	// XDR is the base64 LedgerHeaderHistoryEntry.
 	XDR string `json:"xdr"`
+	// MetaXDR is the base64 LedgerCloseMeta, when the batch was captured
+	// with close metadata.
+	MetaXDR string `json:"metaXdr,omitempty"`
 }
 
 // LedgerBatchBundle is the manifest of a consecutive multi-ledger capture.
