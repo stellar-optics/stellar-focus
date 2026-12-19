@@ -623,7 +623,8 @@ func writeVerifyReport(w io.Writer, report *VerifyReport) error {
 // was hand-edited, or merged badly, should be caught while it is being
 // written rather than when a test fails weeks later.
 func newLintCmd(stdout, stderr io.Writer) *cobra.Command {
-	return &cobra.Command{
+	maxUncompressed := "1MB"
+	cmd := &cobra.Command{
 		Use:   "lint [paths...]",
 		Short: "Check golden fixtures for corruption",
 		Long: `Check every fixture for the problems that would otherwise surface only
@@ -654,6 +655,7 @@ problem, so the command can be a step in CI.`,
 				args = []string{defaultVerifyDir}
 			}
 
+			threshold := parseSizeFlag(maxUncompressed)
 			paths, err := collectFixtures(args)
 			if err != nil {
 				return failureErrorf("%v", err)
@@ -664,6 +666,15 @@ problem, so the command can be a step in CI.`,
 
 			var clean, broken, problems int
 			for _, path := range paths {
+				info, err := os.Stat(path)
+				if err == nil && !info.IsDir() {
+					if info.Size() > threshold {
+						fmt.Fprintf(stderr, "%-40s exceeds max-uncompressed (%s)\n", path, humanSize(info.Size()))
+						problems++
+						broken++
+						continue
+					}
+				}
 				found := golden.Lint(path)
 				if len(found) == 0 {
 					fmt.Fprintf(stdout, "%-40s ok\n", path)
@@ -689,4 +700,46 @@ problem, so the command can be a step in CI.`,
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&maxUncompressed, "max-uncompressed", "1MB", "Warn about uncompressed fixtures above this size (e.g. 1MB, 1KB)")
+	return cmd
+}
+
+// parseSizeFlag parses a size string like "1MB" or "1KB" into bytes.
+func parseSizeFlag(s string) int64 {
+	s = strings.TrimSpace(s)
+	s = strings.ToUpper(s)
+	if len(s) == 0 {
+		return 0
+	}
+	var mult int64 = 1
+	numStr := s
+	switch {
+	case strings.HasSuffix(s, "KB"):
+		mult = 1024
+		numStr = s[:len(s)-2]
+	case strings.HasSuffix(s, "MB"):
+		mult = 1024 * 1024
+		numStr = s[:len(s)-2]
+	case strings.HasSuffix(s, "GB"):
+		mult = 1024 * 1024 * 1024
+		numStr = s[:len(s)-2]
+	}
+	var n int64
+	if _, err := fmt.Sscanf(numStr, "%d", &n); err != nil || n == 0 {
+		if _, err := fmt.Sscanf(s, "%d", &n); err != nil {
+			return 0
+		}
+	}
+	return n * mult
+}
+
+// humanSize formats a byte count as a human-readable string.
+func humanSize(n int64) string {
+	if n >= 1024*1024 {
+		return fmt.Sprintf("%d MB", n/(1024*1024))
+	}
+	if n >= 1024 {
+		return fmt.Sprintf("%d KB", n/1024)
+	}
+	return fmt.Sprintf("%d B", n)
 }

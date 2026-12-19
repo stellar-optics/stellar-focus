@@ -98,10 +98,12 @@ TTL key hash internally, handles both created and updated TTL entries across V3
 and V4 metas, and lists every TTL change (with the resolved owner key when
 present) on failure:
 
+<!-- doccheck: test -->
 ```go
 package archival_test
 
 import (
+    "os"
     "testing"
 
     "github.com/stellar/go-stellar-sdk/xdr"
@@ -109,11 +111,8 @@ import (
     "github.com/stellar-optics/stellar-focus/pkg/ledgerkey"
 )
 
-// fixtureXDR reads a base64 XDR string from a testdata file (project helper).
-func fixtureXDR(t *testing.T, name string) string { /* ... */ }
-
 func TestExtendTTLChangesLiveUntilLedgerSeq(t *testing.T) {
-    metaXDR := fixtureXDR(t, "extend_ttl.meta.txt")
+    metaXDR := os.Getenv("FOCUS_META_XDR")
     key, err := ledgerkey.ContractData("CBGSB...", "counter", xdr.ContractDataDurabilityPersistent)
     if err != nil {
         t.Fatalf("building key: %v", err)
@@ -156,15 +155,30 @@ a failure should stop the test immediately.
 ### Asserting the full meta with a golden fixture
 
 For a richer assertion that names every field that deviated, compare the whole
-`TransactionMeta` against a golden fixture. The decoded diff shows the changed
-`liveUntilLedgerSeq` path rather than two opaque base64 strings:
+`TransactionMeta` against a golden fixture. Assertion options go through
+`golden.WithOptions` when the suite is constructed; `Assert` takes only the
+fixture name and the value:
 
+<!-- doccheck: test -->
 ```go
-func TestExtendTTLMetaMatchesGolden(t *testing.T) {
-    metaXDR := RunExtendFootprintTTL(t) // whatever exercises your contract
+package archival_test
 
-    g := golden.New(t, golden.WithType("TransactionMeta"))
-    g.Assert("extend_ttl", metaXDR, focus.IgnoreVolatile())
+import (
+    "os"
+    "testing"
+
+    "github.com/stellar-optics/stellar-focus/pkg/focus"
+    "github.com/stellar-optics/stellar-focus/pkg/golden"
+)
+
+func TestExtendTTLMetaMatchesGolden(t *testing.T) {
+    metaXDR := os.Getenv("FOCUS_META_XDR")
+
+    g := golden.New(t,
+        golden.WithType("TransactionMeta"),
+        golden.WithOptions(focus.IgnoreVolatile()),
+    )
+    g.Assert("extend_ttl", metaXDR)
 }
 ```
 

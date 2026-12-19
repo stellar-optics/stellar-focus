@@ -144,15 +144,20 @@ jobs:
             -coverpkg=./pkg/...,./internal/cli \
             ./...
 
+      - name: Doc snippets compile
+        run: go test ./internal/doccheck -count=1 -v
+
       - name: Coverage summary
         run: |
-          go tool cover -func=coverage.out | tail -1
           {
             echo "### Coverage"
             echo '```'
             go tool cover -func=coverage.out | tail -1
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Coverage floor check
+        run: bash scripts/coverage_floor.sh
 
       - name: Upload coverage profile
         uses: actions/upload-artifact@v7
