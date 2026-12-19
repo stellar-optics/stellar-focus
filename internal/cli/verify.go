@@ -157,6 +157,8 @@ every commit, so a run can be narrowed:
                                metadata selector such as network:testnet
   --drifted-only               only re-check fixtures that previously drifted
                                or could not be checked
+  --include-local              also verify fixtures captured from a local
+                               Quickstart network
   --concurrency <N>, -j <N>    check this many fixtures at once (default 4)
 
 What each run found is cached under .focus, so --drifted-only knows what to
@@ -164,6 +166,11 @@ re-check. The cache is a speed-up, never a source of truth.
 
 With --archive-url, a fixture whose transaction RPC no longer keeps is
 checked against the history archive, using the ledger in its provenance.
+
+Fixtures captured from a local Quickstart network are skipped by default with
+the reason "captured from an ephemeral local network", because their tx
+hashes and ledgers differ in every fresh container. Pass --include-local to
+check them anyway.
 
 With --format json, a single JSON document is printed instead of the
 human-readable report: the counts, and one entry per fixture, including the
@@ -434,6 +441,19 @@ func checkFixture(
 		ch.item.Error = reason
 		ch.line = fmt.Sprintf("%-40s FILTERED %s\n", path, reason)
 		ch.target = stdout
+		return ch
+	}
+
+	// A fixture captured from an ephemeral local network cannot be expected
+	// to match anywhere else, so it is skipped rather than reported as
+	// drift — unless --include-local asks for it to be checked anyway.
+	if f.Captured != nil && capture.NormalizeNetwork(f.Captured.Network) == capture.NetworkLocal && !cfg.includeLocal() {
+		reason := "captured from an ephemeral local network"
+		ch.item.Status = statusSkipped
+		ch.item.Error = reason
+		ch.line = fmt.Sprintf("%-40s SKIP    %s\n", path, reason)
+		ch.target = stdout
+		ch.counted = true
 		return ch
 	}
 

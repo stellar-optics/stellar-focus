@@ -16,6 +16,19 @@ Run them with:
 go test ./pkg/focus ./pkg/golden -run '^$' -bench . -benchmem
 ```
 
+## How this file was generated
+
+`docs/benchmarks.md` is refreshed by `scripts/bench.sh`, which runs:
+
+```sh
+go test -run '^$' -bench . -benchmem -count 6 ./pkg/...
+```
+
+and writes this document with the current Go version and platform. Do not
+edit the numbers by hand; re-run the script instead. CI compares pull-request
+benchmarks with `main` using `benchstat` and fails on regressions greater than
+25% in the curated subset (`scripts/bench-compare.sh`).
+
 ## Baseline
 
 Recorded on linux/amd64, Go 1.25, Intel Core i5-6300HQ, with `-count=1`:

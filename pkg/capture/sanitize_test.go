@@ -241,3 +241,155 @@ func TestVerifyRefusesSanitizedFixturesWithoutFetching(t *testing.T) {
 		t.Error("Verify() fetched from the network for a fixture it cannot check")
 	}
 }
+
+// invokedEnvelope builds a transaction invoking a contract with the given
+// ScVal arguments. The function name is "store".
+func invokedEnvelope(t *testing.T, args ...xdr.ScVal) xdr.TransactionEnvelope {
+	t.Helper()
+	contract := xdr.ContractId{2}
+	return xdr.TransactionEnvelope{
+		Type: xdr.EnvelopeTypeEnvelopeTypeTx,
+		V1: &xdr.TransactionV1Envelope{
+			Tx: xdr.Transaction{
+				SourceAccount: xdr.MustMuxedAddress(keypair.MustParseFull(sensitiveSeed).Address()),
+				Fee:           100,
+				SeqNum:        1,
+				Operations: []xdr.Operation{{
+					Body: xdr.OperationBody{
+						Type: xdr.OperationTypeInvokeHostFunction,
+						InvokeHostFunctionOp: &xdr.InvokeHostFunctionOp{
+							HostFunction: xdr.HostFunction{
+								Type: xdr.HostFunctionTypeHostFunctionTypeInvokeContract,
+								InvokeContract: &xdr.InvokeContractArgs{
+									ContractAddress: xdr.ScAddress{
+										Type:       xdr.ScAddressTypeScAddressTypeContract,
+										ContractId: &contract,
+									},
+									FunctionName: "store",
+									Args:         args,
+								},
+							},
+						},
+					},
+				}},
+			},
+		},
+	}
+}
+
+func encodeEnvelope(t *testing.T, env xdr.TransactionEnvelope) capture.Record {
+	t.Helper()
+	encoded, err := xdr.MarshalBase64(env)
+	if err != nil {
+		t.Fatalf("encoding the envelope: %v", err)
+	}
+	return capture.Record{Name: "envelope", Type: "TransactionEnvelope", XDR: encoded}
+}
+
+func TestSanitizerScrubsSorobanStringsButKeepsFunctionName(t *testing.T) {
+	t.Parallel()
+
+	secret := xdr.ScString("alice@example.com")
+	record := encodeEnvelope(t, invokedEnvelope(t, xdr.ScVal{Type: xdr.ScValTypeScvString, Str: &secret}))
+
+	outA, err := capture.Sanitizer{ScrubScStrings: true}.Sanitize([]capture.Record{record})
+	if err != nil {
+		t.Fatalf("Sanitize() error = %v", err)
+	}
+	var env xdr.TransactionEnvelope
+	if err := xdr.SafeUnmarshalBase64(outA[0].XDR, &env); err != nil {
+		t.Fatalf("sanitized XDR does not decode: %v", err)
+	}
+	invoke := env.Operations()[0].Body.InvokeHostFunctionOp.HostFunction.InvokeContract
+	if invoke.FunctionName != "store" {
+		t.Errorf("FunctionName = %q, want it left alone", invoke.FunctionName)
+	}
+	got := *invoke.Args[0].Str
+	if string(got) == string(secret) {
+		t.Fatal("the ScvString argument was not redacted")
+	}
+	if !strings.HasPrefix(string(got), capture.RedactionPrefix) {
+		t.Errorf("redaction = %q, want prefix %q", got, capture.RedactionPrefix)
+	}
+	if len(got) != len(secret) {
+		t.Errorf("redaction length = %d, want %d to keep the length class", len(got), len(secret))
+	}
+
+	// Same input must redact to the same output.
+	outB, err := capture.Sanitizer{ScrubScStrings: true}.Sanitize([]capture.Record{record})
+	if err != nil {
+		t.Fatalf("second Sanitize() error = %v", err)
+	}
+	if outA[0].XDR != outB[0].XDR {
+		t.Error("sanitizing the same input twice produced different output")
+	}
+}
+
+func TestSanitizerScrubsSorobanBytes(t *testing.T) {
+	t.Parallel()
+
+	secret := xdr.ScBytes("document-hash")
+	record := encodeEnvelope(t, invokedEnvelope(t, xdr.ScVal{Type: xdr.ScValTypeScvBytes, Bytes: &secret}))
+
+	out, err := capture.Sanitizer{ScrubScBytes: true}.Sanitize([]capture.Record{record})
+	if err != nil {
+		t.Fatalf("Sanitize() error = %v", err)
+	}
+	var env xdr.TransactionEnvelope
+	if err := xdr.SafeUnmarshalBase64(out[0].XDR, &env); err != nil {
+		t.Fatalf("sanitized XDR does not decode: %v", err)
+	}
+	invoke := env.Operations()[0].Body.InvokeHostFunctionOp.HostFunction.InvokeContract
+	got := *invoke.Args[0].Bytes
+	if string(got) == string(secret) || len(got) != len(secret) {
+		t.Errorf("ScvBytes = %q, want a redaction of the same length", got)
+	}
+}
+
+func TestSanitizerKeepsEventTopics(t *testing.T) {
+	t.Parallel()
+
+	topic := xdr.ScString("transfer")
+	payload := xdr.ScString("alice@example.com")
+	event := xdr.ContractEvent{
+		Type: xdr.ContractEventTypeContract,
+		Body: xdr.ContractEventBody{V: 0, V0: &xdr.ContractEventV0{
+			Topics: []xdr.ScVal{{Type: xdr.ScValTypeScvString, Str: &topic}},
+			Data:   xdr.ScVal{Type: xdr.ScValTypeScvString, Str: &payload},
+		}},
+	}
+	encoded, err := xdr.MarshalBase64(event)
+	if err != nil {
+		t.Fatalf("encoding event: %v", err)
+	}
+	out, err := capture.Sanitizer{ScrubScStrings: true}.Sanitize([]capture.Record{
+		{Name: "event", Type: "ContractEvent", XDR: encoded},
+	})
+	if err != nil {
+		t.Fatalf("Sanitize() error = %v", err)
+	}
+	var got xdr.ContractEvent
+	if err := xdr.SafeUnmarshalBase64(out[0].XDR, &got); err != nil {
+		t.Fatalf("sanitized event does not decode: %v", err)
+	}
+	if *got.Body.V0.Topics[0].Str != topic {
+		t.Errorf("event topic = %q, want it left alone", *got.Body.V0.Topics[0].Str)
+	}
+	if *got.Body.V0.Data.Str == payload {
+		t.Error("the event data string was not redacted")
+	}
+
+	scoped, err := capture.Sanitizer{ScrubScStrings: true, ScrubFields: []string{"Data"}}.Sanitize([]capture.Record{
+		{Name: "event", Type: "ContractEvent", XDR: encoded},
+	})
+	if err != nil {
+		t.Fatalf("scoped Sanitize() error = %v", err)
+	}
+	var scopedEvent xdr.ContractEvent
+	if err := xdr.SafeUnmarshalBase64(scoped[0].XDR, &scopedEvent); err != nil {
+		t.Fatalf("scoped event does not decode: %v", err)
+	}
+	if *scopedEvent.Body.V0.Data.Str == payload {
+		t.Error("a field-scoped sanitizer did not scrub the named field")
+	}
+}

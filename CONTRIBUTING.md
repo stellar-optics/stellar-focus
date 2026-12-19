@@ -187,6 +187,10 @@ For example `feat/ledger-change-assertions`, `fix/stale-ignore-message`.
 
 ## Pull requests
 
+Put the pull-request description in the pull request, not in the tree. Do not
+commit `PR_*.md`, `lint.out` or other local-run logs; they are gitignored and
+belong in the PR body or a comment.
+
 Before opening one:
 
 - [ ] `go build ./...` passes
