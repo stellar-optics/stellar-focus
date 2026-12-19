@@ -398,6 +398,65 @@ func (s *Scraper) Transaction(ctx context.Context, hash string) ([]Record, error
 	return records, nil
 }
 
+// LedgerEntries implements LedgerEntriesSource. Cached keys are served
+// before batching, misses go to the wrapped source in one batched request when
+// it supports batching, and results are cached per key.
+func (s *Scraper) LedgerEntries(ctx context.Context, keys []string) (map[string][]Record, error) {
+	out := make(map[string][]Record, len(keys))
+	var misses []string
+	for _, key := range keys {
+		cacheKey := CacheKey(s.src.Endpoint(), "ledger-entry", key)
+		if records, ok := s.cache.Get(cacheKey); ok {
+			out[key] = records
+			continue
+		}
+		misses = append(misses, key)
+	}
+	if len(misses) == 0 {
+		return out, nil
+	}
+
+	fetched := make(map[string][]Record, len(misses))
+	if batched, ok := s.src.(LedgerEntriesSource); ok {
+		if err := s.limiter.Wait(ctx); err != nil {
+			return nil, fmt.Errorf("waiting for rate limit: %w", err)
+		}
+		var err error
+		fetched, err = batched.LedgerEntries(ctx, misses)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		for _, key := range misses {
+			if err := s.limiter.Wait(ctx); err != nil {
+				return nil, fmt.Errorf("waiting for rate limit: %w", err)
+			}
+			records, err := s.src.LedgerEntry(ctx, key)
+			if err != nil {
+				if errors.Is(err, ErrNotFound) {
+					fetched[key] = nil
+					continue
+				}
+				return nil, err
+			}
+			fetched[key] = records
+		}
+	}
+
+	for _, key := range misses {
+		records := fetched[key]
+		out[key] = records
+		if records == nil {
+			continue
+		}
+		cacheKey := CacheKey(s.src.Endpoint(), "ledger-entry", key)
+		if err := s.cache.Put(cacheKey, records); err != nil {
+			return nil, fmt.Errorf("ledger entry %s: %w", key, err)
+		}
+	}
+	return out, nil
+}
+
 // LedgerEntry implements Source, with the same cache and rate-limit
 // behaviour as Transaction.
 func (s *Scraper) LedgerEntry(ctx context.Context, key string) ([]Record, error) {

@@ -125,6 +125,33 @@ func (s *Source) LedgerEntry(ctx context.Context, key string) ([]capture.Record,
 	return records, nil
 }
 
+// LedgerEntries implements capture.LedgerEntriesSource. It counts one call
+// per batch, so tests can assert batching rather than per-key requests.
+func (s *Source) LedgerEntries(ctx context.Context, keys []string) (map[string][]capture.Record, error) {
+	s.mu.Lock()
+	s.Calls++
+	s.mu.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.Err != nil {
+		return nil, s.Err
+	}
+
+	out := make(map[string][]capture.Record, len(keys))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, key := range keys {
+		if records, ok := s.Entries[key]; ok {
+			out[key] = records
+		} else {
+			out[key] = nil
+		}
+	}
+	return out, nil
+}
+
 // SimulateTransaction implements simulate.Source, so a suite can preflight a
 // transaction offline.
 //
