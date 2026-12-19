@@ -1068,6 +1068,9 @@ go test -v ./examples/...
 - [Migrating from testify and go-cmp](docs/migration/from_testify.md) — Side-by-side mappings for envelope equality, result codes, ignore options and snapshot strings, incremental adoption through the error adapters, and what to keep in testify.
 - [Fee-Bump Testing Guide](docs/guides/fee_bump_testing.md) — Inner versus outer assertions, fee source versus source account, result-code isolation, and signature layers, with a runnable example in `examples/fee_bump_test.go`.
 - [Protocol Versioning Guide](docs/guides/protocol_versioning.md) — Organising golden fixtures by protocol version, ignore rules for deprecated arms, reviewing `-focus.update` changes, and verifying historical fixtures with `focus verify`.
+- [Fuzz and Property-Based Testing Guide](docs/guides/fuzz_and_property_testing.md) — Native Go fuzzing with `testing.F` seeded from `pkg/fuzz`, property tests with `rapid`/`gopter`, and panic-safe assertions with `focus.SafeExec`. See also the [`pkg/fuzz` README](pkg/fuzz/README.md).
+- [Security and Data Sanitization Guide](docs/security/sanitization.md) — Masking rules in `pkg/capture/sanitize.go`, deterministic address pseudonymization, and a pre-commit checklist for sharing fixtures publicly.
+- [Performance Tuning Guide](docs/guides/performance_tuning.md) — Benchmark methodology, `AssertAllParallel`, allocation reduction, and what each assertion option costs.
 
 
 ## Fuzzing
@@ -1095,7 +1098,10 @@ $ go test -fuzz FuzzDecodeEnvelope -fuzztime 30s
 ```
 
 `fuzz.Corpus()` returns every seed, `fuzz.CorpusFor(type)` the seeds of one
-XDR type, and `fuzz.Types()` the types the corpus covers.
+XDR type, and `fuzz.Types()` the types the corpus covers. The
+[`pkg/fuzz` README](pkg/fuzz/README.md) lists the full corpus API, and the
+[fuzz and property testing guide](docs/guides/fuzz_and_property_testing.md)
+covers property tests and panic-safe assertions with `focus.SafeExec`.
 
 ## Project status
 

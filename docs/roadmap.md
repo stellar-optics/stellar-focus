@@ -104,7 +104,9 @@ Working and tested:
 - Offers and DEX trades: the `OfferEntry` a manage-offer left on the book, and
   the matches a transaction made — read from a result's claim atoms, including
   trades against a liquidity pool, or reconstructed from the offers a meta
-  shows changing
+  shows changing; see the
+  [DEX and liquidity pools cookbook](cookbook/dex_and_liquidity_pools.md)
+  and its runnable companion [`examples/dex_test.go`](../examples/dex_test.go)
 - Consumed fee ceilings and the refundable resource fee breakdown
 - Ignore and normalize rules — including globs, index wildcards and
   case-insensitive, tail-anchored patterns — with applied ignores disclosed
