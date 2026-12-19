@@ -1,83 +1,28 @@
 package require_test
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/stellar-optics/stellar-focus/internal/audit"
 	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
 )
 
-func TestExpectedRequireName(t *testing.T) {
+// TestRequireParity enforces that this package mirrors every focus.Assert*
+// boolean assertion with the same parameters. The audit itself lives in
+// internal/audit so this package does not ship go/parser to its importers.
+func TestRequireParity(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		in, want string
-	}{
-		{"AssertEnvelopeEqual", "EnvelopeEqual"},
-		{"AssertFee", "Fee"},
-		{"AssertNoEvents", "NoEvents"},
-		{"Assert", ""},
-		{"EnvelopeEqual", ""},
-		{"", ""},
-	}
-	for _, tc := range tests {
-		t.Run(tc.in, func(t *testing.T) {
-			t.Parallel()
-			if got := require.ExpectedRequireName(tc.in); got != tc.want {
-				t.Errorf("ExpectedRequireName(%q) = %q, want %q", tc.in, got, tc.want)
-			}
-		})
-	}
-}
-
-func TestMissingAndExtraMirrorsLogic(t *testing.T) {
-	t.Parallel()
-
-	focusSet := map[string]require.FuncSig{
-		"AssertFee":           {Name: "AssertFee"},
-		"AssertNoEvents":      {Name: "AssertNoEvents"},
-		"AssertOperationType": {Name: "AssertOperationType"},
-	}
-	requireSet := map[string]require.FuncSig{
-		"Fee":   {Name: "Fee"},
-		"Extra": {Name: "Extra"},
-	}
-
-	missing := require.MissingMirrors(focusSet, requireSet)
-	if len(missing) != 2 {
-		t.Fatalf("MissingMirrors = %v, want 2 entries", missing)
-	}
-	joined := strings.Join(missing, "\n")
-	for _, want := range []string{"AssertNoEvents -> NoEvents", "AssertOperationType -> OperationType"} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("MissingMirrors missing %q in %v", want, missing)
-		}
-	}
-
-	extra := require.ExtraMirrors(focusSet, requireSet)
-	if len(extra) != 1 || extra[0] != "Extra" {
-		t.Errorf("ExtraMirrors = %v, want [Extra]", extra)
-	}
-}
-
-// TestAuditPassesOnRepo is the parity contract: every Assert* boolean in
-// pkg/focus has a Fatalf mirror in pkg/focus/require with a matching
-// signature.
-func TestAuditPassesOnRepo(t *testing.T) {
-	t.Parallel()
-
-	focusSet, err := require.FocusAssertionsIn("..")
+	focusSet, err := audit.FocusAssertionsIn("..")
 	if err != nil {
 		t.Fatalf("FocusAssertionsIn: %v", err)
 	}
 	if len(focusSet) == 0 {
 		t.Fatal("no focus assertions found; audit is vacuous")
 	}
-	// Escape hatches must not be mistaken for assertions.
 	for _, escape := range []string{"Summarize", "Events", "Encode"} {
 		for name := range focusSet {
 			if strings.TrimPrefix(name, "Assert") == escape {
@@ -85,88 +30,16 @@ func TestAuditPassesOnRepo(t *testing.T) {
 			}
 		}
 	}
-
-	requireSet, err := require.WrappersIn(".")
+	requireSet, err := audit.WrappersIn(".")
 	if err != nil {
 		t.Fatalf("WrappersIn: %v", err)
 	}
 	if len(requireSet) == 0 {
 		t.Fatal("no require wrappers found; audit is vacuous")
 	}
-
-	if err := require.Audit("..", "."); err != nil {
+	if err := audit.Audit("..", "."); err != nil {
 		t.Errorf("parity audit failed:\n%v", err)
 	}
-}
-
-func TestAuditDetectsDrift(t *testing.T) {
-	t.Parallel()
-
-	write := func(dir, name, src string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
-			t.Fatalf("writing %s: %v", name, err)
-		}
-	}
-
-	t.Run("missing mirror", func(t *testing.T) {
-		t.Parallel()
-		focusDir := t.TempDir()
-		requireDir := t.TempDir()
-		write(focusDir, "a.go", "package focus\nfunc AssertFoo(t TB, v Value) bool { return true }\n")
-		write(requireDir, "r.go", "package require\nfunc Bar(t TB) {}\n")
-		if err := require.Audit(focusDir, requireDir); err == nil {
-			t.Fatal("Audit passed despite a missing mirror")
-		} else if !strings.Contains(err.Error(), "missing mirror") || !strings.Contains(err.Error(), "AssertFoo") {
-			t.Errorf("audit error does not name the missing mirror:\n%v", err)
-		}
-	})
-
-	t.Run("extra mirror", func(t *testing.T) {
-		t.Parallel()
-		focusDir := t.TempDir()
-		requireDir := t.TempDir()
-		write(focusDir, "a.go", "package focus\nfunc AssertFoo(t TB, v Value) bool { return true }\n")
-		write(requireDir, "r.go", "package require\nfunc Foo(t TB, v Value) {}\nfunc Orphan(t TB) {}\n")
-		if err := require.Audit(focusDir, requireDir); err == nil {
-			t.Fatal("Audit passed despite an extra mirror")
-		} else if !strings.Contains(err.Error(), "extra mirror") || !strings.Contains(err.Error(), "Orphan") {
-			t.Errorf("audit error does not name the extra mirror:\n%v", err)
-		}
-	})
-
-	t.Run("signature mismatch", func(t *testing.T) {
-		t.Parallel()
-		focusDir := t.TempDir()
-		requireDir := t.TempDir()
-		write(focusDir, "a.go", "package focus\nfunc AssertFoo(t TB, v Value, n int, m map[string]uint32, s *string, xs ...int) bool { return true }\n")
-		write(requireDir, "r.go", "package require\nfunc Foo(t TB, v Value) {}\n")
-		if err := require.Audit(focusDir, requireDir); err == nil {
-			t.Fatal("Audit passed despite a signature mismatch")
-		} else if !strings.Contains(err.Error(), "signature mismatch") {
-			t.Errorf("audit error does not mention signature:\n%v", err)
-		}
-	})
-
-	t.Run("variadic mismatch", func(t *testing.T) {
-		t.Parallel()
-		focusDir := t.TempDir()
-		requireDir := t.TempDir()
-		write(focusDir, "a.go", "package focus\nfunc AssertFoo(t TB, xs ...int) bool { return true }\n")
-		write(requireDir, "r.go", "package require\nfunc Foo(t TB, xs []int) {}\n")
-		if err := require.Audit(focusDir, requireDir); err == nil {
-			t.Fatal("Audit passed despite a variadic mismatch")
-		} else if !strings.Contains(err.Error(), "variadic") {
-			t.Errorf("audit error does not mention variadic:\n%v", err)
-		}
-	})
-
-	t.Run("unreadable dir", func(t *testing.T) {
-		t.Parallel()
-		if err := require.Audit(filepath.Join(t.TempDir(), "nope"), "."); err == nil {
-			t.Fatal("Audit passed for a missing focus dir")
-		}
-	})
 }
 
 // TestNewMirrorsReportFatally covers the four wrappers added to close the
@@ -244,67 +117,5 @@ func TestNewMirrorMessagesMatchFocus(t *testing.T) {
 	require.FailedOperations(tb, result, 99)
 	if !strings.Contains(tb.Output(), "AssertFailedOperations") {
 		t.Errorf("FailedOperations lost the assertion name:\n%s", tb.Output())
-	}
-}
-
-// TestFocusAssertionsInSkipsNonAssertions guards the audit's filter: only
-// Assert* booleans count, so helpers and escape hatches never demand mirrors.
-func TestFocusAssertionsInSkipsNonAssertions(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	src := `package focus
-func AssertGood(t TB, v Value) bool { return true }
-func Summarize(t TB, v Value) *int { return nil }
-func Encode(v Value) string { return "" }
-func helper() {}
-func AssertNoBool(t TB, v Value) {}
-`
-	if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte(src), 0o600); err != nil {
-		t.Fatalf("writing fixture: %v", err)
-	}
-	got, err := require.FocusAssertionsIn(dir)
-	if err != nil {
-		t.Fatalf("FocusAssertionsIn: %v", err)
-	}
-	if len(got) != 1 || got["AssertGood"].Name != "AssertGood" {
-		t.Errorf("FocusAssertionsIn = %v, want only AssertGood", got)
-	}
-}
-
-// TestAuditHandlesExoticSignatures exercises every type renderer in the
-// audit so future signature forms do not silently compare as unequal.
-func TestAuditHandlesExoticSignatures(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	focusSrc := `package focus
-func AssertExotic(t TB, fn func(int) bool, ch chan int, iface interface{}, anything any, arr [4]byte, m map[string]uint32) bool { return true }
-`
-	requireSrc := `package require
-func Exotic(t TB, fn func(int) bool, ch chan int, iface interface{}, anything any, arr [4]byte, m map[string]uint32) {}
-`
-	if err := os.WriteFile(filepath.Join(dir, "focus.go"), []byte(focusSrc), 0o600); err != nil {
-		t.Fatalf("writing focus fixture: %v", err)
-	}
-	requireDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(requireDir, "require.go"), []byte(requireSrc), 0o600); err != nil {
-		t.Fatalf("writing require fixture: %v", err)
-	}
-	// interface{} and any must compare equal after normalisation.
-	if err := require.Audit(dir, requireDir); err != nil {
-		t.Errorf("audit rejected equivalent exotic signatures:\n%v", err)
-	}
-
-	focusSet, err := require.FocusAssertionsIn(dir)
-	if err != nil {
-		t.Fatalf("FocusAssertionsIn: %v", err)
-	}
-	sig, ok := focusSet["AssertExotic"]
-	if !ok {
-		t.Fatal("AssertExotic not found")
-	}
-	if len(sig.Params) != 7 {
-		t.Errorf("AssertExotic params = %v, want 7", sig.Params)
 	}
 }

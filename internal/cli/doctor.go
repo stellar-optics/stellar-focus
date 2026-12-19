@@ -56,12 +56,16 @@ The checks are:
   - Companion tools: stellar-xdr-lens and the gh CLI are on PATH. These are
     optional and only improve diffs and issue links.
 
+The first line is the same one focus version prints, so a pasted doctor
+report says which focus and lens versions it came from.
+
 Exit status is 0 when every required check passes and 1 when one fails.`,
 		Example: `  focus doctor
   focus doctor --network mainnet
   focus doctor --rpc-url http://localhost:8000/rpc`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			fmt.Fprintf(stdout, "%s\n\n", buildVersion())
 			checks := []doctorCheck{
 				checkGoRuntime(),
 				checkRPCEndpoint(cfg),
