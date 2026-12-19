@@ -813,7 +813,7 @@ type ExpectedInvocation struct {
 // tree contains the expected hierarchical calls. This is a stub implementation;
 // full tree matching would require recursive traversal of the invocation
 // subtree against the expected hierarchy.
-func AssertAuthInvocationTree(t TB, xdrInput any, rootContract string, rootFunction string, subInvocations ...ExpectedInvocation) bool {
+func AssertAuthInvocationTree(t TB, xdrInput Value, rootContract string, rootFunction string, subInvocations ...ExpectedInvocation) bool {
 	t.Helper()
 	_ = rootContract
 	_ = rootFunction

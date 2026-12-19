@@ -298,6 +298,106 @@ func AssertEventsEqual(t TB, meta Value, want []Event, opts ...EventOption) bool
 	return true
 }
 
+// AssertEventsContainInOrder checks that the wanted events appear in a
+// meta's contract events in the wanted order, with any number of other
+// events before, between or after them.
+//
+// It sits between AssertEventEmitted, which finds one event anywhere, and
+// AssertEventsEqual, which pins the whole list. A test that cares that
+// approve, transfer and burn happened in that order — but not about the
+// unrelated events a token contract or a CAP-67 classic balance movement
+// emits alongside them — says exactly that, and stays green when a harmless
+// event is added.
+//
+// Each wanted event is matched with the same rules as AssertEventsEqual: a
+// zero field matches anything, a nil topic matches any single topic, a
+// specification names payload fields, and the options relax the comparison
+// for the whole list. Matching is greedy: each wanted event takes the first
+// emitted event after the previous match that satisfies it. Greedy matching
+// finds a subsequence whenever one exists, so a failure means the events are
+// missing or out of order, not that a different pairing would have passed.
+//
+// A failure says how far matching got — which emitted event each matched
+// wanted event took — names the first wanted event that was not found, and
+// lists the events emitted after the last match, which is where it was being
+// looked for. When that event was emitted earlier, the failure says so,
+// because the order is then what is wrong.
+func AssertEventsContainInOrder(t TB, meta Value, want []Event, opts ...EventOption) bool {
+	t.Helper()
+	const assertion = "AssertEventsContainInOrder"
+
+	events, ok := contractEvents(t, assertion, meta)
+	if !ok {
+		return false
+	}
+	cfg := newEventConfig(opts...)
+
+	matchedAt := make([]int, 0, len(want))
+	next := 0
+	for _, w := range want {
+		spec := newSpecIndex(w.Spec)
+		found := -1
+		for i := next; i < len(events); i++ {
+			if eventMatchesWith(events[i], w, cfg, spec) {
+				found = i
+				break
+			}
+		}
+		if found < 0 {
+			break
+		}
+		matchedAt = append(matchedAt, found)
+		next = found + 1
+	}
+	if len(matchedAt) == len(want) {
+		return true
+	}
+
+	missing := want[len(matchedAt)]
+	spec := newSpecIndex(missing.Spec)
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s: matched %d of %d wanted event(s) in order; next wanted (#%d): %s\n",
+		assertion, len(matchedAt), len(want), len(matchedAt)+1, describeWantedFields(missing, cfg))
+	for i, at := range matchedAt {
+		fmt.Fprintf(&b, "  wanted #%d matched event [%d]\n", i+1, at)
+	}
+	if ignored := cfg.ignoredFields(); ignored != "" {
+		fmt.Fprintf(&b, "  (%s ignored by option, so it did not have to match)\n", ignored)
+	}
+
+	earlier := -1
+	for i := 0; i < next && i < len(events); i++ {
+		if eventMatchesWith(events[i], missing, cfg, spec) {
+			earlier = i
+			break
+		}
+	}
+	if earlier >= 0 {
+		fmt.Fprintf(&b, "\n  wanted #%d was emitted at event [%d], before the event wanted #%d matched; "+
+			"the events are out of order\n", len(matchedAt)+1, earlier, len(matchedAt))
+	}
+
+	b.WriteString("\n")
+	switch {
+	case len(events) == 0:
+		b.WriteString(indent("the transaction emitted no contract events"))
+	case next >= len(events):
+		fmt.Fprintf(&b, "%s", indent(fmt.Sprintf(
+			"no events were emitted after the last match (event [%d])", next-1)))
+	default:
+		label := "events searched"
+		if len(matchedAt) > 0 {
+			label = fmt.Sprintf("events after the last match (event [%d])", next-1)
+		}
+		b.WriteString(indent(describeEventRange(events, next, label, spec)))
+	}
+	b.WriteString(describeSpecHint(missing))
+
+	t.Errorf("%s", strings.TrimRight(b.String(), "\n"))
+	return false
+}
+
 // AssertReturnValue checks the value a contract invocation returned.
 func AssertReturnValue(t TB, meta Value, want Value) bool {
 	t.Helper()
@@ -527,21 +627,25 @@ func AssertSorobanResources(t TB, envelope Value, maxInstructions uint32, readBy
 // AssertInvokeHostFunctionArgs checks the contract, function, and arguments
 // of an InvokeHostFunction operation.
 func AssertInvokeHostFunctionArgs(
-	t TB, op xdr.Operation, wantContractID string, wantFunction string, wantArgs []any, opts ...Option,
+	t TB, op Value, wantContractID string, wantFunction string, wantArgs []any, opts ...Option,
 ) bool {
 	t.Helper()
 	const assertion = "AssertInvokeHostFunctionArgs"
-	_ = newConfig(opts...)
-
-	if op.Body.Type != xdr.OperationTypeInvokeHostFunction || op.Body.InvokeHostFunctionOp == nil {
-		t.Errorf("%s: operation is %s, want InvokeHostFunction",
-			assertion, operationTypeName(op.Body.Type))
+	operation, decoded := operationFrom(t, assertion, op)
+	if !decoded {
 		return false
 	}
-	invoke, ok := op.Body.InvokeHostFunctionOp.HostFunction.GetInvokeContract()
+	_ = newConfig(opts...)
+
+	if operation.Body.Type != xdr.OperationTypeInvokeHostFunction || operation.Body.InvokeHostFunctionOp == nil {
+		t.Errorf("%s: operation is %s, want InvokeHostFunction",
+			assertion, operationTypeName(operation.Body.Type))
+		return false
+	}
+	invoke, ok := operation.Body.InvokeHostFunctionOp.HostFunction.GetInvokeContract()
 	if !ok {
 		t.Errorf("%s: host function is %s, want InvokeContract",
-			assertion, op.Body.InvokeHostFunctionOp.HostFunction.Type)
+			assertion, operation.Body.InvokeHostFunctionOp.HostFunction.Type)
 		return false
 	}
 	wantIDBytes, err := strkey.Decode(strkey.VersionByteContract, wantContractID)
@@ -700,7 +804,7 @@ func AssertResourceFee(t TB, envelope Value, wantFee int64) bool {
 // beside the one that was wanted. If the transaction wrote no entry for the
 // key, the failure lists the contract data the meta does carry, so a wrong key
 // or a wrong contract id is visible at a glance.
-func AssertContractDataDurability(t TestingT, metaInput any, contractID string, key xdr.ScVal, wantDurability xdr.ContractDataDurability, opts ...Option) bool {
+func AssertContractDataDurability(t TB, metaInput Value, contractID string, key Value, wantDurability xdr.ContractDataDurability, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertContractDataDurability"
 
@@ -717,7 +821,12 @@ func AssertContractDataDurability(t TestingT, metaInput any, contractID string, 
 		return false
 	}
 
-	keyID, err := scValID(key)
+	keyVal, err := storageScVal(key)
+	if err != nil {
+		t.Errorf("%s: key could not be read: %v", name, err)
+		return false
+	}
+	keyID, err := scValID(keyVal)
 	if err != nil {
 		t.Errorf("%s: key could not be read: %v", name, err)
 		return false
@@ -777,7 +886,7 @@ func AssertContractDataDurability(t TestingT, metaInput any, contractID string, 
 		t.Errorf("%s: the transaction wrote no contract data for key %s on contract %s\n\n%s\n\n"+
 			"The durability of an entry is recorded in the meta of the transaction that created or "+
 			"modified it, so check the contract id, the storage key, and that this is that transaction.",
-			name, describeStorageKey(key), shorten(contractID), indent(describeContractDataPresent(present)))
+			name, describeStorageKey(keyVal), shorten(contractID), indent(describeContractDataPresent(present)))
 		return false
 	}
 
@@ -786,7 +895,7 @@ func AssertContractDataDurability(t TestingT, metaInput any, contractID string, 
 	}
 
 	t.Errorf("%s: contract data %s for %s has %s durability, want %s\n\n%s",
-		name, describeStorageKey(key), shorten(contractID),
+		name, describeStorageKey(keyVal), shorten(contractID),
 		durabilityLabel(got.Durability), durabilityLabel(wantDurability),
 		indent(describeContractDataPresent(present)))
 	return false
@@ -1460,10 +1569,17 @@ func describeEvents(events []xdr.ContractEvent, spec *specIndex) string {
 	if len(events) == 0 {
 		return "the transaction emitted no contract events"
 	}
+	return describeEventRange(events, 0, "events present", spec)
+}
 
+// describeEventRange renders events[from:] under a heading, keeping each
+// event's index in the whole list so it can be read against the rest of a
+// failure message.
+func describeEventRange(events []xdr.ContractEvent, from int, heading string, spec *specIndex) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "events present (%d):\n", len(events))
-	for i, e := range events {
+	fmt.Fprintf(&b, "%s (%d):\n", heading, len(events)-from)
+	for i := from; i < len(events); i++ {
+		e := events[i]
 		contract := "(no contract)"
 		if e.ContractId != nil {
 			if id, err := contractIDString(*e.ContractId); err == nil {

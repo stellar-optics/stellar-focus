@@ -1236,3 +1236,95 @@ func TestContractDataDurabilityRequiresFatalf(t *testing.T) {
 		t.Errorf("require lost the durability comparison:\n%s", msg)
 	}
 }
+
+func TestAssertEventsContainInOrder(t *testing.T) {
+	t.Parallel()
+
+	// approve, transfer and burn, with unrelated events interleaved.
+	meta := buildSorobanMeta(t,
+		eventWithTopics(t, 1, "mint"),
+		eventWithTopics(t, 2, "approve"),
+		eventWithTopics(t, 3, "log"),
+		eventWithTopics(t, 4, "transfer"),
+		eventWithTopics(t, 5, "transfer"),
+		eventWithTopics(t, 6, "burn"),
+		eventWithTopics(t, 7, "log"),
+	)
+	wanted := func(topics ...string) []focus.Event {
+		out := make([]focus.Event, 0, len(topics))
+		for _, tpc := range topics {
+			out = append(out, focus.Event{Topics: []any{tpc}})
+		}
+		return out
+	}
+
+	passing := map[string][]focus.Event{
+		"interleaved events are skipped": wanted("approve", "transfer", "burn"),
+		"a repeated event matches twice": wanted("transfer", "transfer"),
+		"the empty list":                 nil,
+		"payloads are matched":           {{Topics: []any{"transfer"}, Data: scU32(5)}, {Topics: []any{"burn"}}},
+	}
+	for name, want := range passing {
+		tb := faketb.New()
+		if !focus.AssertEventsContainInOrder(tb, meta, want) {
+			t.Errorf("%s: failed:\n%s", name, tb.Output())
+		}
+	}
+	tb := faketb.New()
+	if !focus.AssertEventsContainInOrder(tb, meta,
+		[]focus.Event{{Topics: []any{"approve"}, Data: scU32(99)}, {Topics: []any{"burn"}}},
+		focus.IgnoreEventData()) {
+		t.Errorf("IgnoreEventData did not apply:\n%s", tb.Output())
+	}
+
+	failing := []struct {
+		name string
+		want []focus.Event
+		out  []string
+	}{
+		{"wrong order", wanted("burn", "approve"), []string{
+			"matched 1 of 2 wanted event(s) in order; next wanted (#2): topics[\"approve\"]",
+			"wanted #1 matched event [5]",
+			"wanted #2 was emitted at event [1], before the event wanted #1 matched; the events are out of order",
+			"events after the last match (event [5]) (1):",
+			"[6] ",
+		}},
+		{"missing event", wanted("approve", "refund"), []string{
+			"matched 1 of 2", `next wanted (#2): topics["refund"]`,
+			"events after the last match (event [1]) (5):", "[2] ", "[6] ",
+		}},
+		{"nothing matched", wanted("refund"), []string{
+			"matched 0 of 1", "events searched (7):", "[0] ",
+		}},
+		{"nothing after the last match", wanted("log", "log", "log"), []string{
+			"matched 2 of 3", "no events were emitted after the last match (event [6])",
+		}},
+	}
+	for _, tc := range failing {
+		tb := faketb.New()
+		if focus.AssertEventsContainInOrder(tb, meta, tc.want) {
+			t.Errorf("%s: passed", tc.name)
+			continue
+		}
+		for _, w := range tc.out {
+			if !strings.Contains(tb.Output(), w) {
+				t.Errorf("%s: output lacks %q:\n%s", tc.name, w, tb.Output())
+			}
+		}
+		if strings.Contains(tc.name, "missing") && strings.Contains(tb.Output(), "[0] ") {
+			t.Errorf("%s: events before the last match were listed:\n%s", tc.name, tb.Output())
+		}
+	}
+
+	tb = faketb.New()
+	if focus.AssertEventsContainInOrder(tb, buildSorobanMeta(t), wanted("approve")) ||
+		!strings.Contains(tb.Output(), "the transaction emitted no contract events") {
+		t.Errorf("an empty meta was not described:\n%s", tb.Output())
+	}
+
+	tb = faketb.New()
+	require.EventsContainInOrder(tb, meta, wanted("burn", "approve"))
+	if tb.FatalCount() == 0 || tb.ErrorCount() != 0 {
+		t.Errorf("the require mirror did not stop the test:\n%s", tb.Output())
+	}
+}
