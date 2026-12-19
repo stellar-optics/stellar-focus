@@ -162,6 +162,19 @@ func SourceAccount(t focus.TB, envelope focus.Value, want string, opts ...focus.
 	focus.AssertSourceAccount(fatal(t), envelope, want, opts...)
 }
 
+// FeeSourceAccount is focus.AssertFeeSourceAccount, stopping the test on
+// failure.
+func FeeSourceAccount(t focus.TB, envelope focus.Value, want string, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertFeeSourceAccount(fatal(t), envelope, want, opts...)
+}
+
+// FeeBumpFee is focus.AssertFeeBumpFee, stopping the test on failure.
+func FeeBumpFee(t focus.TB, envelope focus.Value, want int64) {
+	t.Helper()
+	focus.AssertFeeBumpFee(fatal(t), envelope, want)
+}
+
 // Fee is focus.AssertFee, stopping the test on failure.
 func Fee(t focus.TB, envelope focus.Value, want int64) {
 	t.Helper()

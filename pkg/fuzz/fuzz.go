@@ -259,7 +259,7 @@ func loadGoldenSeeds() []GoldenSeed {
 	fixture := goldenSeedFixture()
 
 	seeds := make([]GoldenSeed, 0, 12)
-	for _, format := range []golden.Format{golden.JSON, golden.YAML, golden.Text} {
+	for _, format := range []golden.Format{golden.JSON, golden.YAML, golden.Text, golden.TOML, golden.Compact} {
 		serializer, err := golden.SerializerFor(format)
 		if err != nil {
 			panic(fmt.Sprintf("fuzz: serializer for %s: %v", format, err))
@@ -298,7 +298,17 @@ func loadGoldenSeeds() []GoldenSeed {
 		GoldenSeed{Name: "corrupt/empty", Format: golden.JSON, Data: nil},
 	)
 
-	seeds = append(seeds, GoldenSeed{Name: "valid/yaml-deep", Format: golden.YAML, Data: deepYAMLSeed()})
+	seeds = append(seeds,
+		GoldenSeed{Name: "valid/yaml-deep", Format: golden.YAML, Data: deepYAMLSeed()},
+		GoldenSeed{Name: "valid/yaml-flow", Format: golden.YAML,
+			Data: []byte("format: focus/v1\ntype: TransactionEnvelope\nxdr: AAAA\ndecoded:\n  topics: [transfer, mint]\n  fields: {from: alice, amount: 100}\n")},
+		GoldenSeed{Name: "multidoc/yaml-multi-document", Format: golden.YAML,
+			Data: []byte("format: focus/v1\ntype: TransactionEnvelope\nxdr: AAAA\n---\nformat: focus/v1\ntype: X\nxdr: BBBB\n")},
+		GoldenSeed{Name: "corrupt/yaml-flow-unterminated", Format: golden.YAML,
+			Data: []byte("type: X\nxdr: AAAA\ndecoded: [a, b\n")},
+		GoldenSeed{Name: "corrupt/yaml-flow-nested", Format: golden.YAML,
+			Data: []byte("type: X\nxdr: AAAA\ndecoded: [[a], b]\n")},
+	)
 
 	// A hand-wrapped payload is what block scalars are read for.
 	yamlSeed := seeds[1].Data

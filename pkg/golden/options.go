@@ -9,6 +9,33 @@ import (
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 )
 
+// AutoCompressCodec is the codec used for auto-compression of large fixtures.
+// Currently supported: "zstd" and "gzip".
+type AutoCompressCodec string
+
+const (
+	// AutoCompressZstd compresses fixtures using zstd codec.
+	AutoCompressZstd AutoCompressCodec = "zstd"
+	// AutoCompressGzip compresses fixtures using gzip codec.
+	AutoCompressGzip AutoCompressCodec = "gzip"
+)
+
+// WithAutoCompress configures automatic compression of golden fixtures that
+// exceed the given threshold. When enabled, the fixture is written compressed
+// (e.g. .golden.json.zst) when its serialized size is above thresholdBytes,
+// and a stale uncompressed sibling is deleted.
+//
+// Default threshold is 0 (off). A typical threshold is 1 MB (1 << 20).
+func WithAutoCompress(thresholdBytes int, codec AutoCompressCodec) Option {
+	return func(g *Golden) {
+		if codec == "" {
+			codec = AutoCompressZstd
+		}
+		g.autoCompressThreshold = thresholdBytes
+		g.autoCompressCodec = codec
+	}
+}
+
 // Option configures a Golden instance. It is an alias for Opt.
 type Option = Opt
 

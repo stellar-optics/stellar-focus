@@ -17,7 +17,9 @@ Working and tested:
   names — including the account it falls back to when it names none
 - Fee-bump assertions: the inner transaction of a fee-bump envelope, as a
   value a test can assert on, and a check that runs against it
-  (`AssertFeeBumpInner`, `InnerEnvelope`)
+  (`AssertFeeBumpInner`, `InnerEnvelope`), plus the outer fee payer
+  (`AssertFeeSourceAccount`); see the
+  [fee-bump testing guide](guides/fee_bump_testing.md)
 - Time- and ledger-bound assertions, comparing the window a precondition sets
   against the window a test expects, plus the length of that window, the
   assertion that a transaction declares no time bounds at all, and the
@@ -102,7 +104,9 @@ Working and tested:
 - Offers and DEX trades: the `OfferEntry` a manage-offer left on the book, and
   the matches a transaction made — read from a result's claim atoms, including
   trades against a liquidity pool, or reconstructed from the offers a meta
-  shows changing
+  shows changing; see the
+  [DEX and liquidity pools cookbook](cookbook/dex_and_liquidity_pools.md)
+  and its runnable companion [`examples/dex_test.go`](../examples/dex_test.go)
 - Consumed fee ceilings and the refundable resource fee breakdown
 - Ignore and normalize rules — including globs, index wildcards and
   case-insensitive, tail-anchored patterns — with applied ignores disclosed
@@ -232,12 +236,13 @@ Known limits, stated plainly:
   pushing it down there is still the better home for it.
 - **YAML is a subset.** Write and read by `pkg/golden` itself, since a YAML
   library would be inherited by everyone who imports these test helpers. Block
-  mappings, block sequences, single-line scalars, `{}`/`[]` and literal (`|`)
-  and folded (`>`) block scalars are supported, so a long `xdr:` can be
-  wrapped across lines (`golden.WithYAMLWrap(76)` writes it that way);
-  anchors, aliases, tags and multi-document streams are rejected with a
-  message naming the line. JSON remains the default and the format every
-  existing fixture is written in.
+  mappings, block sequences, single-line scalars, one-level flow collections
+  (`[a, b]`, `{k: v}`), literal (`|`) and folded (`>`) block scalars and
+  multi-document streams (`golden.LoadAll`) are supported, so a long `xdr:` can
+  be wrapped across lines (`golden.WithYAMLWrap(76)` writes it that way);
+  anchors, aliases, tags and nested flow collections are rejected with a message
+  naming the line. JSON remains the default and the format every existing
+  fixture is written in.
 - **A meta cannot fully describe a trade.** It records the offers that changed,
   so the amount a matched offer gave up is exact while what it was paid is not
   recorded at all, and an owner reducing their own offer is indistinguishable
@@ -288,13 +293,11 @@ is still only visible through the decoded value.
 
 ### A wider YAML subset
 
-The YAML reader is deliberately strict: it reads what the writer emits, and
-rejects the rest with a message naming the line rather than guessing. Block
-scalars (`|`, `>`) are read now. Flow style (`[a, b]`) and multi-document
-streams are the constructs most likely to appear next in a hand-written
-fixture, and each is a
-small, self-contained addition once there is a fixture that needs it —
-rejecting is the safe default until then.
+Flow sequences and mappings of scalars (`[a, b]`, `{k: v}`), block scalars
+(`|`, `>`) and multi-document streams (`golden.LoadAll`) are read; `Load` still
+rejects multiple documents with a pointer to `LoadAll`. Nested flow collections
+remain rejected with a message naming the line — rejecting is the safe default
+until a fixture needs them.
 
 ### A `focus diff` command
 

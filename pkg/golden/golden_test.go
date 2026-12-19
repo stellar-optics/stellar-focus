@@ -1171,6 +1171,45 @@ func TestAssertAllParallelSummaryTableOnFailure(t *testing.T) {
 	}
 }
 
+// TestWithAutoCompressWritesAndReadsCompressedFixture checks that a large
+// fixture is stored in compressed form, a stale uncompressed sibling is
+// removed, and a normal assertion still finds it.
+func TestWithAutoCompressWritesAndReadsCompressedFixture(t *testing.T) {
+	wasUpdating := golden.Update()
+	if err := flag.Set("focus.update", "true"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = flag.Set("focus.update", strconv.FormatBool(wasUpdating)) }()
+
+	dir := t.TempDir()
+	env := buildEnvelope(t, 100)
+	plain := filepath.Join(dir, "env.golden.json")
+	if err := os.WriteFile(plain, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tb := faketb.New()
+	g := golden.New(tb, golden.WithDir(dir), golden.WithAutoCompress(16, golden.AutoCompressZstd))
+	if !g.Assert("env", env) {
+		t.Fatalf("recording compressed fixture failed: %s", tb.Output())
+	}
+	compressed := plain + golden.ZstdSuffix
+	if _, err := os.Stat(compressed); err != nil {
+		t.Fatalf("compressed fixture missing: %v", err)
+	}
+	if _, err := os.Stat(plain); !os.IsNotExist(err) {
+		t.Errorf("stale uncompressed fixture still present (err=%v)", err)
+	}
+
+	if err := flag.Set("focus.update", "false"); err != nil {
+		t.Fatal(err)
+	}
+	tb = faketb.New()
+	if !golden.New(tb, golden.WithDir(dir)).Assert("env", env) {
+		t.Fatalf("reading compressed fixture failed: %s", tb.Output())
+	}
+}
+
 // TestWithYAMLWrapWrapsTheXDRPayload checks that WithYAMLWrap writes a long
 // payload as a wrapped block scalar that reads back, and that without it the
 // payload stays on one line.

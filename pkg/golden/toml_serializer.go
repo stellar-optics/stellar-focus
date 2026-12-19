@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // tomlSerializer implements Serializer for TOML fixtures (.golden.toml).
@@ -532,6 +533,9 @@ func (p *tomlParser) parseValue() (any, error) {
 		return json.Number(raw), nil
 	}
 
+	if !utf8.ValidString(raw) {
+		return nil, fmt.Errorf("line %d: value contains invalid UTF-8", p.line)
+	}
 	return raw, nil
 }
 
@@ -542,7 +546,11 @@ func (p *tomlParser) parseQuotedString(quote byte) (string, error) {
 		ch := p.input[p.pos]
 		if ch == quote {
 			p.pos++ // consume closing quote
-			return b.String(), nil
+			s := b.String()
+			if !utf8.ValidString(s) {
+				return "", fmt.Errorf("line %d: string contains invalid UTF-8", p.line)
+			}
+			return s, nil
 		}
 		if quote == '"' && ch == '\\' {
 			p.pos++
@@ -601,7 +609,11 @@ func (p *tomlParser) parseMultilineString(delim string) (string, error) {
 	for p.pos < len(p.input) {
 		if strings.HasPrefix(p.input[p.pos:], delim) {
 			p.pos += len(delim)
-			return b.String(), nil
+			s := b.String()
+			if !utf8.ValidString(s) {
+				return "", fmt.Errorf("line %d: string contains invalid UTF-8", p.line)
+			}
+			return s, nil
 		}
 		ch := p.input[p.pos]
 		if ch == '\n' {
@@ -650,6 +662,9 @@ func (p *tomlParser) parseMultilineLiteralString(delim string) (string, error) {
 	content := p.input[p.pos : p.pos+idx]
 	p.line += strings.Count(content, "\n")
 	p.pos += idx + len(delim)
+	if !utf8.ValidString(content) {
+		return "", fmt.Errorf("line %d: string contains invalid UTF-8", p.line)
+	}
 	return content, nil
 }
 

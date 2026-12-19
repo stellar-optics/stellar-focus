@@ -69,11 +69,14 @@ const (
 	keyMemoAlias    = "sanitize-memos"
 	keyData         = "scrub-data"
 	keyKeys         = "scrub-keys"
+	keyScStrings    = "scrub-soroban-strings"
+	keyScBytes      = "scrub-soroban-bytes"
 	keyArchive      = "archive-url"
 	keyMetaRPC      = "meta-rpc-url"
 	keySince        = "since"
 	keyFilter       = "filter"
 	keyDriftedOnly  = "drifted-only"
+	keyIncludeLocal = "include-local"
 	keyVerifyCache  = "verify-cache"
 	keyMinOps       = "min-ops"
 	keyOnlySoroban  = "only-soroban"
@@ -178,7 +181,7 @@ func (c *config) bindRootFlags(root *cobra.Command) {
 	flags.String(configFlag, "",
 		fmt.Sprintf("read settings from this file instead of %s", discoveredConfigFiles[0]))
 	flags.String(keyNetwork, defaultNetwork,
-		"network to talk to: testnet or mainnet")
+		"network to talk to: testnet, mainnet or local (alias standalone)")
 	flags.String(keyRPCURL, defaultRPCURL,
 		"endpoint override, for the source in use")
 	flags.String(keySource, defaultSource,
@@ -226,7 +229,7 @@ func (c *config) bindCaptureFlags(cmd *cobra.Command) {
 	flags.Bool(keyMask, defaultMask,
 		"replace public account addresses with deterministic mock accounts")
 	flags.Bool(keySanit, false,
-		"mask sensitive data: the same as --mask-memo --scrub-data --scrub-keys")
+		"mask sensitive data: the same as --mask-memo --scrub-data --scrub-keys --scrub-soroban-strings --scrub-soroban-bytes")
 	flags.Bool(keyMemo, false,
 		"replace text memos with "+capture.RedactedMemo)
 	flags.Bool(keyMemoAlias, false,
@@ -235,6 +238,10 @@ func (c *config) bindCaptureFlags(cmd *cobra.Command) {
 		"replace data entry values with "+capture.RedactedData)
 	flags.Bool(keyKeys, false,
 		"replace anything shaped like a secret key (S...) with "+capture.RedactedSecretKey)
+	flags.Bool(keyScStrings, false,
+		"replace Soroban string values (ScvString) with deterministic redactions")
+	flags.Bool(keyScBytes, false,
+		"replace Soroban byte values (ScvBytes) with deterministic redactions")
 	flags.Int(keyMaxRetries, defaultMaxRetries,
 		"maximum number of HTTP retries on transient errors (429, 502, 503, 504)")
 	flags.Duration(keyRetryDelay, defaultRetryDelay,
@@ -251,6 +258,8 @@ func (c *config) bindCaptureFlags(cmd *cobra.Command) {
 	c.bind(flags, keyMemoAlias)
 	c.bind(flags, keyData)
 	c.bind(flags, keyKeys)
+	c.bind(flags, keyScStrings)
+	c.bind(flags, keyScBytes)
 	c.bind(flags, keyMaxRetries)
 	c.bind(flags, keyRetryDelay)
 	c.bind(flags, keyExtractSpecs)
@@ -291,10 +300,13 @@ func (c *config) bindVerifyFlags(cmd *cobra.Command) {
 		"only check fixtures whose filename matches this glob, or whose metadata matches key:value")
 	flags.Bool(keyDriftedOnly, false,
 		"only re-check fixtures that previously drifted or could not be checked")
+	flags.Bool(keyIncludeLocal, false,
+		"also verify fixtures captured from an ephemeral local network")
 
 	c.bind(flags, keySince)
 	c.bind(flags, keyFilter)
 	c.bind(flags, keyDriftedOnly)
+	c.bind(flags, keyIncludeLocal)
 }
 
 // bindBatchFlags declares the flags a batch capture accepts.
@@ -455,7 +467,7 @@ func (c *config) validate() error {
 
 // network is the network name, from flag, environment or config.
 func (c *config) network() string {
-	return strings.TrimSpace(c.v.GetString(keyNetwork))
+	return capture.NormalizeNetwork(strings.TrimSpace(c.v.GetString(keyNetwork)))
 }
 
 // source is the capture source: rpc or horizon, or file when --file-source
@@ -633,10 +645,18 @@ func (c *config) encodeDescription() string {
 func (c *config) sanitizer() capture.Sanitizer {
 	all := c.v.GetBool(keySanit)
 	return capture.Sanitizer{
-		MaskMemo:  all || c.v.GetBool(keyMemo) || c.v.GetBool(keyMemoAlias),
-		ScrubData: all || c.v.GetBool(keyData),
-		ScrubKeys: all || c.v.GetBool(keyKeys),
+		MaskMemo:       all || c.v.GetBool(keyMemo) || c.v.GetBool(keyMemoAlias),
+		ScrubData:      all || c.v.GetBool(keyData),
+		ScrubKeys:      all || c.v.GetBool(keyKeys),
+		ScrubScStrings: all || c.v.GetBool(keyScStrings),
+		ScrubScBytes:   all || c.v.GetBool(keyScBytes),
 	}
+}
+
+// includeLocal reports whether verify should check fixtures captured from an
+// ephemeral local network instead of skipping them.
+func (c *config) includeLocal() bool {
+	return c.v.GetBool(keyIncludeLocal)
 }
 
 func (c *config) maxRetries() int {

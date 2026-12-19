@@ -6,6 +6,7 @@ most often want to make:
 - [Adding an assertion](#adding-an-assertion)
 - [Adding a fixture source](#adding-a-fixture-source)
 - [Terminal failure rendering](architecture/terminal_rendering.md)
+- [Security and sanitization](security/sanitization.md)
 
 ## The organising principle
 
@@ -939,6 +940,14 @@ int64 amount is never rounded through a `float64` on the way.
 Adding a fourth format is one file and one entry in `SerializerFor`; nothing in
 `pkg/focus`, the CLI, or the comparison path changes.
 
+How a consuming suite organises these fixtures across protocol upgrades —
+one directory per version, ignore rules for deprecated arms, reviewing
+`-focus.update` changes, and retiring old fixtures — is covered by the
+[protocol versioning guide](guides/protocol_versioning.md). It is a
+convention for fixture layout, not a mechanism in the format: the fixture
+carries no protocol-version field, so the version lives in the path, the
+name and the description.
+
 ## Capture and verify
 
 `capture.Source` is the only thing in the repository that opens a network
@@ -1033,8 +1042,13 @@ rule holds:
   fixture whose passphrase the source contradicts.
 - `capture.Sanitizer` (`pkg/capture/sanitize.go`) rewrites records before
   they become fixtures, masking text memos, data values and secret-key
-  shaped strings. Sanitized and anonymized fixtures are marked in their
-  provenance and are not verified against the chain.
+  shaped strings. `capture.Anonymize` / `capture.AnonymizeWithSeed`
+  (`pkg/capture/anonymize.go`) replace account addresses with deterministic,
+  valid checksummed mock accounts while preserving referential equality.
+  Sanitized and anonymized fixtures are marked in their provenance and are not
+  verified against the chain. See the
+  [security and sanitization guide](security/sanitization.md) for masking
+  rules, pseudonymization guarantees and the public-repository checklist.
 
 ## The fuzz corpus
 
