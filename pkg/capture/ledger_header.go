@@ -49,7 +49,7 @@ func FetchLedgerHeader(ctx context.Context, src HeaderSource) (Record, error) {
 		Type:        "LedgerHeaderHistoryEntry",
 		XDR:         resp.LedgerHeader,
 		Ledger:      resp.Sequence,
-		Protocol:    uint32(resp.ProtocolVersion),
+		Protocol:    resp.ProtocolVersion,
 		Description: fmt.Sprintf("ledger header %s (protocol %d, close time %d)", resp.Hash, resp.ProtocolVersion, resp.LedgerCloseTime),
 	}, nil
 }
