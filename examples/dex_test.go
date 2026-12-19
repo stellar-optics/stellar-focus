@@ -19,11 +19,11 @@ import (
 const dexUSDC = "USDC:" + testIssuer
 
 // dexCreditAsset builds a credit asset with the test issuer.
-func dexCreditAsset(t *testing.T, code, issuer string) xdr.Asset {
+func dexCreditAsset(t *testing.T) xdr.Asset {
 	t.Helper()
 	var asset xdr.Asset
-	if err := asset.SetCredit(code, mustAccountID(t, issuer)); err != nil {
-		t.Fatalf("building credit asset %s: %v", code, err)
+	if err := asset.SetCredit("USDC", mustAccountID(t, testIssuer)); err != nil {
+		t.Fatalf("building credit asset USDC: %v", err)
 	}
 	return asset
 }
@@ -179,7 +179,7 @@ func dexTradeResult(atoms ...xdr.ClaimAtom) xdr.TransactionResult {
 func TestDEXOfferCreationAndCancellation(t *testing.T) {
 	t.Parallel()
 
-	usdc := dexCreditAsset(t, "USDC", testIssuer)
+	usdc := dexCreditAsset(t)
 	native := dexNativeAsset()
 
 	// Manage sell offer: sell 1000 stroops of USDC for native at 1/2.
@@ -273,7 +273,7 @@ func TestDEXOfferCreationAndCancellation(t *testing.T) {
 func TestDEXTradeExecutedWithClaimAtoms(t *testing.T) {
 	t.Parallel()
 
-	usdc := dexCreditAsset(t, "USDC", testIssuer)
+	usdc := dexCreditAsset(t)
 	native := dexNativeAsset()
 
 	// The taker filled offer #99, which sold 1000 USDC and bought 500 XLM.
@@ -313,7 +313,7 @@ func TestDEXLiquidityPoolDepositSharesAndWithdrawal(t *testing.T) {
 	t.Parallel()
 
 	poolID := dexPoolID(0x7a)
-	usdc := dexCreditAsset(t, "USDC", testIssuer)
+	usdc := dexCreditAsset(t)
 	native := dexNativeAsset()
 
 	before := dexPoolEntry(poolID, native, usdc, 1000, 2000, 700)
@@ -365,7 +365,7 @@ func TestDEXLiquidityPoolSwapTrade(t *testing.T) {
 	t.Parallel()
 
 	poolID := dexPoolID(0x7a)
-	usdc := dexCreditAsset(t, "USDC", testIssuer)
+	usdc := dexCreditAsset(t)
 	native := dexNativeAsset()
 
 	result := dexTradeResult(dexPoolClaim(poolID, usdc, 300, native, 150))
