@@ -227,13 +227,16 @@ Working and tested:
 
 Known limits, stated plainly:
 
-- **Contract-spec decoding lives here, not in lens.** A contract's
-  specification can be given to an assertion, and events and return values
-  are then matched and rendered by the field names the contract's author
-  chose. The decoding itself lives in `pkg/focus/spec.go` rather than in
-  [stellar-xdr-lens](https://github.com/stellar-optics/stellar-xdr-lens),
-  which is where it would also serve `lens decode` and `prism events`;
-  pushing it down there is still the better home for it.
+- **Contract-spec matching is focus's; the decoding is lens's.** A
+  contract's specification is read out of a compiled contract and indexed by
+  [stellar-xdr-lens](https://github.com/stellar-optics/stellar-xdr-lens)
+  (`lens.ExtractWasmContractSpec`, `lens.ContractSpec`), the same code
+  `lens decode --spec` uses, and a test pins that the two name a value's
+  parts identically. What stays in `pkg/focus/spec.go` is what only an
+  assertion needs: turning a test's map of field names into the value the
+  contract would produce, and naming the field that differs. Failure
+  messages keep focus's compact `{from: …, amount: u128(100)}` rendering
+  rather than lens's tree.
 - **YAML is a subset.** Write and read by `pkg/golden` itself, since a YAML
   library would be inherited by everyone who imports these test helpers. Block
   mappings, block sequences, single-line scalars, one-level flow collections
@@ -267,13 +270,15 @@ Known limits, stated plainly:
 
 ### Contract-spec decoding in lens
 
-The decoding now lives in `pkg/focus/spec.go`: given a contract's
-`ScSpecEntry` definitions, events and return values are matched and
-rendered by field name instead of wire structure. It belongs in
-[stellar-xdr-lens](https://github.com/stellar-optics/stellar-xdr-lens)
-rather than here, since `lens decode` and `prism events` would benefit
-identically — but focus is where the ergonomic payoff is largest, so it is
-worth pushing down.
+Done: lens now has the contract-spec resolver (`lens.ContractSpec`,
+`lens.NewSpecResolver`, `lens.ExtractWasmContractSpec`), and
+`pkg/focus/spec.go` is built on it. Reading a specification out of a
+contract and indexing its entries happen in lens, so `focus.ContractSpec`
+reads contracts written the way the Soroban toolchain writes them, and
+`lens decode --spec` and focus agree on the names. Focus keeps the parts
+only an assertion needs. Lens has no tagged release with the resolver yet,
+so `go.mod` pins a lens pseudo-version; move it to the next tag when one is
+cut.
 
 ### Horizon as a capture source
 
