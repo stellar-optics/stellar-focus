@@ -74,8 +74,11 @@ func (c *boundedKeyCache[V]) put(key string, val V) {
 		if oldest == nil {
 			break
 		}
-		evicted := oldest.Value.(*keyCacheEntry[V])
+		evicted, ok := oldest.Value.(*keyCacheEntry[V])
 		c.order.Remove(oldest)
+		if !ok {
+			continue
+		}
 		delete(c.entries, evicted.key)
 	}
 }

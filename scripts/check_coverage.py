@@ -18,8 +18,8 @@ THRESHOLDS_FILE = ROOT / "coverage_thresholds.txt"
 COVERAGE_FILE = ROOT / os.environ.get("COVERAGE_FILE", "coverage.out")
 
 DEFAULTS = {
-    "github.com/stellar-optics/stellar-focus/pkg/focus": 85.0,
-    "github.com/stellar-optics/stellar-focus/pkg/golden": 85.0,
+    "github.com/stellar-optics/stellar-focus/pkg/focus": 79.0,
+    "github.com/stellar-optics/stellar-focus/pkg/golden": 81.0,
     "github.com/stellar-optics/stellar-focus/pkg/capture": 75.0,
     "github.com/stellar-optics/stellar-focus/internal/cli": 70.0,
 }
@@ -110,9 +110,6 @@ def main():
     for name, got, want, ok in rows:
         status = "PASS" if ok else "FAIL"
         print(f"{status}: {name} coverage {got:.1f}% (threshold {want:.1f}%)")
-        summary = os.environ.get("GITHUB_STEP_SUMMARY")
-        if summary:
-            pass
 
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:

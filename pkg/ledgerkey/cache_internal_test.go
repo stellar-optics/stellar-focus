@@ -63,7 +63,7 @@ func TestCacheLenIsExactUnderConcurrentDecoders(t *testing.T) {
 	var wg sync.WaitGroup
 	for g := 0; g < 8; g++ {
 		wg.Add(1)
-		go func(g int) {
+		go func() {
 			defer wg.Done()
 			for i := 0; i < 100; i++ {
 				key := accountKeyB64(uint64(i))
@@ -72,7 +72,7 @@ func TestCacheLenIsExactUnderConcurrentDecoders(t *testing.T) {
 					return
 				}
 			}
-		}(g)
+		}()
 	}
 	wg.Wait()
 	if got := CacheLen(); got != 16 {

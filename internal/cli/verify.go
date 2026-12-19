@@ -693,20 +693,22 @@ func parseSizeFlag(s string) int64 {
 	}
 	var mult int64 = 1
 	numStr := s
-	if strings.HasSuffix(s, "KB") {
+	switch {
+	case strings.HasSuffix(s, "KB"):
 		mult = 1024
 		numStr = s[:len(s)-2]
-	} else if strings.HasSuffix(s, "MB") {
+	case strings.HasSuffix(s, "MB"):
 		mult = 1024 * 1024
 		numStr = s[:len(s)-2]
-	} else if strings.HasSuffix(s, "GB") {
+	case strings.HasSuffix(s, "GB"):
 		mult = 1024 * 1024 * 1024
 		numStr = s[:len(s)-2]
 	}
 	var n int64
-	fmt.Sscanf(numStr, "%d", &n)
-	if n == 0 {
-		fmt.Sscanf(s, "%d", &n)
+	if _, err := fmt.Sscanf(numStr, "%d", &n); err != nil || n == 0 {
+		if _, err := fmt.Sscanf(s, "%d", &n); err != nil {
+			return 0
+		}
 	}
 	return n * mult
 }

@@ -46,13 +46,13 @@ func Extract(content string) []MarkerInfo {
 	pending := ""
 	for i := 0; i < len(lines); i++ {
 		trimmed := strings.TrimSpace(lines[i])
-		switch {
-		case trimmed == "":
+		switch trimmed {
+		case "":
 			continue
-		case trimmed == "<!-- doccheck: test -->":
+		case "<!-- doccheck: test -->":
 			pending = "test"
 			continue
-		case trimmed == "<!-- doccheck: skip -->":
+		case "<!-- doccheck: skip -->":
 			pending = "skip"
 			continue
 		}

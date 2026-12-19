@@ -104,8 +104,11 @@ func (c *keyCache) put(key string, raw []byte) {
 		if oldest == nil {
 			break
 		}
-		evicted := oldest.Value.(*keyCacheEntry)
+		evicted, ok := oldest.Value.(*keyCacheEntry)
 		c.order.Remove(oldest)
+		if !ok {
+			continue
+		}
 		delete(c.entries, evicted.key)
 	}
 }
