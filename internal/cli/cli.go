@@ -144,8 +144,7 @@ precedence.`,
 		newLintCmd(stdout, stderr),
 		newDoctorCmd(cfg, stdout),
 		newStatsCmd(stdout),
-		newGenCmd(cfg, stdout),
-		newMutateCmd(stdout),
+		newCacheCmd(cfg, stdout),
 	)
 	return root
 }

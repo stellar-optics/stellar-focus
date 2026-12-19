@@ -55,6 +55,7 @@ func Check(assertion func(TB) bool) error {
 		return errors.New("focus: Check requires a non-nil assertion function")
 	}
 	rec := &adapterTB{}
+	defer rec.runCleanups()
 	passed := false
 	SafeCall(rec, "Check", func() { passed = assertion(rec) })
 	return rec.toError(passed)
@@ -130,6 +131,7 @@ func (m *match) Matches(x any) error {
 		return fmt.Errorf("focus: matcher %q carries no assertion", m.description)
 	}
 	rec := &adapterTB{}
+	defer rec.runCleanups()
 	passed := false
 	SafeCall(rec, fmt.Sprintf("matcher %q", m.description), func() {
 		passed = m.assertion(rec, x)
@@ -258,6 +260,7 @@ func MatchFeeBump(want bool) Matcher {
 // adapters add nothing to a downstream module's dependency graph.
 type adapterTB struct {
 	messages []string
+	tbLifecycle
 }
 
 // Helper implements TB. An adapter has no test line of its own to point at;
@@ -278,6 +281,15 @@ func (a *adapterTB) Fatalf(format string, args ...any) {
 // Name implements TB, identifying the recorder in any message that names
 // the test.
 func (a *adapterTB) Name() string { return "focus adapter" }
+
+// Cleanup implements TB. The cleanup runs when the Check or Matches call
+// that created this recorder returns, which is the closest thing an adapter
+// has to the end of a test.
+func (a *adapterTB) Cleanup(fn func()) { a.cleanup(fn) }
+
+// TempDir implements TB, creating a directory that the cleanup above
+// removes when the adapter call returns.
+func (a *adapterTB) TempDir() string { return a.tempDir(a.Fatalf) }
 
 // toError renders what the recorder captured as an error. It is nil only
 // when the assertion passed and reported nothing, so a false result that

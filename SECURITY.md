@@ -87,6 +87,35 @@ the user chooses and writes files the user names.
   in your history, and check before pasting a command line into an issue.
 - **Captured fixtures may contain public but identifying data** — account
   addresses, amounts, memos. They come from a public ledger, but think before
-  committing a fixture captured from a private or pre-launch network.
+  committing a fixture captured from a private or pre-launch network. Use
+  `--sanitize` to mask memos, data values and secret-shaped strings, and
+  `--mask-addresses` to replace account addresses with deterministic valid
+  pseudonyms. See the [security and sanitization guide](docs/security/sanitization.md)
+  for masking rules, pseudonymization guarantees and a pre-commit checklist.
 - **focus never signs or submits anything.** It reads chain data and writes
   files; it has no key handling of any kind.
+
+
+## Sanitizing captured fixtures
+
+`focus capture` can mask sensitive data before writing fixtures:
+`--mask-memo`, `--scrub-data`, `--scrub-keys`, `--scrub-soroban-strings` and
+`--scrub-soroban-bytes` (or `--sanitize` for all of them). Soroban scrubbing
+replaces `ScvString` and `ScvBytes` payloads with a deterministic
+`REDACTED_<sha256-prefix>` value of the same length, so equality relations
+between fields survive.
+
+Limitations to know before committing a fixture:
+
+- Function names, event topic values (including topic strings and bytes) and
+  `ScvLedgerKeyContractInstance` are intentionally never scrubbed, because
+  tests assert on them. Do not put secrets in those positions.
+- `ScrubFields` can restrict Soroban scrubbing to values nested under named Go
+  struct fields (for example `Args`); it is a convenience, not a contract
+  specification parser.
+- Scrubbing is deterministic, not salted. Two identical secret values redact
+  to the same placeholder, so a reader can tell they were equal.
+- Only `ScvString` and `ScvBytes` are covered. Other ScVal arms (numbers,
+  addresses, symbols) and arbitrary blobs are not redacted.
+- Sanitizing rewrites the XDR; the fixture no longer hashes to its
+  transaction and `focus verify` skips it.

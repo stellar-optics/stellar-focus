@@ -1,13 +1,14 @@
 package focus
 
 import (
+	"container/list"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/stellar/go-stellar-sdk/amount"
 	"github.com/stellar/go-stellar-sdk/strkey"
@@ -16,28 +17,103 @@ import (
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 )
 
+// ledgerKeyCacheCapacity bounds each memoization cache in this file so long
+// fuzz or benchmark runs that touch millions of distinct keys keep memory flat.
+const ledgerKeyCacheCapacity = 1024
+
+type keyCacheEntry[V any] struct {
+	key  string
+	val  V
+	elem *list.Element
+}
+
+// boundedKeyCache is a small dependency-free LRU keyed by string.
+type boundedKeyCache[V any] struct {
+	mu       sync.Mutex
+	capacity int
+	order    *list.List
+	entries  map[string]*keyCacheEntry[V]
+}
+
+func newBoundedKeyCache[V any](capacity int) *boundedKeyCache[V] {
+	return &boundedKeyCache[V]{
+		capacity: capacity,
+		order:    list.New(),
+		entries:  make(map[string]*keyCacheEntry[V]),
+	}
+}
+
+func (c *boundedKeyCache[V]) get(key string) (V, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[key]
+	if !ok {
+		var zero V
+		return zero, false
+	}
+	c.order.MoveToFront(entry.elem)
+	return entry.val, true
+}
+
+func (c *boundedKeyCache[V]) put(key string, val V) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.capacity <= 0 {
+		return
+	}
+	if entry, ok := c.entries[key]; ok {
+		entry.val = val
+		c.order.MoveToFront(entry.elem)
+		return
+	}
+	entry := &keyCacheEntry[V]{key: key, val: val}
+	entry.elem = c.order.PushFront(entry)
+	c.entries[key] = entry
+	for len(c.entries) > c.capacity {
+		oldest := c.order.Back()
+		if oldest == nil {
+			break
+		}
+		evicted, ok := oldest.Value.(*keyCacheEntry[V])
+		c.order.Remove(oldest)
+		if !ok {
+			continue
+		}
+		delete(c.entries, evicted.key)
+	}
+}
+
+func (c *boundedKeyCache[V]) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.order.Init()
+	c.entries = make(map[string]*keyCacheEntry[V])
+}
+
+func (c *boundedKeyCache[V]) length() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.entries)
+}
+
+// ledgerKeyCache stores canonical binary XDR, not xdr.LedgerKey: the union
+// arms of a decoded key are pointers, so caching the struct would let a caller
+// that mutates one result corrupt every later lookup. Cached bytes are
+// immutable and unmarshaled fresh on every hit.
 var (
-	ledgerKeyCache   sync.Map
-	resolvedKeyCache sync.Map
-	keyCacheCount    atomic.Int64
+	ledgerKeyCache   = newBoundedKeyCache[[]byte](ledgerKeyCacheCapacity)
+	resolvedKeyCache = newBoundedKeyCache[ledgerKey](ledgerKeyCacheCapacity)
 )
 
 // ClearLedgerKeyCache empties the ledger key memoization caches.
 func ClearLedgerKeyCache() {
-	ledgerKeyCache.Range(func(k, v any) bool {
-		ledgerKeyCache.Delete(k)
-		return true
-	})
-	resolvedKeyCache.Range(func(k, v any) bool {
-		resolvedKeyCache.Delete(k)
-		return true
-	})
-	keyCacheCount.Store(0)
+	ledgerKeyCache.clear()
+	resolvedKeyCache.clear()
 }
 
 // LedgerKeyCacheLen reports the number of entries currently cached in the ledger key cache.
 func LedgerKeyCacheLen() int {
-	return int(keyCacheCount.Load())
+	return ledgerKeyCache.length()
 }
 
 // Ledger entry assertions read the ledger changes a transaction carries in its
@@ -65,6 +141,9 @@ type ledgerChange struct {
 	// keyID is the canonical identity of the changed entry, derived from the
 	// XDR encoding of its LedgerKey.
 	keyID string
+	// keyHash is the SHA-256 hash of the XDR-encoded LedgerKey, used to link
+	// Soroban TTL entries back to the contract data or code key they cover.
+	keyHash xdr.Hash
 	// label describes the key for a human, such as
 	// "trustline USDC:GA2J… on GCJN…".
 	label string
@@ -281,8 +360,136 @@ func assertEntryChange(t TB, assertion string, meta, key Value, want xdr.LedgerE
 		}
 	}
 
+	if want == xdr.LedgerEntryChangeTypeLedgerEntryCreated {
+		t.Errorf("%s: no ledger entry was %s for %s\n\n%s",
+			assertion, changeVerb(want), wantKey.label, indent(describeCreatedVsRestored(changes)))
+		return false
+	}
+
 	t.Errorf("%s: no ledger entry was %s for %s\n\n%s",
 		assertion, changeVerb(want), wantKey.label, indent(describeChanges(changes)))
+	return false
+}
+
+// AssertEntryRestored checks that the transaction explicitly restored the
+// archived ledger entry identified by key (LedgerEntryChangeTypeRestored).
+//
+// Unlike AssertEntryCreated, which treats restored entries as new to the live
+// ledger, this assertion passes only for entries carrying a Restored change —
+// whether from an explicit RestoreFootprintOp or Protocol 23 automatic
+// restoration in InvokeHostFunction.
+func AssertEntryRestored(t TB, meta, key Value) bool {
+	t.Helper()
+	const assertion = "AssertEntryRestored"
+
+	changes, ok := ledgerChanges(t, assertion, meta)
+	if !ok {
+		return false
+	}
+	wantKey, ok := resolveLedgerKey(t, assertion, key)
+	if !ok {
+		return false
+	}
+
+	for _, c := range changes {
+		if c.keyID == wantKey.keyID && c.kind == xdr.LedgerEntryChangeTypeLedgerEntryRestored {
+			return true
+		}
+	}
+
+	t.Errorf("%s: no ledger entry was restored for %s\n\n%s",
+		assertion, wantKey.label, indent(describeCreatedVsRestored(changes)))
+	return false
+}
+
+// AssertNoEntriesRestored checks that the transaction restored no archived
+// ledger entries.
+func AssertNoEntriesRestored(t TB, meta Value) bool {
+	t.Helper()
+	const assertion = "AssertNoEntriesRestored"
+
+	changes, ok := ledgerChanges(t, assertion, meta)
+	if !ok {
+		return false
+	}
+
+	var restored []ledgerChange
+	for _, c := range changes {
+		if c.kind == xdr.LedgerEntryChangeTypeLedgerEntryRestored {
+			restored = append(restored, c)
+		}
+	}
+	if len(restored) == 0 {
+		return true
+	}
+
+	owners := buildTTLKeyOwners(changes)
+	var b strings.Builder
+	fmt.Fprintf(&b, "restored entries present (%d):\n", len(restored))
+	for i, c := range restored {
+		fmt.Fprintf(&b, "  [%d] %s", i, formatChangeLabel(c, owners))
+		if c.detail != "" {
+			fmt.Fprintf(&b, " — %s", c.detail)
+		}
+		b.WriteString("\n")
+	}
+	t.Errorf("%s: transaction restored %d archived entry(ies), want none\n\n%s",
+		assertion, len(restored), indent(strings.TrimRight(b.String(), "\n")))
+	return false
+}
+
+// AssertRestoredTTL checks that the transaction restored the TTL entry
+// associated with key with LiveUntilLedgerSeq equal to wantLiveUntil.
+//
+// key may be a contract data/code LedgerKey (whose TTL key hash is computed
+// automatically) or a TTL LedgerKey directly.
+func AssertRestoredTTL(t TB, meta, key Value, wantLiveUntil uint32) bool {
+	t.Helper()
+	const assertion = "AssertRestoredTTL"
+
+	changes, ok := ledgerChanges(t, assertion, meta)
+	if !ok {
+		return false
+	}
+	ttlHash, targetLabel, ok := resolveTTLKeyHash(t, assertion, key)
+	if !ok {
+		return false
+	}
+
+	var (
+		found   bool
+		gotLive uint32
+	)
+	if !guard(t, assertion, func() {
+		for _, c := range changes {
+			if c.kind != xdr.LedgerEntryChangeTypeLedgerEntryRestored ||
+				c.entryType != xdr.LedgerEntryTypeTtl ||
+				c.entry == nil || c.entry.Data.Ttl == nil {
+				continue
+			}
+			if c.entry.Data.Ttl.KeyHash == ttlHash {
+				gotLive = uint32(c.entry.Data.Ttl.LiveUntilLedgerSeq)
+				found = true
+			}
+		}
+	}) {
+		return false
+	}
+
+	if found && gotLive == wantLiveUntil {
+		return true
+	}
+
+	if found {
+		t.Errorf("%s: restored TTL for %s (%s) is live until ledger %d, want %d\n\n%s",
+			assertion, targetLabel, hex.EncodeToString(ttlHash[:]), gotLive, wantLiveUntil,
+			indent(describeTTLChanges(changes)))
+		return false
+	}
+
+	t.Errorf("%s: no restored TTL entry found for %s (%s)\n\n%s",
+		assertion, targetLabel, hex.EncodeToString(ttlHash[:]),
+		indent(describeTTLChanges(changes)))
 	return false
 }
 
@@ -407,7 +614,7 @@ func sanitiseChange(ch xdr.LedgerEntryChange) (ledgerChange, bool) {
 	if err != nil {
 		return ledgerChange{}, false
 	}
-	id, err := ledgerKeyID(key)
+	id, hash, err := ledgerKeyIDAndHash(key)
 	if err != nil {
 		return ledgerChange{}, false
 	}
@@ -416,6 +623,7 @@ func sanitiseChange(ch xdr.LedgerEntryChange) (ledgerChange, bool) {
 		kind:      ch.Type,
 		entryType: key.Type,
 		keyID:     id,
+		keyHash:   hash,
 		label:     describeLedgerKey(key),
 	}
 	switch key.Type {
@@ -467,10 +675,8 @@ func resolveLedgerKey(t TB, assertion string, v Value) (ledgerKey, bool) {
 
 	if s, ok := v.(string); ok {
 		s = strings.TrimSpace(s)
-		if cached, ok := resolvedKeyCache.Load(s); ok {
-			if lk, ok := cached.(ledgerKey); ok {
-				return lk, true
-			}
+		if lk, ok := resolvedKeyCache.get(s); ok {
+			return lk, true
 		}
 	}
 
@@ -497,7 +703,7 @@ func resolveLedgerKey(t TB, assertion string, v Value) (ledgerKey, bool) {
 		}
 		out.label = describeLedgerKey(key)
 		if s, ok := v.(string); ok {
-			resolvedKeyCache.Store(strings.TrimSpace(s), out)
+			resolvedKeyCache.put(strings.TrimSpace(s), out)
 		}
 	}) {
 		return ledgerKey{}, false
@@ -507,6 +713,13 @@ func resolveLedgerKey(t TB, assertion string, v Value) (ledgerKey, bool) {
 		return ledgerKey{}, false
 	}
 	return out, true
+}
+
+// cacheLedgerKey stores key's canonical binary XDR under base64 key val.
+func cacheLedgerKey(val string, key xdr.LedgerKey) {
+	if raw, err := key.MarshalBinary(); err == nil {
+		ledgerKeyCache.put(val, raw)
+	}
 }
 
 // coerceLedgerKey accepts a LedgerKey or a LedgerEntry in every form this
@@ -530,23 +743,22 @@ func coerceLedgerKey(v Value) (xdr.LedgerKey, error) {
 		return val.LedgerKey()
 	case string:
 		val = strings.TrimSpace(val)
-		if cached, ok := ledgerKeyCache.Load(val); ok {
-			if k, ok := cached.(xdr.LedgerKey); ok {
-				return k, nil
+		if raw, ok := ledgerKeyCache.get(val); ok {
+			var cached xdr.LedgerKey
+			if err := cached.UnmarshalBinary(raw); err == nil {
+				return cached, nil
 			}
 		}
 		var key xdr.LedgerKey
 		if err := xdr.SafeUnmarshalBase64(val, &key); err == nil {
-			ledgerKeyCache.Store(val, key)
-			keyCacheCount.Add(1)
+			cacheLedgerKey(val, key)
 			return key, nil
 		}
 		var entry xdr.LedgerEntry
 		if err := xdr.SafeUnmarshalBase64(val, &entry); err == nil {
 			k, err := entry.LedgerKey()
 			if err == nil {
-				ledgerKeyCache.Store(val, k)
-				keyCacheCount.Add(1)
+				cacheLedgerKey(val, k)
 				return k, nil
 			}
 		}
@@ -560,8 +772,7 @@ func coerceLedgerKey(v Value) (xdr.LedgerKey, error) {
 			return xdr.LedgerKey{}, fmt.Errorf(
 				"decoded %s value does not hold a LedgerKey", decoded.Type)
 		}
-		ledgerKeyCache.Store(val, *k)
-		keyCacheCount.Add(1)
+		cacheLedgerKey(val, *k)
 		return *k, nil
 	case []byte:
 		var key xdr.LedgerKey
@@ -622,11 +833,72 @@ func coerceLedgerKey(v Value) (xdr.LedgerKey, error) {
 // ledgerKeyID reduces a key to a string that is equal exactly when the keys
 // are, avoiding a deep comparison with its panicky generated accessors.
 func ledgerKeyID(key xdr.LedgerKey) (string, error) {
+	id, _, err := ledgerKeyIDAndHash(key)
+	return id, err
+}
+
+// ledgerKeyIDAndHash encodes a key once, returning both its canonical base64
+// identity and the SHA-256 hash used by Soroban TTL entries.
+func ledgerKeyIDAndHash(key xdr.LedgerKey) (string, xdr.Hash, error) {
 	raw, err := key.MarshalBinary()
 	if err != nil {
-		return "", fmt.Errorf("encoding the ledger key: %w", err)
+		return "", xdr.Hash{}, fmt.Errorf("encoding the ledger key: %w", err)
 	}
-	return base64.StdEncoding.EncodeToString(raw), nil
+	return base64.StdEncoding.EncodeToString(raw), xdr.Hash(sha256.Sum256(raw)), nil
+}
+
+// describeCreatedVsRestored lists restored and created entries in separate
+// sections so developers do not confuse Protocol 23 automatic restoration with
+// newly created entries. When no restored entries are present, it falls back
+// to the standard describeChanges output.
+func describeCreatedVsRestored(changes []ledgerChange) string {
+	var created, restored []ledgerChange
+	for _, c := range changes {
+		switch c.kind {
+		case xdr.LedgerEntryChangeTypeLedgerEntryCreated:
+			created = append(created, c)
+		case xdr.LedgerEntryChangeTypeLedgerEntryRestored:
+			restored = append(restored, c)
+		}
+	}
+	if len(restored) == 0 {
+		return describeChanges(changes)
+	}
+
+	owners := buildTTLKeyOwners(changes)
+	var b strings.Builder
+	if len(created) > 0 {
+		fmt.Fprintf(&b, "created entries (%d):\n", len(created))
+		for i, c := range created {
+			fmt.Fprintf(&b, "  [%d] %-8s %s", i, "created", formatChangeLabel(c, owners))
+			if c.detail != "" {
+				fmt.Fprintf(&b, " — %s", c.detail)
+			}
+			b.WriteString("\n")
+		}
+	} else {
+		b.WriteString("created entries (0): none\n")
+	}
+	fmt.Fprintf(&b, "restored entries (%d):\n", len(restored))
+	for i, c := range restored {
+		fmt.Fprintf(&b, "  [%d] %-8s %s", i, "restored", formatChangeLabel(c, owners))
+		if c.detail != "" {
+			fmt.Fprintf(&b, " — %s", c.detail)
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("\n")
+	b.WriteString(describeChanges(changes))
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func formatChangeLabel(c ledgerChange, owners map[xdr.Hash]string) string {
+	if c.entryType == xdr.LedgerEntryTypeTtl && c.entry != nil && c.entry.Data.Ttl != nil {
+		if owner, ok := owners[c.entry.Data.Ttl.KeyHash]; ok {
+			return fmt.Sprintf("%s (%s)", c.label, owner)
+		}
+	}
+	return c.label
 }
 
 // describeChanges renders the changes present, so a failed lookup shows what

@@ -18,6 +18,21 @@ func (benchmarkTB) Errorf(string, ...any) {}
 func (benchmarkTB) Fatalf(string, ...any) {}
 func (benchmarkTB) Name() string          { return "golden-benchmark" }
 
+// Cleanup implements focus.TB as a no-op: a benchmark helper has no test
+// end to run teardown at, and the assertions it wraps allocate nothing that
+// needs it. Code that needs real cleanup should pass the *testing.B itself.
+func (benchmarkTB) Cleanup(func()) {}
+
+// TempDir implements focus.TB by creating a real directory. Nothing removes
+// it — see Cleanup — so callers that use it own its removal.
+func (benchmarkTB) TempDir() string {
+	dir, err := os.MkdirTemp("", "golden-benchmark-*")
+	if err != nil {
+		return os.TempDir()
+	}
+	return dir
+}
+
 // BenchmarkFixture runs a one-shot assertion comparison repeatedly so changes in
 // the comparison path show up in the benchmark output.
 func BenchmarkFixture(b *testing.B, want, got focus.Value, typeName string, opts ...focus.Option) {
