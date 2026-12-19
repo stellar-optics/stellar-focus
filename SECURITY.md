@@ -87,7 +87,11 @@ the user chooses and writes files the user names.
   in your history, and check before pasting a command line into an issue.
 - **Captured fixtures may contain public but identifying data** — account
   addresses, amounts, memos. They come from a public ledger, but think before
-  committing a fixture captured from a private or pre-launch network.
+  committing a fixture captured from a private or pre-launch network. Use
+  `--sanitize` to mask memos, data values and secret-shaped strings, and
+  `--mask-addresses` to replace account addresses with deterministic valid
+  pseudonyms. See the [security and sanitization guide](docs/security/sanitization.md)
+  for masking rules, pseudonymization guarantees and a pre-commit checklist.
 - **focus never signs or submits anything.** It reads chain data and writes
   files; it has no key handling of any kind.
 
