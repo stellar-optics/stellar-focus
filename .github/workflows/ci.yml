@@ -3,6 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+    # A tag push builds the release binary, so the version smoke test can
+    # check that it reports the tag rather than "dev".
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -80,6 +83,23 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: latest
+
+  deadcode:
+    name: Dead code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # deadcode is built from golang.org/x/tools, which needs Go 1.26.
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.x"
+          cache: true
+
+      # Fails on any function in cmd/focus or internal/cli that no program or
+      # test reaches, beyond the known findings in scripts/deadcode_baseline.txt.
+      - name: No new unreachable functions
+        run: bash scripts/deadcode.sh
 
   bench:
     name: Benchmark regression check
@@ -224,9 +244,43 @@ jobs:
       - name: help and version
         run: |
           ./focus --help > /dev/null
-          ./focus version > /dev/null
           ./focus capture --help > /dev/null
           ./focus verify --help > /dev/null
+
+      - name: --extract-specs is declared once
+        run: |
+          count="$(./focus capture tx --help | grep -c -- '--extract-specs')"
+          if [ "$count" -ne 1 ]; then
+            echo "::error::focus capture tx --help lists --extract-specs $count times"
+            exit 1
+          fi
+
+      # A binary built from a checkout carries its module version and commit
+      # in its build info; "dev" alone would mean the fallback is broken.
+      - name: version reports a real build
+        run: |
+          line="$(./focus version)"
+          echo "$line"
+          case "$line" in
+            "focus dev (go"*) echo "::error::version is bare dev, with no commit: $line"; exit 1 ;;
+            "focus "*" ("*"lens v"*")") ;;
+            *) echo "::error::unexpected version line: $line"; exit 1 ;;
+          esac
+          ./focus version --json | python3 -c '
+          import json, sys
+          info = json.load(sys.stdin)
+          want = ["commit", "go", "lens", "modified", "version"]
+          assert sorted(info) == want, sorted(info)
+          '
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            case "$line" in
+              "focus $GITHUB_REF_NAME ("*) ;;
+              *) echo "::error::a build of tag $GITHUB_REF_NAME reports: $line"; exit 1 ;;
+            esac
+          fi
+
+      - name: pkg/capture builds for wasm
+        run: GOARCH=wasm GOOS=wasip1 go build ./pkg/capture
 
       - name: an unknown network is rejected without a request
         run: |
@@ -244,6 +298,19 @@ jobs:
             go list -deps ./pkg/focus | grep 'spf13'
             exit 1
           fi
+
+      # The require packages are imported into downstream test binaries; the
+      # parity audit that checks them lives in internal/audit so they do not
+      # drag Go's AST tooling in with them.
+      - name: the require packages carry no AST tooling
+        run: |
+          for pkg in ./pkg/focus/require ./pkg/golden/require; do
+            if go list -deps "$pkg" | grep -qE '^go/(ast|parser|token)$'; then
+              echo "::error::$pkg pulls in Go AST tooling"
+              go list -deps "$pkg" | grep -E '^go/(ast|parser|token)$'
+              exit 1
+            fi
+          done
 
       # The AST check states the whole boundary, not just the CLI half: only
       # the standard library, the Stellar SDK, lens and this module itself may

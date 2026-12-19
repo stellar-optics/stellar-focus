@@ -31,9 +31,6 @@ import (
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
-// Version is the build version, overridden at release time via ldflags.
-var Version = "dev"
-
 // currentRetryConfig is the retry policy applied by default when creating network sources.
 var currentRetryConfig = capture.DefaultRetryConfig
 
@@ -154,18 +151,6 @@ func NewRootCmdForTest(extra ...*cobra.Command) *cobra.Command {
 	root := newRootCmd(os.Stdout, os.Stderr)
 	root.AddCommand(extra...)
 	return root
-}
-
-func newVersionCmd(stdout io.Writer) *cobra.Command {
-	return &cobra.Command{
-		Use:   "version",
-		Short: "Print the focus version",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			_, err := fmt.Fprintln(stdout, Version)
-			return err
-		},
-	}
 }
 
 // newEncodeCmd builds the command that turns a raw XDR payload into a
