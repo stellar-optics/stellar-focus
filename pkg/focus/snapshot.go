@@ -143,6 +143,7 @@ func AssertFailureSnapshot(t TB, name string, fn func(TB), opts ...SnapshotOptio
 	}
 
 	recorder := &recordingTB{name: t.Name()}
+	defer recorder.runCleanups()
 	fn(recorder)
 	if len(recorder.messages) == 0 {
 		t.Errorf("AssertFailureSnapshot: %q reported no failure", name)
@@ -268,6 +269,7 @@ func (c snapshotConfig) updating() bool {
 type recordingTB struct {
 	name     string
 	messages []string
+	tbLifecycle
 }
 
 // Helper implements TB.
@@ -286,6 +288,13 @@ func (r *recordingTB) Fatalf(format string, args ...any) {
 
 // Name implements TB.
 func (r *recordingTB) Name() string { return r.name }
+
+// Cleanup implements TB. Cleanups run when AssertFailureSnapshot returns,
+// after the snapshot text has been captured.
+func (r *recordingTB) Cleanup(fn func()) { r.cleanup(fn) }
+
+// TempDir implements TB, creating a directory removed by that cleanup.
+func (r *recordingTB) TempDir() string { return r.tempDir(r.Fatalf) }
 
 // Output joins the recorded messages in report order.
 func (r *recordingTB) Output() string {

@@ -15,6 +15,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
@@ -28,13 +30,29 @@ import (
 const (
 	NetworkTestnet = "testnet"
 	NetworkMainnet = "mainnet"
+	NetworkLocal   = "local"
 	NetworkCustom  = "custom"
 )
+
+// LocalNetworkPassphrase is the passphrase a stellar/quickstart standalone
+// network signs with.
+const LocalNetworkPassphrase = "Standalone Network ; February 2017"
+
+// NormalizeNetwork maps network aliases to the name focus records. The
+// Quickstart alias "standalone" is stored and displayed as "local", so a
+// capture made with either spelling is recognised as an ephemeral network.
+func NormalizeNetwork(name string) string {
+	if name == "standalone" {
+		return NetworkLocal
+	}
+	return name
+}
 
 // DefaultEndpoints maps a network name to its public RPC endpoint.
 var DefaultEndpoints = map[string]string{
 	NetworkTestnet: "https://soroban-testnet.stellar.org",
 	NetworkMainnet: "https://mainnet.sorobanrpc.com",
+	NetworkLocal:   "http://localhost:8000/rpc",
 }
 
 // DefaultHorizonEndpoints maps a network name to its public Horizon
@@ -46,6 +64,7 @@ var DefaultEndpoints = map[string]string{
 var DefaultHorizonEndpoints = map[string]string{
 	NetworkTestnet: "https://horizon-testnet.stellar.org",
 	NetworkMainnet: "https://horizon.stellar.org",
+	NetworkLocal:   "http://localhost:8000",
 }
 
 // ErrNotFound is returned when the requested item is not on the network, or
@@ -155,7 +174,7 @@ func resolvePassphrase(ctx context.Context, src Source) (string, error) {
 			return passphrase, nil
 		}
 	}
-	return golden.PassphraseFor(src.Network()), nil
+	return golden.PassphraseFor(NormalizeNetwork(src.Network())), nil
 }
 
 // WithPassphrase binds a source to an explicit network passphrase.
@@ -450,7 +469,7 @@ func Capture(ctx context.Context, src Source, records []Record, now time.Time) (
 		}
 	}
 	for _, r := range records {
-		provenance := golden.NewProvenance(src.Network(), src.Endpoint(), r.Ledger, r.TxHash, now)
+		provenance := golden.NewProvenance(NormalizeNetwork(src.Network()), src.Endpoint(), r.Ledger, r.TxHash, now)
 		provenance.NetworkPassphrase = passphrase
 		provenance.Anonymized = r.Anonymized
 		provenance.SignaturesMasked = r.SignaturesMasked
@@ -814,16 +833,43 @@ func ledgerBatchEntry(record Record, sequence uint32) (LedgerBatchEntry, error) 
 	}, nil
 }
 
+// localEndpoints returns the RPC and Horizon URLs of a local Quickstart
+// network. FOCUS_LOCAL_HOST overrides the host (or the whole base URL) so a
+// container on another host or port can be reached without passing both
+// --rpc-url and --passphrase on every invocation.
+func localEndpoints() (string, string) {
+	host := strings.TrimSpace(os.Getenv("FOCUS_LOCAL_HOST"))
+	if host == "" {
+		return DefaultEndpoints[NetworkLocal], DefaultHorizonEndpoints[NetworkLocal]
+	}
+	host = strings.TrimRight(host, "/")
+	switch {
+	case strings.Contains(host, "://"):
+		return host + "/rpc", host
+	case strings.Contains(host, ":"):
+		base := "http://" + host
+		return base + "/rpc", base
+	default:
+		base := "http://" + host + ":8000"
+		return base + "/rpc", base
+	}
+}
+
 // ResolveEndpoint picks the URL for a network, honouring an explicit
 // override.
 func ResolveEndpoint(network, override string) (string, error) {
 	if override != "" {
 		return override, nil
 	}
+	network = NormalizeNetwork(network)
+	if network == NetworkLocal {
+		rpc, _ := localEndpoints()
+		return rpc, nil
+	}
 	url, ok := DefaultEndpoints[network]
 	if !ok {
 		return "", fmt.Errorf(
-			"unknown network %q; use testnet or mainnet, or give an explicit --rpc-url", network)
+			"unknown network %q; use testnet, mainnet or local, or give an explicit --rpc-url", network)
 	}
 	return url, nil
 }
@@ -834,10 +880,15 @@ func ResolveHorizonEndpoint(network, override string) (string, error) {
 	if override != "" {
 		return override, nil
 	}
+	network = NormalizeNetwork(network)
+	if network == NetworkLocal {
+		_, horizon := localEndpoints()
+		return horizon, nil
+	}
 	url, ok := DefaultHorizonEndpoints[network]
 	if !ok {
 		return "", fmt.Errorf(
-			"unknown network %q; use testnet or mainnet, or give an explicit --rpc-url", network)
+			"unknown network %q; use testnet, mainnet or local, or give an explicit --rpc-url", network)
 	}
 	return url, nil
 }

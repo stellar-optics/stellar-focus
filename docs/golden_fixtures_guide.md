@@ -86,7 +86,7 @@ import (
 )
 
 func TestPaymentEnvelope(t *testing.T) {
-    g := golden.New(t, "testdata")
+    g := golden.New(t, golden.WithDir("testdata"))
 
     // got is whatever your generator or system under test produced
     gotEnvelope := BuildTestPayment()
@@ -96,7 +96,7 @@ func TestPaymentEnvelope(t *testing.T) {
 }
 ```
 
-If the golden file does not exist, `g.Assert` creates it automatically on the first run.
+If the golden file does not exist, `g.Assert` fails and names the command that records it: `go test ./... -focus.update`.
 
 ### 2. Table-Driven Fixture Assertion: `golden.AssertAll`
 
@@ -104,7 +104,7 @@ When testing a suite of variants or protocol edge cases:
 
 ```go
 func TestTransactionVariants(t *testing.T) {
-    g := golden.New(t, "testdata/variants")
+    g := golden.New(t, golden.WithDir("testdata/variants"))
 
     cases := []golden.Case{
         {
@@ -175,6 +175,25 @@ For large transaction streams or Soroban contract states with thousands of event
 - Assertions find a compressed fixture under its usual name, so compressing a repository's fixtures needs no test changes.
 - Compression is deterministic: the same content always produces the same bytes, so a re-record does not churn.
 - Normalizes CRLF and LF across Windows, macOS, and Linux to maintain byte-identical results.
+
+#### Automatic compression of large fixtures
+
+Pass `golden.WithAutoCompress(thresholdBytes, codec)` when constructing a
+suite to write fixtures larger than the threshold in compressed form and remove
+a stale uncompressed sibling. The default is off. A threshold around 1 MiB is
+a good default for most repositories, and `golden.AutoCompressZstd` is the
+recommended codec for large XDR-heavy JSON:
+
+```go
+g := golden.New(t,
+	golden.WithAutoCompress(1<<20, golden.AutoCompressZstd),
+)
+```
+
+Lookups find either form, so fixtures can be compressed over time without
+changing assertions. `focus lint --max-uncompressed 1MB` warns about
+uncompressed fixtures above the threshold. Compression is deterministic, so
+re-recording an unchanged fixture produces identical bytes.
 
 ### Schema Validation
 Ensure all stored fixtures adhere to the specification:

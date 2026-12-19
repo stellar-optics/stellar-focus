@@ -2,8 +2,10 @@ package fuzz_test
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -154,7 +156,7 @@ func FuzzGoldenDeserializer(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, data []byte) {
-		for _, format := range []golden.Format{golden.JSON, golden.YAML, golden.Text} {
+		for _, format := range []golden.Format{golden.JSON, golden.YAML, golden.Text, golden.TOML, golden.Compact} {
 			serializer, err := golden.SerializerFor(format)
 			if err != nil {
 				t.Fatalf("SerializerFor(%q) error = %v", format, err)
@@ -163,9 +165,10 @@ func FuzzGoldenDeserializer(f *testing.F) {
 			if err != nil {
 				continue
 			}
-			// A document that reads has to write: if the encoder disagrees
-			// with the decoder that accepted it, the package could store a
-			// fixture it can never load back.
+			// A document that reads has to write, and write has to read back
+			// to the same fixture: if the encoder disagrees with the decoder
+			// that accepted it, the package could store a fixture it can never
+			// load back.
 			encoded, err := serializer.Marshal(fixture)
 			if err != nil {
 				t.Fatalf("%s: Marshal() after a successful Unmarshal() error = %v", format, err)
@@ -173,6 +176,103 @@ func FuzzGoldenDeserializer(f *testing.F) {
 			if len(encoded) == 0 {
 				t.Fatalf("%s: Marshal() returned no bytes for a fixture it read", format)
 			}
+			roundTripped, err := serializer.Unmarshal(encoded)
+			if err != nil {
+				t.Fatalf("%s: Unmarshal(Marshal(fixture)) error = %v", format, err)
+			}
+			if !fixturesEquivalent(t, fixture, roundTripped) {
+				t.Fatalf("%s: round trip changed the fixture", format)
+			}
+		}
+	})
+}
+
+// fixturesEquivalent compares the fields that make two fixtures the same data;
+// whitespace and key order in the decoded rendering do not matter.
+func fixturesEquivalent(t *testing.T, a, b *golden.Fixture) bool {
+	t.Helper()
+	if a.Format != b.Format || a.Type != b.Type || a.XDR != b.XDR || a.Description != b.Description {
+		return false
+	}
+	var decA, decB any
+	if len(a.Decoded) > 0 {
+		if err := json.Unmarshal(a.Decoded, &decA); err != nil {
+			return false
+		}
+	}
+	if len(b.Decoded) > 0 {
+		if err := json.Unmarshal(b.Decoded, &decB); err != nil {
+			return false
+		}
+	}
+	if !reflect.DeepEqual(decA, decB) {
+		return false
+	}
+	if (a.Captured == nil) != (b.Captured == nil) {
+		return false
+	}
+	if a.Captured != nil && !reflect.DeepEqual(*a.Captured, *b.Captured) {
+		return false
+	}
+	return true
+}
+
+// FuzzCompressedReadFile writes the fuzz input to a file and asks ReadFile to
+// decompress it. Malformed compressed data and oversized output are errors;
+// panics, hangs and unbounded allocations are failures.
+func FuzzCompressedReadFile(f *testing.F) {
+	f.Setenv(golden.MaxFixtureBytesEnv, "1048576")
+	seedFixture := []byte(`{"format":"focus/v1","type":"TransactionEnvelope","xdr":"AAAA"}`)
+	dir := f.TempDir()
+	for _, format := range []golden.Format{golden.JSON} {
+		serializer, err := golden.SerializerFor(format)
+		if err != nil {
+			f.Fatalf("SerializerFor() error = %v", err)
+		}
+		seed, err := serializer.Unmarshal(seedFixture)
+		if err != nil {
+			f.Fatalf("seed Unmarshal() error = %v", err)
+		}
+		encoded, err := serializer.Marshal(seed)
+		if err != nil {
+			f.Fatalf("seed Marshal() error = %v", err)
+		}
+		for _, suffix := range []string{golden.GzipSuffix, golden.ZstdSuffix} {
+			path := filepath.Join(dir, "seed.golden.json"+suffix)
+			if err := golden.WriteFile(path, encoded); err != nil {
+				f.Fatalf("WriteFile(%s) error = %v", suffix, err)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				f.Fatalf("ReadFile(%s) error = %v", suffix, err)
+			}
+			f.Add(raw)
+		}
+	}
+	f.Add([]byte{})
+	f.Add([]byte{0x1f, 0x8b})
+	f.Add([]byte{0x28, 0xb5, 0x2f, 0xfd})
+	// A seed that expands past the limit set above.
+	bomb := filepath.Join(dir, "bomb.golden.json"+golden.GzipSuffix)
+	if err := golden.WriteFile(bomb, make([]byte, 4<<20)); err != nil {
+		f.Fatalf("WriteFile() error = %v", err)
+	}
+	raw, err := os.ReadFile(bomb)
+	if err != nil {
+		f.Fatalf("ReadFile() error = %v", err)
+	}
+	f.Add(raw)
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		path := filepath.Join(t.TempDir(), "input.golden.json")
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatalf("writing input: %v", err)
+		}
+		out, err := golden.ReadFile(path)
+		// Plain files are read as they are; only what decompression adds is
+		// bounded. Rejecting bad input is the pass.
+		if err == nil && len(out) > len(data) && len(out) > 1<<20 {
+			t.Fatalf("ReadFile() expanded %d bytes to %d, past the 1 MiB limit", len(data), len(out))
 		}
 	})
 }
@@ -224,6 +324,22 @@ func TestGoldenSeedsInitializeTheFuzzHarness(t *testing.T) {
 				continue
 			}
 			valid[seed.Format]++
+		case strings.HasPrefix(seed.Name, "multidoc/"):
+			// A multi-document seed is valid input for LoadAll even though
+			// single-document Unmarshal rejects it.
+			path := filepath.Join(t.TempDir(), "stream.golden.yaml")
+			if writeErr := os.WriteFile(path, seed.Data, 0o600); writeErr != nil {
+				t.Errorf("seed %s: writing stream: %v", seed.Name, writeErr)
+				continue
+			}
+			fixtures, loadErr := golden.LoadAll(path)
+			if loadErr != nil {
+				t.Errorf("seed %s: LoadAll() error = %v", seed.Name, loadErr)
+				continue
+			}
+			if len(fixtures) < 2 {
+				t.Errorf("seed %s: LoadAll() returned %d fixtures, want 2", seed.Name, len(fixtures))
+			}
 		case strings.HasPrefix(seed.Name, "corrupt/"):
 			if err == nil {
 				t.Errorf("seed %s is named corrupt but deserialized", seed.Name)
@@ -293,39 +409,4 @@ func ExampleCorpus() {
 		}
 	}
 	// Output:
-}
-
-// FuzzCompressedReadFile feeds arbitrary bytes, including truncated and
-// hostile gzip and zstd streams, to the fixture reader. An error is the pass;
-// a panic, a hang or an allocation past the decompression limit is not, and
-// the limit is kept small so a bomb the engine finds shows up as a failure
-// rather than as an OOM.
-func FuzzCompressedReadFile(f *testing.F) {
-	f.Setenv(golden.MaxFixtureBytesEnv, "1048576")
-	dir := f.TempDir()
-	for i, content := range [][]byte{[]byte("{}"), make([]byte, 4<<20)} {
-		for _, suffix := range []string{"", golden.GzipSuffix, golden.ZstdSuffix} {
-			path := filepath.Join(dir, "seed"+string(rune('a'+i))+".golden.json"+suffix)
-			if err := golden.WriteFile(path, content); err != nil {
-				f.Fatalf("WriteFile() error = %v", err)
-			}
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				f.Fatal(err)
-			}
-			f.Add(raw)
-		}
-	}
-
-	f.Fuzz(func(t *testing.T, data []byte) {
-		path := filepath.Join(t.TempDir(), "fuzz.golden.json")
-		if err := os.WriteFile(path, data, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		out, err := golden.ReadFile(path)
-		// Plain files are read as they are; only what decompression adds is bounded.
-		if err == nil && len(out) > len(data) && len(out) > 1<<20 {
-			t.Fatalf("ReadFile() expanded %d bytes to %d, past the 1 MiB limit", len(data), len(out))
-		}
-	})
 }

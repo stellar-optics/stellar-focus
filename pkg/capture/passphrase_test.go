@@ -53,7 +53,7 @@ func TestCaptureLeavesAnUnknownNetworkPassphraseEmpty(t *testing.T) {
 	t.Parallel()
 
 	const hash = capturedHash
-	fake := fakesource.New("standalone", "http://localhost:8000/rpc")
+	fake := fakesource.New("private", "http://localhost:8000/rpc")
 	fake.Transactions = sourceWithTransaction(t, hash).Transactions
 	src := silentSource{fake}
 
@@ -70,7 +70,7 @@ func TestWithPassphraseStampsAnExplicitPassphrase(t *testing.T) {
 	t.Parallel()
 
 	const hash = capturedHash
-	fake := fakesource.New("standalone", "http://localhost:8000/rpc")
+	fake := fakesource.New("private", "http://localhost:8000/rpc")
 	fake.Transactions = sourceWithTransaction(t, hash).Transactions
 	src := capture.WithPassphrase(silentSource{fake}, standalonePassphrase)
 

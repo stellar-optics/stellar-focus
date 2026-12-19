@@ -15,6 +15,10 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
+// MaxDecompressedFixtureBytes is the default for MaxFixtureBytes, the most a
+// compressed fixture may expand to.
+const MaxDecompressedFixtureBytes = 64 << 20 // 64 MiB
+
 // GzipSuffix marks a gzipped golden file, e.g. envelope.golden.json.gz.
 const GzipSuffix = ".gz"
 
@@ -84,7 +88,7 @@ func suffixCompression(path string) compression {
 // expand to gigabytes, so decompression stops here instead of exhausting the
 // memory of whatever runs lint or verify. The FOCUS_MAX_FIXTURE_BYTES
 // environment variable overrides it.
-var MaxFixtureBytes int64 = 256 << 20
+var MaxFixtureBytes int64 = MaxDecompressedFixtureBytes
 
 // MaxFixtureBytesEnv names the environment variable that overrides
 // MaxFixtureBytes, in bytes.
@@ -346,3 +350,17 @@ func zstdBytes(data []byte) ([]byte, error) {
 // compressedTwinSuffixes are the storage forms Assert looks for when the plain
 // fixture it was asked for does not exist.
 var compressedTwinSuffixes = []string{GzipSuffix, ZstdSuffix}
+
+// compressPath returns the path for a compressed fixture based on the codec.
+// For "zstd" it returns the path with .zst suffix, for "gzip" it returns
+// the path with .gz suffix.
+func compressPath(path string, codec AutoCompressCodec) string {
+	switch codec {
+	case AutoCompressZstd:
+		return path + ZstdSuffix
+	case AutoCompressGzip:
+		return path + GzipSuffix
+	default:
+		return path
+	}
+}
