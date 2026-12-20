@@ -664,6 +664,9 @@ type LedgerRangeOptions struct {
 	Backoff time.Duration
 	// KeepEndpoint records the endpoint verbatim instead of redacting it.
 	KeepEndpoint bool
+	// WithMeta also records each ledger's LedgerCloseMeta, which needs a
+	// source that implements LedgerMetaSource.
+	WithMeta bool
 }
 
 // recordedEndpoint returns the endpoint to store in provenance. Credentials

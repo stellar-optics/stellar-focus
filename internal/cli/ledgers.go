@@ -129,7 +129,7 @@ ledger-<seq>.header.xdr in that directory instead of the network, and
 			}
 
 			return writeFixtures(ctx, src, []capture.Record{record},
-				cfg.outDir(), cfg.prefix(), cfg.force(), false, capture.Sanitizer{}, stdout)
+				cfg.outDir(), cfg.prefix(), cfg.force(), false, capture.Sanitizer{}, cfg.keepEndpoint(), stdout)
 		},
 	}
 }
@@ -195,10 +195,11 @@ can re-check large fixtures against local dumps instead of a public RPC.`,
 			}
 
 			bundle, err := capture.CaptureLedgerRangeWithOptions(ctx, src, from, to, capture.LedgerRangeOptions{
-				Interval: rate,
-				Retries:  cfg.maxRetries(),
-				Backoff:  cfg.retryDelay(),
-				WithMeta: withMeta,
+				Interval:     rate,
+				Retries:      cfg.maxRetries(),
+				Backoff:      cfg.retryDelay(),
+				WithMeta:     withMeta,
+				KeepEndpoint: cfg.keepEndpoint(),
 			})
 			if err != nil {
 				return notFoundHint(err, cfg)
@@ -225,7 +226,7 @@ can re-check large fixtures against local dumps instead of a public RPC.`,
 				}
 			}
 			if err := writeFixtures(ctx, src, records,
-				cfg.outDir(), cfg.prefix(), cfg.force(), false, capture.Sanitizer{}, stdout); err != nil {
+				cfg.outDir(), cfg.prefix(), cfg.force(), false, capture.Sanitizer{}, cfg.keepEndpoint(), stdout); err != nil {
 				return err
 			}
 
