@@ -645,7 +645,11 @@ func TestGoldenWithFormatMovesTheSuffix(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := golden.New(faketb.New(), tc.opts...).Path("env"); got != tc.want {
+			got, err := golden.New(faketb.New(), tc.opts...).Path("env")
+			if err != nil {
+				t.Fatalf("Path(env) error = %v", err)
+			}
+			if got != tc.want {
 				t.Errorf("Path(env) = %q, want %q", got, tc.want)
 			}
 		})
@@ -1062,13 +1066,19 @@ func TestWithCompactOption(t *testing.T) {
 
 	tb := faketb.New()
 	g := golden.New(tb, golden.WithCompact(true))
-	path := g.Path("testcase")
+	path, err := g.Path("testcase")
+	if err != nil {
+		t.Fatalf("Path(testcase) error = %v", err)
+	}
 	if !strings.HasSuffix(path, ".min.json") {
 		t.Errorf("Path with WithCompact(true) = %q, want ending with .min.json", path)
 	}
 
 	g2 := golden.New(tb, golden.WithCompact(true), golden.WithCompact(false))
-	path2 := g2.Path("testcase")
+	path2, err := g2.Path("testcase")
+	if err != nil {
+		t.Fatalf("Path(testcase) error = %v", err)
+	}
 	if !strings.HasSuffix(path2, ".golden.json") {
 		t.Errorf("Path with WithCompact(false) = %q, want ending with .golden.json", path2)
 	}

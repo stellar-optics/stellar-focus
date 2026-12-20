@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"github.com/stellar-optics/stellar-focus/internal/atomicwrite"
 )
 
 // fuzzSeedHeader is the first line Go's fuzzing engine writes in a corpus
@@ -57,7 +59,7 @@ func ExportToFuzzCorpus(goldenDir, fuzzTargetDir string) (int, error) {
 		seen[seedName] = true
 
 		seed := fmt.Appendf(nil, "%s\n[]byte(%s)\n", fuzzSeedHeader, strconv.Quote(string(payload)))
-		if err := os.WriteFile(filepath.Join(fuzzTargetDir, seedName), seed, 0o600); err != nil {
+		if err := atomicwrite.WriteFile(filepath.Join(fuzzTargetDir, seedName), seed, 0o644); err != nil {
 			return written, fmt.Errorf("writing fuzz seed %s: %w", seedName, err)
 		}
 		written++

@@ -70,6 +70,6 @@ func (g *Golden) Assert(name string, actual focus.Value) bool {
 }
 
 // Path returns the file a given name maps to, as golden.Golden.Path does.
-func (g *Golden) Path(name string) string {
+func (g *Golden) Path(name string) (string, error) {
 	return g.g.Path(name)
 }
