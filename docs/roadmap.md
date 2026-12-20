@@ -255,12 +255,17 @@ Known limits, stated plainly:
   wall clock on a diagnostic event, so a stream is placed in time by the ledger
   it was applied in and that ledger's close time, which a test supplies from
   capture provenance, rather than by a timestamp on each event.
-- **Authorization signatures are not verified.** `AssertContractAuthValid`
-  checks the structure and identity of an authorization — who authorized
-  which call — from the envelope the test already holds. What a signature
-  signs derives from the network passphrase, which an offline assertion is
-  not given, so the nonce and expiration ledger are shown for a test to pin
-  rather than checked here.
+- **`AssertContractAuthValid` does not verify signatures.** It checks the
+  structure and identity of an authorization — who authorized which call —
+  from the envelope the test already holds, without the network passphrase,
+  so the nonce and expiration ledger are shown for a test to pin rather than
+  checked there. `AssertSorobanAuthSignaturesValid` is handed the passphrase
+  and verifies the cryptography instead: that the named account's own key
+  signed exactly that nonce, expiration ledger and invocation tree, on that
+  network. It recognizes the Soroban example and test "account" contracts'
+  signature convention (a vector of `{public_key, signature}` maps); a
+  custom account contract with its own convention is reported as
+  unrecognized rather than guessed at.
 - **The library API is not frozen.** Expect breaking changes before v1.0.
 
 ## Near term

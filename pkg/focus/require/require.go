@@ -465,6 +465,13 @@ func SorobanResources(t focus.TB, envelope focus.Value, maxInstructions uint32, 
 	focus.AssertSorobanResources(fatal(t), envelope, maxInstructions, readBytes, writeBytes)
 }
 
+// SorobanAuthSignaturesValid is focus.AssertSorobanAuthSignaturesValid,
+// stopping the test on failure.
+func SorobanAuthSignaturesValid(t focus.TB, envelope focus.Value, networkPassphrase string, ledger uint32, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertSorobanAuthSignaturesValid(fatal(t), envelope, networkPassphrase, ledger, opts...)
+}
+
 // InvokeHostFunctionArgs is focus.AssertInvokeHostFunctionArgs, stopping the test on failure.
 func InvokeHostFunctionArgs(t focus.TB, op xdr.Operation, wantContractID, wantFunction string, wantArgs []any, opts ...focus.Option) {
 	t.Helper()
