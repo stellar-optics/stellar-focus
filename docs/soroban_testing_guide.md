@@ -213,3 +213,16 @@ Check out [`examples/soroban_test.go`](../examples/soroban_test.go) to see a com
 ```sh
 go test -v ./examples/...
 ```
+
+## Step 7: Simulated Auth, Fee Floor, and Restore
+
+Simulation results (from `pkg/simulate` or captured RPC responses) can be asserted without re-simulating:
+
+```go
+focus.AssertSimulatedAuth(t, sim, "G...", focus.ContractCall{Contract: "C...", Function: "transfer"})
+focus.AssertSimulatedMinResourceFeeBelow(t, sim, 500_000)
+focus.AssertRestoreRequired(t, sim) // or AssertNoRestoreRequired
+focus.AssertSimulatedWrites(t, sim, expectedLedgerKey)
+```
+
+These check shapes/budgets (not exact volatile snapshots). Auth shape is exact because signer changes are breaking.

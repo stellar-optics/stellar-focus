@@ -220,6 +220,14 @@ func Simulate(ctx context.Context, src SimulationSource, req protocol.SimulateTr
 	return simulation, nil
 }
 
+// SimulationResponse returns the underlying RPC response.
+func (s *Simulation) SimulationResponse() *protocol.SimulateTransactionResponse {
+	if s == nil {
+		return nil
+	}
+	return s.Resp
+}
+
 // Records splits the response into capture records, one per XDR payload, so
 // each can become its own fixture.
 //

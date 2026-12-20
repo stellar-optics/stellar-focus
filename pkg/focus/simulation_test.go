@@ -6,6 +6,7 @@ import (
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 	rpcproto "github.com/stellar/go-stellar-sdk/protocols/rpc"
+	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
 	"github.com/stellar-optics/stellar-focus/internal/faketb"
@@ -246,6 +247,53 @@ func TestAssertSimulationResourcesWithinResponseProblems(t *testing.T) {
 // TestPreflightSimulationAssertions covers the assertions that read the result
 // of a preflight simulation: a simulation the host rejected, a return value
 // that is not the one expected, and an instruction budget that was blown.
+
+func TestAssertSimulatedAuthFeeRestoreAndWrites(t *testing.T) {
+	contractID := xdr.Hash{9, 9, 9}
+	contractIDBytes := contractID[:]
+	contractStr, _ := strkey.Encode(strkey.VersionByteContract, contractIDBytes)
+	fn := xdr.ScSymbol("transfer")
+	contract := xdr.ScAddress{Type: xdr.ScAddressTypeScAddressTypeContract, ContractId: (*xdr.ContractId)(&contractID)}
+	invoke := xdr.InvokeContractArgs{ContractAddress: contract, FunctionName: fn}
+	body := xdr.SorobanAuthorizedInvocation{Function: xdr.SorobanAuthorizedFunction{Type: xdr.SorobanAuthorizedFunctionTypeSorobanAuthorizedFunctionTypeContractFn, ContractFn: &invoke}}
+	root := xdr.SorobanAuthorizationEntry{RootInvocation: body}
+	addr := mustAccountID(t, testSource)
+	scAddr := xdr.ScAddress{Type: xdr.ScAddressTypeScAddressTypeAccount, AccountId: &addr}
+	root.Credentials = xdr.SorobanCredentials{Type: xdr.SorobanCredentialsTypeSorobanCredentialsAddress, Address: &xdr.SorobanAddressCredentials{Address: scAddr, Nonce: 1, SignatureExpirationLedger: 2, Signature: xdr.ScVal{Type: xdr.ScValTypeScvVoid}}}
+
+	lk := xdr.LedgerKey{Type: xdr.LedgerEntryTypeAccount, Account: &xdr.LedgerKeyAccount{AccountId: mustAccountID(t, testSource)}}
+	fp := xdr.LedgerFootprint{ReadWrite: []xdr.LedgerKey{lk}}
+	td := xdr.SorobanTransactionData{Resources: xdr.SorobanResources{Footprint: fp}}
+	sim := &simulate.SimulateResult{MinResourceFee: 123, Auth: []xdr.SorobanAuthorizationEntry{root}, TransactionData: &td, Footprint: &fp}
+
+	tb := faketb.New()
+	if !focus.AssertSimulatedMinResourceFeeBelow(tb, sim, 124) {
+		t.Fatalf("min fee: %s", tb.Output())
+	}
+	tb = faketb.New()
+	if focus.AssertSimulatedMinResourceFeeBelow(tb, sim, 123) {
+		t.Fatal("expected fail")
+	}
+	tb = faketb.New()
+	if !focus.AssertNoRestoreRequired(tb, sim) {
+		t.Fatalf("no restore: %s", tb.Output())
+	}
+	sim2 := *sim
+	sim2.RestorePreamble = &simulate.RestorePreamble{MinResourceFee: 1}
+	tb = faketb.New()
+	if !focus.AssertRestoreRequired(tb, &sim2) {
+		t.Fatalf("restore: %s", tb.Output())
+	}
+	tb = faketb.New()
+	if !focus.AssertSimulatedAuth(tb, &simulate.SimulateResult{Auth: []xdr.SorobanAuthorizationEntry{root}, MinResourceFee: 1}, testSource, focus.ContractCall{Contract: contractStr, Function: "transfer"}) {
+		t.Fatalf("auth: %s", tb.Output())
+	}
+	tb = faketb.New()
+	if !focus.AssertSimulatedWrites(tb, &simulate.SimulateResult{MinResourceFee: 1, Footprint: &fp, TransactionData: &td}, lk) {
+		t.Fatalf("writes: %s", tb.Output())
+	}
+}
+
 func TestPreflightSimulationAssertions(t *testing.T) {
 	t.Parallel()
 

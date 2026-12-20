@@ -148,3 +148,18 @@ func (s *Source) SimulateTransaction(
 	}
 	return resp, nil
 }
+
+// Events implements capture.EventSource.
+func (s *Source) Events(ctx context.Context, filter protocol.EventFilter, startLedger, endLedger uint32) ([]capture.EventRecord, error) {
+	s.mu.Lock()
+	s.Calls++
+	s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.Err != nil {
+		return nil, s.Err
+	}
+	// return empty by default; tests can populate by overriding via embedding not needed.
+	return nil, nil
+}

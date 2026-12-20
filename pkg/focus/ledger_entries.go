@@ -426,6 +426,11 @@ func sanitiseChange(ch xdr.LedgerEntryChange) (ledgerChange, bool) {
 // cannot.
 func resolveLedgerKey(t TB, assertion string, v Value) (ledgerKey, bool) {
 	t.Helper()
+	return resolveLedgerKeyArg(t, assertion, "key", v)
+}
+
+func resolveLedgerKeyArg(t TB, assertion, arg string, v Value) (ledgerKey, bool) {
+	t.Helper()
 
 	var (
 		out ledgerKey
@@ -453,7 +458,7 @@ func resolveLedgerKey(t TB, assertion string, v Value) (ledgerKey, bool) {
 		return ledgerKey{}, false
 	}
 	if err != nil {
-		t.Errorf("%s: key could not be read: %v", assertion, err)
+		t.Errorf("%s: %s could not be read: %v", assertion, arg, err)
 		return ledgerKey{}, false
 	}
 	return out, true
