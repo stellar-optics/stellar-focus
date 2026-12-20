@@ -77,6 +77,7 @@ const (
 	keyFilter       = "filter"
 	keyDriftedOnly  = "drifted-only"
 	keyIncludeLocal = "include-local"
+	keyChangedSince = "changed-since"
 	keyVerifyCache  = "verify-cache"
 	keyMinOps       = "min-ops"
 	keyOnlySoroban  = "only-soroban"
@@ -317,11 +318,14 @@ func (c *config) bindVerifyFlags(cmd *cobra.Command) {
 		"only re-check fixtures that previously drifted or could not be checked")
 	flags.Bool(keyIncludeLocal, false,
 		"also verify fixtures captured from an ephemeral local network")
+	flags.String(keyChangedSince, "",
+		"only check fixtures that changed since this git ref (e.g. origin/main, HEAD~5); falls back to a full verify outside a git work tree")
 
 	c.bind(flags, keySince)
 	c.bind(flags, keyFilter)
 	c.bind(flags, keyDriftedOnly)
 	c.bind(flags, keyIncludeLocal)
+	c.bind(flags, keyChangedSince)
 }
 
 // bindBatchFlags declares the flags a batch capture accepts.
@@ -588,6 +592,12 @@ func (c *config) filter() string {
 // that previously drifted or could not be checked.
 func (c *config) driftedOnly() bool {
 	return c.v.GetBool(keyDriftedOnly)
+}
+
+// changedSince is the git ref --changed-since narrows a verify run to, or
+// the empty string when the flag was not given.
+func (c *config) changedSince() string {
+	return strings.TrimSpace(c.v.GetString(keyChangedSince))
 }
 
 // verifyCachePath is where the verify command keeps what its last run found.
