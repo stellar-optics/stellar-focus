@@ -155,6 +155,8 @@ precedence.`,
 		newDoctorCmd(cfg, stdout),
 		newStatsCmd(stdout),
 		newCacheCmd(cfg, stdout),
+		newMigrateCmd(stdout, stderr),
+		newDiffCmd(stdout),
 	)
 	return root
 }
