@@ -165,6 +165,57 @@ focus golden resolve --candidate updates/ testdata/
 
 ---
 
+## Semantic Comparison with `focus diff`
+
+`focus diff` compares two fixtures, or two directories of them, over their
+*decoded* XDR trees rather than the raw file bytes, so a reviewer sees only
+the fields that actually changed instead of every formatting or field-order
+difference a re-capture can introduce:
+
+```sh
+focus diff testdata/payment.golden.json updates/payment.golden.json
+focus diff testdata/ updates/               # directories, matched by file name
+focus diff testdata/ updates/ --json        # structured output for tooling
+focus diff testdata/ updates/ --ignore-path Decoded.V1.Tx.SeqNum
+```
+
+`--ignore-path` may be repeated; a difference is dropped when its path
+contains any of the given substrings, which is the way to silence a
+volatile field (a timestamp, a sequence number) that changes on every
+capture without it ever meaning anything to review. Exit code `0` means no
+unignored differences, `2` means at least one was found — the same
+convention `focus verify` uses — so the command can gate CI, and `1` means
+the command itself failed (an unreadable path, for instance).
+
+---
+
+## Format Versioning and `focus migrate`
+
+Every golden fixture carries a `format` field (`golden.FormatVersion`,
+currently `focus/v1`) identifying its on-disk layout. A reader accepts the
+current version and exactly one version back (N-1) — today that is the
+implicit version a fixture written before the `format` field existed
+carries, which unmarshals as an empty string — logging a warning rather than
+failing. Anything older than that is rejected with an error pointing here.
+
+Run `focus migrate` to clear the warning, or to recover a fixture that is
+too old to read at all:
+
+```sh
+focus migrate testdata/          # upgrade every fixture under testdata/
+focus migrate --dry-run testdata/  # report what would change; write nothing
+```
+
+Migrating is idempotent — a fixture already at the current version is left
+untouched — so it is always safe to run over a directory where only some
+fixtures are stale, and safe to run twice.
+
+See `pkg/golden/versioning.go` for the migration registry: each future
+format change registers one `Migration` there, and the reader's N-1 window,
+`focus migrate` and this guide all follow from that one registration.
+
+---
+
 ## Compression (`.golden.json.gz` / `.golden.json.zst`) & Schema Validation
 
 ### Compressed Fixtures
