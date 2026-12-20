@@ -68,6 +68,8 @@ pkg/focus/
   spec.go             contract specifications: field names, and ContractSpec
   traps.go            contract traps and the host diagnostics that explain them
   constructor.go      deployment state and owner binding (__constructor)
+  contract_address.go contract address derivation and deployment address checks
+  values.go           Operation and ScVal, for building assertion arguments
   diagnostic_order.go diagnostic stream order and timelines
   simulation.go       simulated resource budget assertions
   fees.go             consumed and refundable fee assertions
@@ -1168,7 +1170,9 @@ adapter's error is byte-identical to what the direct assertion reports to
 `focus assert <tx-xdr>` is a terminal assistant that turns a transaction
 someone already has into the assertions describing it: it decodes the base64
 with lens, offers one suggestion per field the transaction carries, and
-prints the kept ones as paste-ready Go (`cmd/focus/interactive.go`).
+prints the kept ones as paste-ready Go (`cmd/focus/interactive.go`). The
+per-operation suggestions, and those read from `--result` and `--meta`, are in
+`cmd/focus/candidates.go`.
 
 What it promises:
 
@@ -1179,9 +1183,10 @@ What it promises:
   summary the assertions compare against, optional fields (memo, fee-bump
   wrapper, time and ledger bounds) are offered only when the transaction
   carries them, and `--var` names the generated variable. Every suggestion
-  keeps the assertion behind it, so the tests can run each one against its
-  own transaction (passes) and against a different one (fails with a
-  descriptive diff) through `internal/faketb`.
+  keeps the assertion behind it. The command runs each one against the input
+  and leaves out, by name, any that does not hold; the tests also run them
+  against a different transaction (fails with a descriptive diff) through
+  `internal/faketb`, and compile and run the generated code end to end.
 - **End of input keeps the rest.** Answers are `y` or Enter, `n`, `a`, `q`;
   when stdin ends, the remaining suggestions are kept, so a short script
   never truncates the output.
