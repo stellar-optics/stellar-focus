@@ -770,9 +770,9 @@ func feeBumpEnvelopeValue(
 	}
 }
 
-// metaV3WithTx wraps transaction-level and per-operation changes in a version
-// 3 (Soroban) transaction meta.
-func metaV3WithTx(tb testing.TB, before, after []xdr.LedgerEntryChange, ops ...[]xdr.LedgerEntryChange) string {
+// metaV3WithTx wraps per-operation changes in a version 3 (Soroban)
+// transaction meta.
+func metaV3WithTx(tb testing.TB, ops ...[]xdr.LedgerEntryChange) string {
 	tb.Helper()
 
 	operations := make([]xdr.OperationMeta, 0, len(ops))
@@ -782,9 +782,7 @@ func metaV3WithTx(tb testing.TB, before, after []xdr.LedgerEntryChange, ops ...[
 	return mustMarshal(tb, xdr.TransactionMeta{
 		V: 3,
 		V3: &xdr.TransactionMetaV3{
-			TxChangesBefore: before,
-			Operations:      operations,
-			TxChangesAfter:  after,
+			Operations: operations,
 		},
 	})
 }

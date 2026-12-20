@@ -35,7 +35,7 @@ func TestAssertEntryCreated(t *testing.T) {
 		{"in tx changes after", metaV2WithTx(t, nil, []xdr.LedgerEntryChange{createdChange(acct)}), key},
 		{"version 0 meta", metaV0(t, []xdr.LedgerEntryChange{createdChange(acct)}), key},
 		{"version 1 meta", metaV1(t, []xdr.LedgerEntryChange{createdChange(acct)}), key},
-		{"version 3 meta", metaV3WithTx(t, nil, nil, []xdr.LedgerEntryChange{createdChange(acct)}), key},
+		{"version 3 meta", metaV3WithTx(t, []xdr.LedgerEntryChange{createdChange(acct)}), key},
 	}
 
 	for _, tc := range tests {
@@ -483,4 +483,127 @@ func ttlKey(t *testing.T, hash xdr.Hash) xdr.LedgerKey {
 		t.Fatalf("building ttl key: %v", err)
 	}
 	return key
+}
+
+func TestAssertEntryRestoredAndNoEntriesRestored(t *testing.T) {
+	t.Parallel()
+
+	native := xdr.Asset{Type: xdr.AssetTypeAssetTypeNative}
+	_, contractID := mustAssetContractID(t, native)
+	restoredKey, restoredData, restoredHash := contractDataEntryAndKey(t, contractID, "archived")
+	createdKey, createdData, _ := contractDataEntryAndKey(t, contractID, "fresh")
+
+	// V4 auto-restore (InvokeHostFunction) or RestoreFootprintOp fixture with
+	// both a created entry and a restored entry + restored TTL.
+	meta := metaV4WithChanges(t, []xdr.LedgerEntryChange{
+		createdChange(createdData),
+		restoredChange(restoredData),
+		restoredChange(ttlEntry(restoredHash, 5_500_000)),
+	})
+
+	t.Run("AssertEntryRestored passes for restored entry", func(t *testing.T) {
+		t.Parallel()
+		tb := faketb.New()
+		if !focus.AssertEntryRestored(tb, meta, restoredKey) {
+			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
+		}
+	})
+
+	t.Run("AssertEntryRestored rejects created entry and separates restored vs created", func(t *testing.T) {
+		t.Parallel()
+		tb := faketb.New()
+		if focus.AssertEntryRestored(tb, meta, createdKey) {
+			t.Fatal("assertion passed for a created entry")
+		}
+		msg, _ := tb.Message()
+		for _, want := range []string{
+			"AssertEntryRestored: no ledger entry was restored",
+			"created entries (1):",
+			"restored entries (2):",
+		} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("message missing %q:\n%s", want, msg)
+			}
+		}
+	})
+
+	t.Run("AssertEntryCreated failure separates restored vs created", func(t *testing.T) {
+		t.Parallel()
+		missingKey, _, _ := contractDataEntryAndKey(t, contractID, "missing")
+		tb := faketb.New()
+		if focus.AssertEntryCreated(tb, meta, missingKey) {
+			t.Fatal("assertion passed for missing entry")
+		}
+		msg, _ := tb.Message()
+		for _, want := range []string{
+			"created entries (1):",
+			"restored entries (2):",
+		} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("message missing %q:\n%s", want, msg)
+			}
+		}
+	})
+
+	t.Run("AssertNoEntriesRestored passes when none restored", func(t *testing.T) {
+		t.Parallel()
+		onlyCreated := metaV4WithChanges(t, []xdr.LedgerEntryChange{createdChange(createdData)})
+		tb := faketb.New()
+		if !focus.AssertNoEntriesRestored(tb, onlyCreated) {
+			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
+		}
+	})
+
+	t.Run("AssertNoEntriesRestored fails and lists restored entries", func(t *testing.T) {
+		t.Parallel()
+		tb := faketb.New()
+		if focus.AssertNoEntriesRestored(tb, meta) {
+			t.Fatal("assertion passed when entries were restored")
+		}
+		msg, _ := tb.Message()
+		for _, want := range []string{
+			"AssertNoEntriesRestored: transaction restored 2 archived entry(ies), want none",
+			"restored entries present (2):",
+			"live until ledger 5500000",
+		} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("message missing %q:\n%s", want, msg)
+			}
+		}
+	})
+
+	t.Run("AssertRestoredTTL checks inner key and TTL value", func(t *testing.T) {
+		t.Parallel()
+		tb := faketb.New()
+		if !focus.AssertRestoredTTL(tb, meta, restoredKey, 5_500_000) {
+			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
+		}
+
+		failTB := faketb.New()
+		if focus.AssertRestoredTTL(failTB, meta, restoredKey, 6_000_000) {
+			t.Fatal("assertion passed with wrong restored TTL")
+		}
+		msg, _ := failTB.Message()
+		for _, want := range []string{
+			"AssertRestoredTTL",
+			"live until ledger 5500000, want 6000000",
+			"TTL changes present (1):",
+			"restored ttl",
+		} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("message missing %q:\n%s", want, msg)
+			}
+		}
+
+		// Updated TTL does not satisfy AssertRestoredTTL.
+		updatedOnly := metaV4WithChanges(t, []xdr.LedgerEntryChange{updatedChange(ttlEntry(restoredHash, 5_500_000))})
+		wrongKindTB := faketb.New()
+		if focus.AssertRestoredTTL(wrongKindTB, updatedOnly, restoredKey, 5_500_000) {
+			t.Fatal("assertion passed when TTL was updated rather than restored")
+		}
+		wrongKindMsg, _ := wrongKindTB.Message()
+		if !strings.Contains(wrongKindMsg, "no restored TTL entry found") {
+			t.Errorf("message missing restored explanation:\n%s", wrongKindMsg)
+		}
+	})
 }

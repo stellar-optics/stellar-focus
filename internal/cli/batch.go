@@ -15,8 +15,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/stellar-optics/stellar-focus/pkg/capture"
 )
@@ -39,6 +41,9 @@ type batchOutcome struct {
 	entry batchEntry
 	// paths are the fixtures written, when the capture succeeded.
 	paths []string
+	// skipped reports that the transaction was dropped by the capture
+	// filters, so nothing was written for it.
+	skipped bool
 	// err is why the capture failed, when it did.
 	err error
 }
@@ -54,6 +59,7 @@ type batchReporter struct {
 	stderr io.Writer
 
 	captured int
+	skipped  int
 	missing  int
 	failed   int
 }
@@ -65,6 +71,10 @@ func (r *batchReporter) report(outcome batchOutcome) {
 
 	entry := outcome.entry
 	switch {
+	case outcome.err == nil && outcome.skipped:
+		r.skipped++
+		fmt.Fprintf(r.stdout, "[%d/%d] skipped tx %s: it does not match the capture filters\n",
+			entry.index, r.total, shortHash(entry.hash))
 	case outcome.err == nil:
 		r.captured++
 		target := ""
@@ -86,8 +96,12 @@ func (r *batchReporter) report(outcome batchOutcome) {
 
 // summary prints the totals of a batch.
 func (r *batchReporter) summary(stdout io.Writer) {
-	fmt.Fprintf(stdout, "\n%d transaction(s): %d captured, %d not found, %d failed\n",
+	fmt.Fprintf(stdout, "\n%d transaction(s): %d captured, %d not found, %d failed",
 		r.total, r.captured, r.missing, r.failed)
+	if r.skipped > 0 {
+		fmt.Fprintf(stdout, ", %d skipped by the capture filters", r.skipped)
+	}
+	fmt.Fprintln(stdout)
 }
 
 // captureBatchCmd captures every transaction listed in a batch file.
@@ -105,31 +119,83 @@ func captureBatchCmd(ctx context.Context, cfg *config, stdout, stderr io.Writer)
 		return usageErrorf("%s lists no transaction hashes", cfg.batch())
 	}
 
+	// Compute batch hash for checkpoint file.
+	var batchHash string
+	if cfg.batch() != "-" {
+		if data, err := os.ReadFile(cfg.batch()); err == nil {
+			batchHash = capture.BatchHash(data)
+		}
+	}
+	if batchHash == "" {
+		var b strings.Builder
+		for _, e := range entries {
+			b.WriteString(e.hash)
+			b.WriteByte('\n')
+		}
+		batchHash = capture.BatchHash([]byte(b.String()))
+	}
+	checkpointPath := capture.BatchCheckpointPath(batchHash)
+
+	completed := make(map[string]bool)
+	if cfg.resume() {
+		if c, err := capture.ReadCheckpoint(checkpointPath); err == nil {
+			completed = c
+		}
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigChan)
+
+	var interrupted bool
+	var intMu sync.Mutex
+	go func() {
+		select {
+		case <-sigChan:
+			intMu.Lock()
+			interrupted = true
+			intMu.Unlock()
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+
 	reporter := &batchReporter{total: len(entries), stdout: stdout, stderr: stderr}
-	captureBatch(ctx, src, entries, cfg, capture.NewLimiter(cfg.rate()), reporter)
+	captureBatchWithCheckpoint(ctx, src, entries, cfg, capture.NewLimiter(cfg.rate()), reporter, completed, checkpointPath)
 	reporter.summary(stdout)
+
+	intMu.Lock()
+	wasInterrupted := interrupted
+	intMu.Unlock()
+	if wasInterrupted {
+		return failureErrorf("batch capture interrupted by signal")
+	}
 
 	if reporter.failed > 0 || reporter.missing > 0 {
 		return failureErrorf("%d transaction(s) could not be captured",
 			reporter.failed+reporter.missing)
 	}
+
+	// Upon successful completion of all items in the batch, automatically delete the checkpoint file.
+	if err := capture.DeleteCheckpoint(checkpointPath); err != nil {
+		fmt.Fprintf(stderr, "warning: %v\n", err)
+	}
 	return nil
 }
 
-// captureBatch captures every entry of a batch, a few at a time.
-//
-// The pool is what keeps a batch from arriving at the endpoint as a burst:
-// --concurrency decides how many captures are in flight at once and --rate
-// spaces them out. A transaction that cannot be captured is reported and the
-// batch carries on, because one hash that has aged out of the endpoint's
-// retention window says nothing about the other twenty-nine.
-func captureBatch(
+// captureBatchWithCheckpoint captures every entry of a batch with resume & checkpointing support.
+func captureBatchWithCheckpoint(
 	ctx context.Context,
 	src capture.Source,
 	entries []batchEntry,
 	cfg *config,
 	limiter *capture.Limiter,
 	reporter *batchReporter,
+	completed map[string]bool,
+	checkpointPath string,
 ) {
 	workers := cfg.concurrency()
 	if workers < 1 {
@@ -141,6 +207,7 @@ func captureBatch(
 
 	outcomes := make([]batchOutcome, len(entries))
 	queue := make(chan batchEntry)
+	var cpMu sync.Mutex
 
 	var wg sync.WaitGroup
 	for w := 0; w < workers; w++ {
@@ -151,11 +218,30 @@ func captureBatch(
 				outcome := captureBatchEntry(ctx, src, entry, cfg, limiter)
 				outcomes[entry.index-1] = outcome
 				reporter.report(outcome)
+
+				if outcome.err == nil && !outcome.skipped && checkpointPath != "" {
+					cpMu.Lock()
+					if err := capture.AppendCheckpoint(checkpointPath, entry.hash); err != nil {
+						reporter.mu.Lock()
+						fmt.Fprintf(reporter.stderr, "warning: %v\n", err)
+						reporter.mu.Unlock()
+					}
+					cpMu.Unlock()
+				}
 			}
 		}()
 	}
 
 	for _, entry := range entries {
+		normHash := strings.ToLower(entry.hash)
+		if completed[normHash] {
+			reporter.mu.Lock()
+			reporter.captured++
+			fmt.Fprintf(reporter.stdout, "[%d/%d] resumed tx %s: already recorded in checkpoint\n",
+				entry.index, reporter.total, shortHash(entry.hash))
+			reporter.mu.Unlock()
+			continue
+		}
 		queue <- entry
 	}
 	close(queue)
@@ -180,6 +266,16 @@ func captureBatchEntry(
 	records, err := src.Transaction(ctx, entry.hash)
 	if err != nil {
 		outcome.err = err
+		return outcome
+	}
+
+	records, err = capture.FilterRecords(records, cfg.filters())
+	if err != nil {
+		outcome.err = err
+		return outcome
+	}
+	if len(records) == 0 {
+		outcome.skipped = true
 		return outcome
 	}
 

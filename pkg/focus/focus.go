@@ -35,6 +35,7 @@ package focus
 import (
 	"encoding"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/stellar/go-stellar-sdk/xdr"
@@ -48,15 +49,68 @@ import (
 // benchmarks and fuzz targets, can be wrapped by a project's own helpers, and
 // — importantly — lets focus test its own failure messages by passing a
 // recording implementation.
+//
+// Cleanup and TempDir are part of the interface so helpers built on TB —
+// fixture loaders, golden-file tables, anything that allocates scratch
+// state — can register teardown and create isolated directories without
+// asserting their way back to *testing.T. Every standard test handle
+// (*testing.T, *testing.B and *testing.F) already provides both, so passing
+// one of those needs no adapter. A hand-written TB implementation must add
+// the two methods; delegating to an embedded testing.TB, or recording
+// cleanups and running them when the fake test ends, are both sufficient.
 type TB interface {
 	Helper()
 	Errorf(format string, args ...any)
 	Fatalf(format string, args ...any)
 	Name() string
+	Cleanup(func())
+	TempDir() string
 }
 
 // TestingT is an alias for TB for compatibility with standard testing interfaces.
 type TestingT = TB
+
+// tbLifecycle is the Cleanup/TempDir half of TB for this package's own
+// recording implementations (the error adapter and the snapshot recorder).
+//
+// Neither recorder is a real test, so there is no test end for the testing
+// package to run cleanups at: the code that created the recorder runs them
+// when the assertion it wrapped returns. TempDir directories are removed by
+// a registered cleanup, matching testing.T.
+type tbLifecycle struct {
+	cleanups []func()
+}
+
+// cleanup records fn for runCleanups. A nil fn is ignored rather than
+// panicking later, in keeping with assertions never panicking.
+func (l *tbLifecycle) cleanup(fn func()) {
+	if fn != nil {
+		l.cleanups = append(l.cleanups, fn)
+	}
+}
+
+// tempDir creates a temporary directory and registers its removal. A
+// creation failure is reported through report — the recorder's Fatalf —
+// because TempDir has no error return, and an empty string is returned.
+func (l *tbLifecycle) tempDir(report func(format string, args ...any)) string {
+	dir, err := os.MkdirTemp("", "focus-*")
+	if err != nil {
+		report("focus: creating temp dir: %v", err)
+		return ""
+	}
+	l.cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+// runCleanups runs the registered cleanups last-in, first-out, as testing.T
+// does, including any registered by a cleanup while it runs.
+func (l *tbLifecycle) runCleanups() {
+	for len(l.cleanups) > 0 {
+		fn := l.cleanups[len(l.cleanups)-1]
+		l.cleanups = l.cleanups[:len(l.cleanups)-1]
+		fn()
+	}
+}
 
 // Value is any XDR payload an assertion accepts. The permitted forms are:
 //

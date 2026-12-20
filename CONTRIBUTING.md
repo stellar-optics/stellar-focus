@@ -87,10 +87,12 @@ See [docs/architecture.md](docs/architecture.md) for the details.
 
 ### Add an assertion
 
-Put it in the file matching its subject, take `TB` first, return `bool`, call
+See the comprehensive [Assertion Authoring Guide](docs/authoring_assertions.md) for full architectural patterns, safe execution conventions, and require mirror generation.
+
+Put it in the file matching its subject, take `TestingT` (or `TB`) first, return `bool`, call
 `t.Helper()`, resolve inputs through `resolve` or `summarize`, wrap anything
-touching generated XDR accessors in `guard`, write a test asserting on the
-message, and add the mirror in `require/`.
+touching generated XDR accessors in `SafeExec` or `guard`, write a test asserting on the
+message, and add the mirror in `pkg/focus/require/`.
 
 Prefer building on `lens.Explain` over reaching into XDR directly, so the value
 a test asserts on is the same value `lens explain` prints.
@@ -185,6 +187,10 @@ For example `feat/ledger-change-assertions`, `fix/stale-ignore-message`.
 
 ## Pull requests
 
+Put the pull-request description in the pull request, not in the tree. Do not
+commit `PR_*.md`, `lint.out` or other local-run logs; they are gitignored and
+belong in the PR body or a comment.
+
 Before opening one:
 
 - [ ] `go build ./...` passes
@@ -195,6 +201,19 @@ Before opening one:
 - [ ] A changed failure message has a test asserting on its text
 - [ ] Public API changes carry doc comments
 - [ ] Commits follow Conventional Commits
+
+### Assertion Contribution Checklist
+
+When adding or modifying assertions in `pkg/focus`:
+
+- [ ] Function is prefixed with `Assert`, takes `TestingT` (or `TB`) first, accepts variadic `Option`s, and returns `bool`
+- [ ] First statement in the function is `t.Helper()`
+- [ ] XDR inspection and accessor calls execute inside `SafeExec` or `guard`
+- [ ] Failure messages follow library standards (clean diffs, shortened addresses, clear expected vs actual)
+- [ ] Matching fatal mirror is implemented in `pkg/focus/require/require.go`
+- [ ] Parity audit passes: `go test -v ./pkg/focus/require/ -run TestAudit`
+- [ ] Unit tests cover positive matches, failure messages (using `internal/faketb`), and edge cases
+- [ ] See [docs/authoring_assertions.md](docs/authoring_assertions.md) for full guide and examples
 
 Include the linked issue, what changed and why, and **evidence it works** —
 actual output, not a claim that you ran it. For a message change, paste the
@@ -214,3 +233,46 @@ This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
 
 By contributing, you agree that your contributions are licensed under
 Apache-2.0, the same licence as the project.
+
+## Coverage floor
+
+CI enforces a minimum test coverage for each library package. The thresholds
+are checked in to `coverage_thresholds.txt` in the format
+`<package import path>:<minimum percentage>`. A package below its threshold
+fails CI. Thresholds can be raised in the same pull request that raises the
+coverage.
+
+Run the check locally after producing a profile:
+
+```sh
+go test -coverprofile=coverage.out -coverpkg=./pkg/...,./internal/cli ./...
+bash scripts/coverage_floor.sh
+```
+
+The script prints a per-package table and writes the same table to the GitHub
+Actions step summary.
+
+## Doc check markers
+
+Documentation code samples are compiled in CI by `internal/doccheck`. A fenced
+`go` block is checked only when a marker line appears directly above the
+opening fence:
+
+```markdown
+<!-- doccheck: test -->
+```go
+// this block must compile
+```
+```
+
+Mark intentionally partial snippets with `<!-- doccheck: skip -->` above the
+fence. Unmarked blocks are ignored, so existing illustrative fragments keep
+working. Checked blocks must either be complete Go files or fragments that use
+the package qualifiers `testing`, `focus`, `golden`, `xdr`, `os`, `fmt`,
+`strings`, `time`, or `filepath`.
+
+Run the check locally with:
+
+```sh
+go test ./internal/doccheck -count=1
+```

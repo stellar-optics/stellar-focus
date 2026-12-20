@@ -45,36 +45,44 @@ const (
 // The one exception is keyOutFile: encode writes one file where capture
 // writes a directory, so its --out is stored under a key of its own.
 const (
-	keyConfig         = "config"
-	keyNetwork        = "network"
-	keyRPCURL         = "rpc-url"
-	keySource         = "source"
-	keyTimeout        = "timeout"
-	keyColor          = "color"
-	keyOut            = "out"
-	keyPrefix         = "prefix"
-	keyForce          = "force"
-	keyMask           = "mask-addresses"
-	keyBatch          = "batch"
-	keyConcurrency    = "concurrency"
-	keyRate           = "rate"
-	keyOutFile        = "out-file"
-	keyType           = "type"
-	keyDescription    = "description"
-	keyPass           = "passphrase"
-	keyFileSrc        = "file-source"
-	keySanit          = "sanitize"
-	keyMemo           = "mask-memo"
-	keyMemoAlias      = "sanitize-memos"
-	keyData           = "scrub-data"
-	keyKeys           = "scrub-keys"
-	keyArchive        = "archive-url"
-	keySince          = "since"
-	keyFilter         = "filter"
-	keyDriftedOnly    = "drifted-only"
-	keyVerifyCache    = "verify-cache"
-	keySimTolerance   = "sim-tolerance"
-	keyUpdateBaseline = "update-baseline"
+	keyConfig       = "config"
+	keyNetwork      = "network"
+	keyRPCURL       = "rpc-url"
+	keySource       = "source"
+	keyTimeout      = "timeout"
+	keyColor        = "color"
+	keyOut          = "out"
+	keyPrefix       = "prefix"
+	keyForce        = "force"
+	keyMask         = "mask-addresses"
+	keyBatch        = "batch"
+	keyResume       = "resume"
+	keyConcurrency  = "concurrency"
+	keyRate         = "rate"
+	keyOutFile      = "out-file"
+	keyType         = "type"
+	keyDescription  = "description"
+	keyPass         = "passphrase"
+	keyFileSrc      = "file-source"
+	keySanit        = "sanitize"
+	keyMemo         = "mask-memo"
+	keyMemoAlias    = "sanitize-memos"
+	keyData         = "scrub-data"
+	keyKeys         = "scrub-keys"
+	keyScStrings    = "scrub-soroban-strings"
+	keyScBytes      = "scrub-soroban-bytes"
+	keyArchive      = "archive-url"
+	keySince        = "since"
+	keyFilter       = "filter"
+	keyDriftedOnly  = "drifted-only"
+	keyIncludeLocal = "include-local"
+	keyVerifyCache  = "verify-cache"
+	keyMinOps       = "min-ops"
+	keyOnlySoroban  = "only-soroban"
+	keyFailedOnly   = "failed-only"
+	keyMaxRetries   = "max-retries"
+	keyRetryDelay   = "retry-delay"
+	keyExtractSpecs = "extract-specs"
 )
 
 // The capture sources the command can talk to.
@@ -108,6 +116,11 @@ const (
 	defaultOutFile     = ""
 	defaultType        = ""
 	defaultDescription = ""
+	defaultMinOps      = 0
+	defaultOnlySoroban = false
+	defaultFailedOnly  = false
+	defaultMaxRetries  = 5
+	defaultRetryDelay  = 500 * time.Millisecond
 )
 
 // discoveredConfigFiles are checked, in order, when --config is not given.
@@ -148,6 +161,11 @@ func newConfig() *config {
 	v.SetDefault(keyPass, defaultPass)
 	v.SetDefault(keyFileSrc, defaultFileSrc)
 	v.SetDefault(keyArchive, defaultArchive)
+	v.SetDefault(keyMinOps, defaultMinOps)
+	v.SetDefault(keyOnlySoroban, defaultOnlySoroban)
+	v.SetDefault(keyFailedOnly, defaultFailedOnly)
+	v.SetDefault(keyMaxRetries, defaultMaxRetries)
+	v.SetDefault(keyRetryDelay, defaultRetryDelay)
 
 	return &config{v: v}
 }
@@ -160,7 +178,7 @@ func (c *config) bindRootFlags(root *cobra.Command) {
 	flags.String(configFlag, "",
 		fmt.Sprintf("read settings from this file instead of %s", discoveredConfigFiles[0]))
 	flags.String(keyNetwork, defaultNetwork,
-		"network to talk to: testnet or mainnet")
+		"network to talk to: testnet, mainnet or local (alias standalone)")
 	flags.String(keyRPCURL, defaultRPCURL,
 		"endpoint override, for the source in use")
 	flags.String(keySource, defaultSource,
@@ -205,7 +223,7 @@ func (c *config) bindCaptureFlags(cmd *cobra.Command) {
 	flags.Bool(keyMask, defaultMask,
 		"replace public account addresses with deterministic mock accounts")
 	flags.Bool(keySanit, false,
-		"mask sensitive data: the same as --mask-memo --scrub-data --scrub-keys")
+		"mask sensitive data: the same as --mask-memo --scrub-data --scrub-keys --scrub-soroban-strings --scrub-soroban-bytes")
 	flags.Bool(keyMemo, false,
 		"replace text memos with "+capture.RedactedMemo)
 	flags.Bool(keyMemoAlias, false,
@@ -214,6 +232,16 @@ func (c *config) bindCaptureFlags(cmd *cobra.Command) {
 		"replace data entry values with "+capture.RedactedData)
 	flags.Bool(keyKeys, false,
 		"replace anything shaped like a secret key (S...) with "+capture.RedactedSecretKey)
+	flags.Bool(keyScStrings, false,
+		"replace Soroban string values (ScvString) with deterministic redactions")
+	flags.Bool(keyScBytes, false,
+		"replace Soroban byte values (ScvBytes) with deterministic redactions")
+	flags.Int(keyMaxRetries, defaultMaxRetries,
+		"maximum number of HTTP retries on transient errors (429, 502, 503, 504)")
+	flags.Duration(keyRetryDelay, defaultRetryDelay,
+		"delay before the first HTTP retry attempt")
+	flags.Bool(keyExtractSpecs, false,
+		"automatically dump ScSpecEntry interfaces during capture as <tx_hash>.spec.json")
 
 	c.bind(flags, keyOut)
 	c.bind(flags, keyPrefix)
@@ -224,6 +252,32 @@ func (c *config) bindCaptureFlags(cmd *cobra.Command) {
 	c.bind(flags, keyMemoAlias)
 	c.bind(flags, keyData)
 	c.bind(flags, keyKeys)
+	c.bind(flags, keyScStrings)
+	c.bind(flags, keyScBytes)
+	c.bind(flags, keyMaxRetries)
+	c.bind(flags, keyRetryDelay)
+	c.bind(flags, keyExtractSpecs)
+}
+
+// bindFilterFlags declares the flags that narrow which transactions a capture
+// records.
+//
+// They live on the transaction subcommand because a ledger entry is not a
+// transaction: there is nothing for --min-ops or --failed-only to decide
+// about one.
+func (c *config) bindFilterFlags(cmd *cobra.Command) {
+	flags := cmd.Flags()
+
+	flags.Int(keyMinOps, defaultMinOps,
+		"keep only transactions with at least this many operations")
+	flags.Bool(keyOnlySoroban, defaultOnlySoroban,
+		"keep only transactions that invoke the Soroban host")
+	flags.Bool(keyFailedOnly, defaultFailedOnly,
+		"keep only transactions whose result is a failure")
+
+	c.bind(flags, keyMinOps)
+	c.bind(flags, keyOnlySoroban)
+	c.bind(flags, keyFailedOnly)
 }
 
 // bindVerifyFlags declares the flags that narrow what a verify run checks.
@@ -240,16 +294,13 @@ func (c *config) bindVerifyFlags(cmd *cobra.Command) {
 		"only check fixtures whose filename matches this glob, or whose metadata matches key:value")
 	flags.Bool(keyDriftedOnly, false,
 		"only re-check fixtures that previously drifted or could not be checked")
-	flags.Float64(keySimTolerance, 10,
-		"allowed simulation resource regression percentage before failing")
-	flags.Bool(keyUpdateBaseline, false,
-		"rewrite simulation baseline fixtures after an intended change")
+	flags.Bool(keyIncludeLocal, false,
+		"also verify fixtures captured from an ephemeral local network")
 
 	c.bind(flags, keySince)
 	c.bind(flags, keyFilter)
 	c.bind(flags, keyDriftedOnly)
-	c.bind(flags, keySimTolerance)
-	c.bind(flags, keyUpdateBaseline)
+	c.bind(flags, keyIncludeLocal)
 }
 
 func (c *config) simTolerance() float64 { return c.v.GetFloat64(keySimTolerance) }
@@ -264,10 +315,13 @@ func (c *config) bindBatchFlags(cmd *cobra.Command) {
 
 	flags.String(keyBatch, defaultBatch,
 		"capture every transaction hash listed in this file instead of one hash")
+	flags.Bool(keyResume, false,
+		"resume an interrupted batch from its checkpoint file")
 	flags.Duration(keyRate, defaultRate,
 		"minimum time between two captures, for endpoints that rate-limit")
 
 	c.bind(flags, keyBatch)
+	c.bind(flags, keyResume)
 	c.bind(flags, keyRate)
 }
 
@@ -402,12 +456,15 @@ func (c *config) validate() error {
 	if c.rate() < 0 {
 		return usageErrorf("rate must not be negative, got %s", c.rate())
 	}
+	if c.v.GetInt(keyMinOps) < 0 {
+		return usageErrorf("min-ops must not be negative, got %d", c.v.GetInt(keyMinOps))
+	}
 	return nil
 }
 
 // network is the network name, from flag, environment or config.
 func (c *config) network() string {
-	return strings.TrimSpace(c.v.GetString(keyNetwork))
+	return capture.NormalizeNetwork(strings.TrimSpace(c.v.GetString(keyNetwork)))
 }
 
 // source is the capture source: rpc or horizon, or file when --file-source
@@ -520,6 +577,16 @@ func (c *config) verifyCachePath() string {
 	return defaultVerifyCachePath
 }
 
+// filters is the transaction filter a capture applies before writing
+// fixtures. The zero value keeps everything.
+func (c *config) filters() capture.FilterOptions {
+	return capture.FilterOptions{
+		MinOps:      c.v.GetInt(keyMinOps),
+		OnlySoroban: c.v.GetBool(keyOnlySoroban),
+		FailedOnly:  c.v.GetBool(keyFailedOnly),
+	}
+}
+
 // maskAddresses replaces real account addresses in captured fixtures with
 // deterministic mock accounts.
 func (c *config) maskAddresses() bool {
@@ -530,6 +597,11 @@ func (c *config) maskAddresses() bool {
 // standard input. An empty value means no batch.
 func (c *config) batch() string {
 	return strings.TrimSpace(c.v.GetString(keyBatch))
+}
+
+// resume reports whether to resume an interrupted batch from its checkpoint.
+func (c *config) resume() bool {
+	return c.v.GetBool(keyResume)
 }
 
 // concurrency is how many captures may be in flight at once.
@@ -564,8 +636,37 @@ func (c *config) encodeDescription() string {
 func (c *config) sanitizer() capture.Sanitizer {
 	all := c.v.GetBool(keySanit)
 	return capture.Sanitizer{
-		MaskMemo:  all || c.v.GetBool(keyMemo) || c.v.GetBool(keyMemoAlias),
-		ScrubData: all || c.v.GetBool(keyData),
-		ScrubKeys: all || c.v.GetBool(keyKeys),
+		MaskMemo:       all || c.v.GetBool(keyMemo) || c.v.GetBool(keyMemoAlias),
+		ScrubData:      all || c.v.GetBool(keyData),
+		ScrubKeys:      all || c.v.GetBool(keyKeys),
+		ScrubScStrings: all || c.v.GetBool(keyScStrings),
+		ScrubScBytes:   all || c.v.GetBool(keyScBytes),
 	}
+}
+
+// includeLocal reports whether verify should check fixtures captured from an
+// ephemeral local network instead of skipping them.
+func (c *config) includeLocal() bool {
+	return c.v.GetBool(keyIncludeLocal)
+}
+
+func (c *config) maxRetries() int {
+	return c.v.GetInt(keyMaxRetries)
+}
+
+func (c *config) retryDelay() time.Duration {
+	return c.v.GetDuration(keyRetryDelay)
+}
+
+func (c *config) retryConfig() capture.RetryConfig {
+	return capture.RetryConfig{
+		MaxRetries:   c.maxRetries(),
+		BaseInterval: c.retryDelay(),
+		MaxInterval:  30 * time.Second,
+	}
+}
+
+// extractSpecs reports whether --extract-specs was requested.
+func (c *config) extractSpecs() bool {
+	return c.v.GetBool(keyExtractSpecs)
 }

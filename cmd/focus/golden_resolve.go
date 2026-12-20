@@ -67,8 +67,8 @@ of the same name, then ask whether to accept the proposal or keep the stored
 one.
 
 The candidate file or directory mirrors the golden files it proposes to
-update, matched by filename — a .golden.json.gz proposal updates the plain
-fixture of the same name and vice versa. Paths may be files or directories;
+update, matched by filename — a .golden.json.gz or .golden.json.zst proposal
+updates the plain fixture of the same name and vice versa. Paths may be files or directories;
 with no path, testdata is resolved. Nothing here touches the network.`,
 		Example: `  focus golden resolve --candidate updates/
   focus golden resolve --candidate updates/ testdata/`,
@@ -283,7 +283,11 @@ func goldenTargets(paths []string) (map[string]string, error) {
 // globFixtures finds fixture files in dir, compressed or not, sorted.
 func globFixtures(dir string) ([]string, error) {
 	var out []string
-	for _, pattern := range []string{"*.golden.json", "*.golden.json" + golden.GzipSuffix} {
+	for _, pattern := range []string{
+		"*.golden.json",
+		"*.golden.json" + golden.GzipSuffix,
+		"*.golden.json" + golden.ZstdSuffix,
+	} {
 		matches, err := filepath.Glob(filepath.Join(dir, pattern))
 		if err != nil {
 			return nil, fmt.Errorf("scanning %s: %w", dir, err)
@@ -297,7 +301,7 @@ func globFixtures(dir string) ([]string, error) {
 // fixtureKey is the name a proposal and a golden file share, with the
 // compression suffix erased, so either form proposes an update to the other.
 func fixtureKey(path string) string {
-	return strings.TrimSuffix(filepath.Base(path), golden.GzipSuffix)
+	return golden.TrimCompressionSuffix(filepath.Base(path))
 }
 
 // parseFixture validates that raw really is a golden fixture — the same

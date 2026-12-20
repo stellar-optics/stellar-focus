@@ -9,6 +9,7 @@ A Go testing toolkit for Stellar and Soroban: assert on XDR, manage golden fixtu
 
 Part of [stellar-optics](https://github.com/stellar-optics) — Go tools that make Stellar and Soroban data legible. Siblings: [stellar-xdr-lens](https://github.com/stellar-optics/stellar-xdr-lens) (decode, explain, diff) and [stellar-prism](https://github.com/stellar-optics/stellar-prism) (tail live data).
 
+
 ## Why this exists
 
 Testing Go code that produces Stellar XDR means comparing two base64 strings.
@@ -22,6 +23,7 @@ When they differ, `assert.Equal` tells you this:
 
 That is technically correct and completely useless. focus tells you which
 field changed:
+
 
 ```
 --- FAIL: TestPaymentEnvelope (0.00s)
@@ -403,6 +405,7 @@ every run. `IgnoreSorobanAuth` suppresses the credentials tree while still
 comparing the authorized invocation, and discloses the ignored credential
 paths in the failure output like any other ignore rule.
 
+
 Patterns match the dotted paths lens reports: `*` is one segment, `**` is any
 depth, and indexes accept `[*]`. Within a segment, `*`, `?` and `[abc]`/`[!abc]`
 classes work like globs; matching is case-insensitive and patterns are anchored
@@ -507,6 +510,24 @@ Malformed XDR, a nil value, a wrong type — all reported as ordinary test
 failures. A panic inside your test binary would destroy the output of every
 other test in the package, so [a test feeds hostile input through every
 exported assertion](pkg/focus/assertions_test.go).
+
+## Migrating to focus
+
+Already asserting on XDR with testify or go-cmp? focus replaces only the
+assertions where the value under test is XDR, and it can be adopted one
+assertion at a time: `focus.Check` hands a focus failure back as an error
+testify already knows how to report, so nothing has to change style at once.
+
+```go
+assert.NoError(t, focus.Check(func(t focus.TB) bool {
+    return focus.AssertEnvelopeEqual(t, want, got, focus.IgnoreVolatile())
+}))
+```
+
+The [migration guide](docs/migration/from_testify.md) maps the common
+testify and go-cmp patterns — envelope equality, result codes, ignore
+options, snapshot strings — onto their focus equivalents, and says what to
+keep in testify.
 
 ## Golden files
 
@@ -1038,6 +1059,18 @@ go test -v ./examples/...
 
 - [End-to-End Soroban Contract Testing Guide](docs/soroban_testing_guide.md) — Comprehensive tutorial covering contract deployment, `__constructor` state, return value assertions, event sequence matching, trap/panic inspection, diagnostic logs, and resource budget checks.
 - [Golden Fixtures & CI Integration Guide](docs/golden_fixtures_guide.md) — Complete guide on fixture anatomy, recording updates with `-focus.update`, interactive drift resolution via `focus golden resolve`, and GitHub Actions CI integration.
+- [Glossary of Terms](docs/reference/glossary.md) — Centralized definitions of Stellar XDR and Soroban testing vocabulary, with links to assertion helpers.
+- [Fake Test Harness Guide](docs/contributing/fake_test_harness.md) — How `stellar-focus` tests its own assertion messages using `faketb` and `fakesource`, and how to adopt the patterns in downstream projects.
+- [CI/CD Integration Playbook](docs/ci/integration_playbook.md) — GitHub Actions and GitLab CI configurations for `focus verify`, exit-code handling, caching, and PR comment summaries.
+- [Inflation and Fee-Pool Guide](docs/guides/inflation_and_fee_pool.md) — Asserting on inflation payouts and ledger fee-pool balance movements for historical indexers and test networks.
+- [Offline Fixture Encoding Guide](docs/guides/offline_fixture_encoding.md) — Generate canonical golden fixtures from raw base64 or hex XDR payloads without touching the network, using `focus encode` or `focus.Encode` in Go tests.
+- [State Archival Testing Guide](docs/guides/state_archival_testing.md) — Build TTL `LedgerKey`s, assert on `liveUntilLedgerSeq` changes in `TransactionMeta`, and verify rent fees charged during `RestoreFootprintOp`.
+- [Migrating from testify and go-cmp](docs/migration/from_testify.md) — Side-by-side mappings for envelope equality, result codes, ignore options and snapshot strings, incremental adoption through the error adapters, and what to keep in testify.
+- [Fee-Bump Testing Guide](docs/guides/fee_bump_testing.md) — Inner versus outer assertions, fee source versus source account, result-code isolation, and signature layers, with a runnable example in `examples/fee_bump_test.go`.
+- [Protocol Versioning Guide](docs/guides/protocol_versioning.md) — Organising golden fixtures by protocol version, ignore rules for deprecated arms, reviewing `-focus.update` changes, and verifying historical fixtures with `focus verify`.
+- [Fuzz and Property-Based Testing Guide](docs/guides/fuzz_and_property_testing.md) — Native Go fuzzing with `testing.F` seeded from `pkg/fuzz`, property tests with `rapid`/`gopter`, and panic-safe assertions with `focus.SafeExec`. See also the [`pkg/fuzz` README](pkg/fuzz/README.md).
+- [Security and Data Sanitization Guide](docs/security/sanitization.md) — Masking rules in `pkg/capture/sanitize.go`, deterministic address pseudonymization, and a pre-commit checklist for sharing fixtures publicly.
+- [Performance Tuning Guide](docs/guides/performance_tuning.md) — Benchmark methodology, `AssertAllParallel`, allocation reduction, and what each assertion option costs.
 
 
 ## Fuzzing
@@ -1065,7 +1098,10 @@ $ go test -fuzz FuzzDecodeEnvelope -fuzztime 30s
 ```
 
 `fuzz.Corpus()` returns every seed, `fuzz.CorpusFor(type)` the seeds of one
-XDR type, and `fuzz.Types()` the types the corpus covers.
+XDR type, and `fuzz.Types()` the types the corpus covers. The
+[`pkg/fuzz` README](pkg/fuzz/README.md) lists the full corpus API, and the
+[fuzz and property testing guide](docs/guides/fuzz_and_property_testing.md)
+covers property tests and panic-safe assertions with `focus.SafeExec`.
 
 ## Project status
 

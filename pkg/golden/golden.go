@@ -13,10 +13,14 @@
 //
 // The flag is namespaced so it never collides with a project's own -update.
 //
-// Fixtures may be stored gzip-compressed (a .golden.json.gz suffix writes
-// them that way), and reads are transparent about it; content is compared
-// after line-ending normalization, so a checkout on Windows asserts the same
-// as one on Linux.
+// Fixtures may be stored compressed — a .golden.json.gz or .golden.json.zst
+// suffix writes them that way — and reads are transparent about it; content is
+// compared after line-ending normalization, so a checkout on Windows asserts
+// the same as one on Linux.
+//
+// Fixtures support dynamic template interpolation via Go templates. When variables
+// are supplied via WithVariables or passed into evaluation contexts, template tokens
+// such as {{add .SeqNum 1}}, {{sub .SeqNum 1}}, and {{timeOffset "-1h"}} are evaluated.
 package golden
 
 import (
@@ -25,9 +29,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
@@ -37,10 +43,20 @@ import (
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 )
 
+// streamThreshold is the fixture size in bytes above which Assert switches
+// from the in-memory diff to the streaming diff implemented in stream_diff.go.
+// 1 MB matches the requirement from issue #349.
+const streamThreshold = 1 << 20 // 1 MiB
+
 // updateFlag is registered on the default command line so any test binary
 // importing this package accepts -focus.update.
 var updateFlag = flag.Bool("focus.update", false,
 	"rewrite stellar-focus golden files instead of comparing against them")
+
+// pruneIgnoresFlag is registered on the default command line so any test binary
+// importing this package accepts -focus.prune-ignores.
+var pruneIgnoresFlag = flag.Bool("focus.prune-ignores", false,
+	"evaluate and warn about unused ignore rules in golden fixtures")
 
 // Update reports whether the suite was run with -focus.update.
 //
@@ -48,6 +64,9 @@ var updateFlag = flag.Bool("focus.update", false,
 // is exported for suites that generate fixtures in some other way and want to
 // follow the same convention.
 func Update() bool { return *updateFlag }
+
+// PruneIgnores reports whether the suite was run with -focus.prune-ignores.
+func PruneIgnores() bool { return *pruneIgnoresFlag }
 
 // FormatVersion identifies the golden file layout, so a future change can be
 // detected rather than silently misread.
@@ -99,6 +118,8 @@ type Golden struct {
 	suffix           string
 	format           Format
 	opts             []focus.Option
+	trackedRules     []*TrackedIgnoreRule
+	trackedMu        sync.Mutex
 	noiseSuppression bool
 	desc             string
 	typeHnt          string
@@ -106,6 +127,14 @@ type Golden struct {
 	// diffContext is how many unchanged sibling fields a failure diff shows
 	// around each difference. nil means the focus default.
 	diffContext *int
+	// normalizers run over the decoded value tree before it is compared or
+	// written to a golden file. See WithCustomNormalizer.
+	normalizers []NormalizerFunc
+	// autoCompressThreshold is the size in bytes above which fixtures are
+	// automatically compressed. 0 means off.
+	autoCompressThreshold int
+	// autoCompressCodec is the codec used for auto-compression.
+	autoCompressCodec AutoCompressCodec
 }
 
 // Opt configures a Golden.
@@ -255,10 +284,13 @@ func (g *Golden) assert(
 
 	want, err := LoadAs(path, g.format)
 	if errors.Is(err, os.ErrNotExist) {
-		// A compressed twin counts: a repository that gzipped its fixtures
+		// A compressed twin counts: a repository that compressed its fixtures
 		// should not have to reconfigure every assertion to keep passing.
-		if gz, gzErr := LoadAs(path+GzipSuffix, g.format); gzErr == nil {
-			path, want, err = path+GzipSuffix, gz, nil
+		for _, suffix := range compressedTwinSuffixes {
+			if twin, twinErr := LoadAs(path+suffix, g.format); twinErr == nil {
+				path, want, err = path+suffix, twin, nil
+				break
+			}
 		}
 	}
 	if err != nil {
@@ -283,6 +315,17 @@ func (g *Golden) assert(
 		typeName = want.Type
 	}
 
+	// A custom normalizer redacts or transforms parts of the decoded tree
+	// (an ephemeral salt, a user id) that should never be XDR-equal across
+	// runs, so the comparison itself has to move onto the normalized
+	// decoded tree instead of the raw XDR for this call.
+	if len(g.normalizers) > 0 {
+		return g.assertNormalized(tb, path, want, actual, typeName)
+	}
+	if g.hasTrackedRules() {
+		g.checkTrackedRules(typeName, want.XDR, actual)
+	}
+
 	// The comparison is against the stored XDR, never the decoded rendering:
 	// the decoded form exists for humans reading diffs, and treating it as
 	// authoritative would make the assertion depend on lens's formatting.
@@ -290,8 +333,170 @@ func (g *Golden) assert(
 	if !ok {
 		tb.Errorf("golden: %s is out of date.\n"+
 			"If the change above is intended, re-record it with:\n\n    go test ./... -focus.update\n", path)
+
+		// For large fixtures, also emit a streaming diff so the terminal
+		// does not have to hold two full copies of the fixture in memory.
+		g.maybeStreamDiff(tb, path, want.XDR, actual, typeName)
 	}
+
+	if PruneIgnores() && g.hasTrackedRules() {
+		g.trackedMu.Lock()
+		stale := DetectStaleRules(g.trackedRules)
+		g.trackedMu.Unlock()
+		for _, r := range stale {
+			g.logf("%s", FormatStaleRuleWarning(r.Pattern, r.Location))
+		}
+		if Update() && len(stale) > 0 {
+			g.logf("%s", PruneReport(stale))
+		}
+	}
+
 	return ok
+}
+
+// assertNormalized compares want and actual on their normalized decoded
+// trees rather than on XDR equality, for a Golden configured with one or
+// more WithCustomNormalizer options. See normalize.go.
+func (g *Golden) assertNormalized(tb focus.TB, path string, want *Fixture, actual focus.Value, typeName string) bool {
+	g.t.Helper()
+	tb.Helper()
+
+	var wantTree any
+	if err := json.Unmarshal(want.Decoded, &wantTree); err != nil {
+		tb.Errorf("golden: decoding stored fixture %s for custom normalization: %v", path, err)
+		return false
+	}
+	gotFixture, err := Build(actual, typeName, "", nil)
+	if err != nil {
+		tb.Errorf("golden: encoding actual value for custom normalization: %v", err)
+		return false
+	}
+	var gotTree any
+	if err := json.Unmarshal(gotFixture.Decoded, &gotTree); err != nil {
+		tb.Errorf("golden: decoding actual value for custom normalization: %v", err)
+		return false
+	}
+
+	wantTree = applyNormalizers("", wantTree, g.normalizers)
+	gotTree = applyNormalizers("", gotTree, g.normalizers)
+
+	wantJSON, err := json.MarshalIndent(wantTree, "", "  ")
+	if err != nil {
+		tb.Errorf("golden: rendering normalized fixture %s: %v", path, err)
+		return false
+	}
+	gotJSON, err := json.MarshalIndent(gotTree, "", "  ")
+	if err != nil {
+		tb.Errorf("golden: rendering normalized actual value: %v", err)
+		return false
+	}
+	if bytes.Equal(wantJSON, gotJSON) {
+		return true
+	}
+
+	tb.Errorf("golden: %s is out of date after custom normalization.\n"+
+		"want:\n%s\n\ngot:\n%s\n\n"+
+		"If the change above is intended, re-record it with:\n\n    go test ./... -focus.update\n",
+		path, wantJSON, gotJSON)
+	return false
+}
+
+func (g *Golden) trackIgnoreRule(pattern, location string) {
+	g.trackedMu.Lock()
+	defer g.trackedMu.Unlock()
+	g.trackedRules = append(g.trackedRules, &TrackedIgnoreRule{
+		Pattern:  pattern,
+		Location: location,
+		Hits:     0,
+	})
+}
+
+func (g *Golden) hasTrackedRules() bool {
+	g.trackedMu.Lock()
+	defer g.trackedMu.Unlock()
+	return len(g.trackedRules) > 0
+}
+
+// TrackedRules returns the ignore rules tracked by this Golden instance.
+func (g *Golden) TrackedRules() []*TrackedIgnoreRule {
+	g.trackedMu.Lock()
+	defer g.trackedMu.Unlock()
+	rules := make([]*TrackedIgnoreRule, len(g.trackedRules))
+	for i, r := range g.trackedRules {
+		clone := *r
+		rules[i] = &clone
+	}
+	return rules
+}
+
+// checkTrackedRules evaluates differences between stored and fresh payloads and counts rule hits.
+func (g *Golden) checkTrackedRules(typeName, wantXDR string, actual focus.Value) {
+	stored, err1 := lens.DecodeAs(wantXDR, typeName)
+	encodedActual, _, encErr := focus.Encode(actual, typeName)
+	if encErr != nil {
+		return
+	}
+	fresh, err2 := lens.DecodeAs(encodedActual, typeName)
+	if err1 != nil || err2 != nil {
+		return
+	}
+	diff, err := lens.Diff(stored, fresh)
+	if err != nil || len(diff.Changes) == 0 {
+		return
+	}
+	g.trackedMu.Lock()
+	defer g.trackedMu.Unlock()
+	for _, ch := range diff.Changes {
+		for _, r := range g.trackedRules {
+			if focus.MatchPath(r.Pattern, ch.Path) {
+				r.Hits++
+			}
+		}
+	}
+}
+
+// maybeStreamDiff emits a streaming diff when the serialized fixture exceeds
+// streamThreshold bytes. It is a best-effort hint: errors are logged but do
+// not cause the test to fail twice.
+func (g *Golden) maybeStreamDiff(tb focus.TB, path, wantXDR string, actual focus.Value, typeName string) {
+	ser := SerializerForPath(path)
+	var r1 io.Reader
+
+	if fi, err := os.Stat(path); err == nil && fi.Size() >= streamThreshold {
+		f1, err := os.Open(path)
+		if err == nil {
+			defer f1.Close()
+			if zr, closeFn, zErr := decompressingReader(path, f1); zErr == nil {
+				defer closeFn()
+				r1 = zr
+			}
+		}
+	}
+
+	if r1 == nil {
+		wantFixture := &Fixture{Format: FormatVersion, Type: typeName, XDR: wantXDR}
+		wantBytes, err := ser.Marshal(wantFixture)
+		if err != nil || len(wantBytes) < streamThreshold {
+			return
+		}
+		r1 = bytes.NewReader(wantBytes)
+	}
+
+	gotFixture, err := Build(actual, typeName, "", nil)
+	if err != nil {
+		return
+	}
+	gotBytes, err := ser.Marshal(gotFixture)
+	if err != nil {
+		return
+	}
+
+	var out bytes.Buffer
+	differed, err := StreamDiff(r1, bytes.NewReader(gotBytes), &out, DefaultMaxStreamDifferences)
+	if err != nil || !differed {
+		return
+	}
+	tb.Errorf("golden: streaming diff for %s (fixture >1 MB):\n%s", path, out.String())
 }
 
 // options merges the suite's assertion options with a case's own.
@@ -355,6 +560,10 @@ func (buf *messageBuffer) text() string {
 //
 // A description given for one case overrides the suite's own, so a table can
 // say what each of its fixtures is for.
+//
+// If autoCompressThreshold is set and the fixture size exceeds it, the fixture
+// is written compressed with the configured codec, and any stale uncompressed
+// sibling is deleted.
 func (g *Golden) write(path string, actual focus.Value, description string) error {
 	if description == "" {
 		description = g.desc
@@ -363,10 +572,45 @@ func (g *Golden) write(path string, actual focus.Value, description string) erro
 	if err != nil {
 		return err
 	}
+	if len(g.normalizers) > 0 {
+		var tree any
+		if err := json.Unmarshal(fixture.Decoded, &tree); err != nil {
+			return fmt.Errorf("normalizing decoded form of %s: %w", path, err)
+		}
+		tree = applyNormalizers("", tree, g.normalizers)
+		normalized, err := json.Marshal(tree)
+		if err != nil {
+			return fmt.Errorf("normalizing decoded form of %s: %w", path, err)
+		}
+		fixture.Decoded = normalized
+	}
+	// Auto-compress if threshold is set and fixture exceeds it.
+	if g.autoCompressThreshold > 0 {
+		ser, err := SerializerFor(g.format)
+		if err != nil {
+			return err
+		}
+		serialized, err := ser.Marshal(fixture)
+		if err != nil {
+			return fmt.Errorf("marshaling fixture for auto-compress: %w", err)
+		}
+		if len(serialized) > g.autoCompressThreshold {
+			compressedPath := compressPath(path, g.autoCompressCodec)
+			if err := WriteFile(compressedPath, serialized); err != nil {
+				return fmt.Errorf("writing compressed fixture %s: %w", compressedPath, err)
+			}
+			// Delete stale uncompressed sibling.
+			os.Remove(path)
+			return nil
+		}
+	}
 	return SaveAs(path, fixture, g.format)
 }
 
 // Case is one entry of a table-driven golden test.
+//
+// See docs/guides/table_driven_golden.md for table construction and runner
+// behavior.
 //
 // The description and the options travel with the entry rather than with the
 // suite, so a failure can say which entry failed and what it was for — the
@@ -441,6 +685,74 @@ func (g *Golden) AssertAll(cases []Case) bool {
 			g.t.Errorf("golden: %s failed:\n%s", r.label(len(results)), msg)
 		}
 	}
+
+	// Print the structured summary table so a reviewer can see at a glance
+	// which fixtures failed and which fields changed (issue #346).
+	var tableBuf bytes.Buffer
+	RenderSummaryTable(&tableBuf, results, failed)
+	if tableBuf.Len() > 0 {
+		g.t.Errorf("%s", tableBuf.String())
+	}
+
+	return false
+}
+
+// AssertAllParallel compares every case of a table against its golden file
+// in parallel.
+//
+// When the test value supports subtests, each case runs as a parallel subtest
+// so the go test output names it individually. Otherwise each case runs in its
+// own goroutine. Either way, results are collected thread-safely and reported
+// in table order after every case finishes.
+func (g *Golden) AssertAllParallel(cases []Case) bool {
+	g.t.Helper()
+
+	ignores, err := LoadIgnore(g.dir)
+	if err != nil {
+		g.t.Errorf("golden: %v", err)
+		return false
+	}
+	cases, skipped := g.unignored(cases, ignores)
+	if skipped > 0 {
+		g.logf("golden: %d of %d case(s) skipped by %s",
+			skipped, skipped+len(cases), IgnoreFileName)
+	}
+
+	collector := newCaseResultCollector(len(cases))
+	if runner, ok := g.t.(subtestRunner); ok {
+		g.runParallelSubtests(runner, cases, collector)
+	} else {
+		var wg sync.WaitGroup
+		for i, c := range cases {
+			wg.Add(1)
+			go func(idx int, cs Case) {
+				defer wg.Done()
+				collector.record(idx, g.runCaseWith(g.t, idx+1, cs))
+			}(i, c)
+		}
+		wg.Wait()
+	}
+	results, failed := collector.snapshot()
+
+	summary := tableSummary(results, failed)
+	if failed == 0 {
+		g.logf("%s", summary)
+		return true
+	}
+
+	g.t.Errorf("%s", summary)
+	for _, r := range results {
+		for _, msg := range r.messages {
+			g.t.Errorf("golden: %s failed:\n%s", r.label(len(results)), msg)
+		}
+	}
+
+	var tableBuf bytes.Buffer
+	RenderSummaryTable(&tableBuf, results, failed)
+	if tableBuf.Len() > 0 {
+		g.t.Errorf("%s", tableBuf.String())
+	}
+
 	return false
 }
 
@@ -462,8 +774,16 @@ func (g *Golden) unignored(cases []Case, ignores *Ignore) ([]Case, int) {
 // runCase runs one case of a table and collects what it reported.
 func (g *Golden) runCase(index int, c Case) caseResult {
 	g.t.Helper()
+	return g.runCaseWith(g.t, index, c)
+}
 
-	rec := &recorder{tb: g.t}
+// runCaseWith runs one case reporting through tb, so a parallel subtest can
+// collect its own result without sharing the parent test's reporter.
+func (g *Golden) runCaseWith(tb focus.TB, index int, c Case) caseResult {
+	g.t.Helper()
+	tb.Helper()
+
+	rec := &recorder{tb: tb}
 	ok := g.assert(rec, c.Name, c.Value, c.Description, c.Options)
 
 	result := caseResult{index: index, name: c.Name, description: c.Description, ok: ok}
@@ -474,8 +794,9 @@ func (g *Golden) runCase(index int, c Case) caseResult {
 
 // logf writes to the test log when the TB has one.
 //
-// focus.TB is deliberately small — Helper, Errorf, Fatalf and Name — so there
-// is no way to report a passing summary through it without failing the test.
+// focus.TB carries no Logf — Helper, Errorf, Fatalf, Name, Cleanup and
+// TempDir — so there is no way to report a passing summary through it
+// without failing the test.
 // A TB that also offers Logf gets the summary for free; one that does not
 // simply does not see it.
 func (g *Golden) logf(format string, args ...any) {
@@ -545,6 +866,14 @@ func (r *recorder) Helper() { r.tb.Helper() }
 
 // Name implements focus.TB.
 func (r *recorder) Name() string { return r.tb.Name() }
+
+// Cleanup implements focus.TB, delegating to the wrapped test so teardown
+// registered during a table case runs at the real test's end.
+func (r *recorder) Cleanup(fn func()) { r.tb.Cleanup(fn) }
+
+// TempDir implements focus.TB, delegating to the wrapped test so the
+// directory's lifetime is the test's, not the table case's.
+func (r *recorder) TempDir() string { return r.tb.TempDir() }
 
 // Errorf implements focus.TB, recording the message rather than reporting it.
 func (r *recorder) Errorf(format string, args ...any) {
@@ -633,7 +962,10 @@ func Refresh(path string) (bool, error) {
 		return false, fmt.Errorf("rendering %s: %w", path, err)
 	}
 
-	current, err := os.ReadFile(path)
+	// A compressed fixture is compared by its decompressed content and
+	// written back through WriteFile, so refreshing does not silently
+	// replace a .gz or .zst fixture with plain bytes.
+	current, err := storedBytes(path)
 	if err != nil {
 		return false, err
 	}
@@ -641,7 +973,7 @@ func Refresh(path string) (bool, error) {
 		return false, nil
 	}
 
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	if err := WriteFile(path, data); err != nil {
 		return false, fmt.Errorf("writing %s: %w", path, err)
 	}
 	return true, nil
@@ -713,6 +1045,39 @@ func LoadAs(path string, format Format) (*Fixture, error) {
 	return f, nil
 }
 
+// LoadAll reads every document in a fixture file. A single-document file
+// returns one fixture; a multi-document YAML stream returns each document in
+// order. Load remains the single-document entry point and rejects multiple
+// documents with a message pointing here.
+func LoadAll(path string) ([]*Fixture, error) {
+	raw, err := ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	format := FormatForPath(path)
+	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+		format = JSON
+	}
+	serializer, err := SerializerFor(format)
+	if err != nil {
+		return nil, err
+	}
+	if multi, ok := serializer.(interface {
+		UnmarshalAll([]byte) ([]*Fixture, error)
+	}); ok {
+		fixtures, err := multi.UnmarshalAll(raw)
+		if err != nil {
+			return nil, fmt.Errorf("parsing %s: %w", path, err)
+		}
+		return fixtures, nil
+	}
+	f, err := serializer.Unmarshal(raw)
+	if err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", path, err)
+	}
+	return []*Fixture{f}, nil
+}
+
 // Save writes a golden file, choosing the format from its extension and
 // creating the directory if needed.
 func Save(path string, f *Fixture) error {
@@ -746,6 +1111,9 @@ var KnownPassphrases = map[string]string{
 	"testnet":   network.TestNetworkPassphrase,
 	"mainnet":   network.PublicNetworkPassphrase,
 	"futurenet": network.FutureNetworkPassphrase,
+	// stellar/quickstart's standalone network. A fixture captured from it is
+	// ephemeral: tx hashes and ledgers differ in every fresh container.
+	"local": "Standalone Network ; February 2017",
 }
 
 // PassphraseFor returns the passphrase of a known network, or an empty
