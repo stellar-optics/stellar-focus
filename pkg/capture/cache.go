@@ -126,7 +126,10 @@ func (c *Cache) Get(key string) ([]Record, bool) {
 	// the file's content and nothing to corrupt. A failure to bump it must
 	// not turn a valid cache hit into a miss; the cache is a speed-up, not
 	// a source of truth.
-	_ = os.Chtimes(c.path(key), now, now)
+	if err := os.Chtimes(c.path(key), now, now); err != nil {
+		// Best effort, for the reason above.
+		return entry.Records, true
+	}
 
 	return entry.Records, true
 }
