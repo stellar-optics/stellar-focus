@@ -1,6 +1,8 @@
 package capture_test
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -13,7 +15,7 @@ import (
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
-func TestAnonymizeIsDeterministicAndDoesNotMutateInput(t *testing.T) {
+func TestAnonymizeUsesARandomKeyPerCallAndDoesNotMutateInput(t *testing.T) {
 	t.Parallel()
 
 	original := capture.Record{Type: "TransactionEnvelope", XDR: envelopeXDR(t)}
@@ -25,8 +27,11 @@ func TestAnonymizeIsDeterministicAndDoesNotMutateInput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Anonymize() error = %v", err)
 	}
-	if first[0].XDR != second[0].XDR {
-		t.Fatal("identical inputs produced different anonymized XDR")
+	// Anonymize generates a fresh random key on every call, so the default,
+	// no-key path must not be reproducible: that is exactly what keeps it
+	// safe from a dictionary attack against a fixed/guessable key.
+	if first[0].XDR == second[0].XDR {
+		t.Fatal("Anonymize() produced the same pseudonym across two calls; the default key must be random per call")
 	}
 	if original.XDR != envelopeXDR(t) {
 		t.Fatal("Anonymize() modified its input records")
@@ -159,6 +164,84 @@ func TestAnonymizeEnvelopeNil(t *testing.T) {
 	t.Parallel()
 	if got := capture.AnonymizeEnvelope(nil, 1); got != nil {
 		t.Fatalf("AnonymizeEnvelope(nil) = %v, want nil", got)
+	}
+}
+
+func TestAnonymizeWithKeyIsDeterministicWithinOneKey(t *testing.T) {
+	t.Parallel()
+
+	original := capture.Record{Type: "TransactionEnvelope", XDR: envelopeXDR(t)}
+	key := []byte("a fixed 32-byte test key!!!!!!!")
+
+	first, err := capture.AnonymizeWithKey([]capture.Record{original}, key)
+	if err != nil {
+		t.Fatalf("AnonymizeWithKey() error = %v", err)
+	}
+	second, err := capture.AnonymizeWithKey([]capture.Record{original}, key)
+	if err != nil {
+		t.Fatalf("second AnonymizeWithKey() error = %v", err)
+	}
+	if first[0].XDR != second[0].XDR {
+		t.Fatal("the same key produced different pseudonyms across calls")
+	}
+
+	otherKey := []byte("a different 32-byte test key!!!")
+	third, err := capture.AnonymizeWithKey([]capture.Record{original}, otherKey)
+	if err != nil {
+		t.Fatalf("third AnonymizeWithKey() error = %v", err)
+	}
+	if first[0].XDR == third[0].XDR {
+		t.Fatal("different keys produced the same pseudonym")
+	}
+}
+
+// TestAnonymizeDefaultKeyResistsDictionaryAttack demonstrates that the
+// vulnerability in #491 -- an attacker with a dictionary of known addresses
+// recovering the pseudonym mapping because the derivation was an unkeyed
+// hash salted only by a guessable (default 0) seed -- no longer holds: an
+// attacker who knows every real address in the record but not the secret
+// key used by Anonymize cannot reproduce a single pseudonym from the
+// dictionary, because the default key is generated at random and never
+// exposed.
+func TestAnonymizeDefaultKeyResistsDictionaryAttack(t *testing.T) {
+	t.Parallel()
+
+	env, knownAddress := selfPayingEnvelope(t)
+	envelopeBase64, err := xdr.MarshalBase64(env)
+	if err != nil {
+		t.Fatalf("encoding envelope: %v", err)
+	}
+	original := capture.Record{Type: "TransactionEnvelope", XDR: envelopeBase64}
+
+	masked, err := capture.Anonymize([]capture.Record{original})
+	if err != nil {
+		t.Fatalf("Anonymize() error = %v", err)
+	}
+
+	// The attacker knows the address space (here, exactly the one real
+	// address used above) and can compute the old, unkeyed derivation
+	// ("stellar-focus-masked-account:<seed>:<address>") for every guessable
+	// seed -- but has no way to recover the random key Anonymize actually
+	// used, so none of those dictionary entries can appear in the output.
+	dictionary := map[string]struct{}{}
+	for seed := int64(0); seed < 1000; seed++ {
+		input := fmt.Sprintf("stellar-focus-masked-account:%d:%s", seed, knownAddress)
+		digest := sha256.Sum256([]byte(input))
+		guess, err := strkey.Encode(strkey.VersionByteAccountID, digest[:])
+		if err != nil {
+			t.Fatalf("encoding dictionary guess: %v", err)
+		}
+		dictionary[guess] = struct{}{}
+	}
+
+	decoded, err := golden.Build(masked[0].XDR, masked[0].Type, "", nil)
+	if err != nil {
+		t.Fatalf("decoding anonymized fixture: %v", err)
+	}
+	for guess := range dictionary {
+		if strings.Contains(string(decoded.Decoded), guess) {
+			t.Fatalf("dictionary guess %s matched the anonymized output; default key is not resisting the attack", guess)
+		}
 	}
 }
 

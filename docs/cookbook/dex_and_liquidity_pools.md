@@ -19,8 +19,9 @@ The runnable companion to this cookbook is
 go test ./examples/ -run TestDEX -count=1 -v
 ```
 
-The assertions live in [`pkg/focus/dex_offers.go`](../../pkg/focus/dex_offers.go)
-and [`pkg/focus/liquidity_pool.go`](../../pkg/focus/liquidity_pool.go).
+The assertions live in [`pkg/focus/dex_offers.go`](../../pkg/focus/dex_offers.go),
+[`pkg/focus/liquidity_pool.go`](../../pkg/focus/liquidity_pool.go) and
+[`pkg/focus/path_payment.go`](../../pkg/focus/path_payment.go).
 
 ## Which assertion answers which question
 
@@ -34,6 +35,10 @@ and [`pkg/focus/liquidity_pool.go`](../../pkg/focus/liquidity_pool.go).
 | Did a deposit/withdrawal move reserves and shares? | `AssertLiquidityPoolDeposit` / `AssertLiquidityPoolWithdrawal` | `TransactionMeta` |
 | What was the net share delta? | `AssertLiquidityPoolShares` | `TransactionMeta` |
 | What does a withdrawal operation request? | `AssertLiquidityPoolWithdraw` | `xdr.Operation` |
+| What does a strict-send path payment operation request? | `AssertPathPaymentStrictSend` | envelope |
+| What does a strict-receive path payment operation request? | `AssertPathPaymentStrictReceive` | envelope |
+| How much did a strict-send path payment actually deliver? | `AssertPathPaymentStrictSendResult` | `TransactionResult` |
+| How much did a strict-receive path payment actually send? | `AssertPathPaymentStrictReceiveResult` | `TransactionResult` |
 
 > **Naming note.** This release does not export helpers named
 > `AssertManageBuyOffer`, `AssertManageSellOffer` or
@@ -288,6 +293,54 @@ focus.AssertLiquidityPoolWithdraw(t, withdrawOp, poolID,
 Pair it with `AssertLiquidityPoolWithdrawal` or
 `AssertLiquidityPoolShares` when the test must prove what the protocol
 actually paid out.
+
+## Path payments
+
+A path payment is a DEX trade wrapped in a payment: it crosses the order
+book and liquidity pools along an asset path the same way `ManageSellOffer`
+does, but the caller pins one side of the trade (how much is sent, or how
+much is received) instead of placing a standing offer.
+
+- `PathPaymentStrictSend` pins the send amount; the destination gets at
+  least a minimum.
+- `PathPaymentStrictReceive` pins the destination amount; the sender risks
+  at most a maximum.
+
+Check the operation as submitted with `AssertPathPaymentStrictSend` /
+`AssertPathPaymentStrictReceive`:
+
+```go
+focus.AssertPathPaymentStrictSend(t, env, 0,
+    "USDC:"+issuer, 100_0000000, // send exactly 100 USDC
+    destAddress,
+    "native", 95_0000000, // deliver at least 95 XLM
+    []string{"BTC:"+issuer}, // routed through BTC
+)
+
+focus.AssertPathPaymentStrictReceive(t, env, 0,
+    "native", 105_0000000, // send at most 105 XLM
+    destAddress,
+    "USDC:"+issuer, 100_0000000, // deliver exactly 100 USDC
+    nil, // direct payment, no intermediate asset
+)
+```
+
+Pair either with the matching result assertion to check what the protocol
+actually settled — the amount strict-send actually delivered, or the amount
+strict-receive actually took from the sender — reading the claimed trades
+through the same `ClaimAtom` offers a `ManageSellOffer` leaves, via each
+result's `Last` field:
+
+```go
+focus.AssertPathPaymentStrictSendResult(t, result, 0, 96_2000000)
+focus.AssertPathPaymentStrictReceiveResult(t, result, 0, 103_8000000)
+```
+
+A failed path payment is not special-cased: check it the same way as any
+other operation, with `AssertOperationFailed(t, result, 0,
+"path_payment_strict_send_too_few_offers")` or `AssertResultCode`. Pair with
+`AssertTradeExecuted` from this cookbook to inspect the offers a path
+payment crossed along the way.
 
 ## Failure messages to expect
 

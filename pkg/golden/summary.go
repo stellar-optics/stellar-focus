@@ -12,26 +12,24 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"github.com/stellar-optics/stellar-focus/internal/colorenv"
 )
 
-// colorEnabled reports whether ANSI color codes should be emitted on w.
+// colorEnabled reports whether ANSI color codes should be emitted on w under
+// mode ("auto", "always" or "never"; "auto" is the default used by callers
+// that do not expose a mode).
 //
-// It is true when w is a real terminal (os.Stdout or os.Stderr) and the
-// NO_COLOR / TERM=dumb convention is not set. Any other writer (a bytes.Buffer
-// in a test, a file) gets plain text.
-func colorEnabled(w io.Writer) bool {
-	switch w {
-	case os.Stdout, os.Stderr:
-	default:
-		return false
-	}
-	if os.Getenv("NO_COLOR") != "" {
-		return false
-	}
-	if os.Getenv("TERM") == "dumb" {
-		return false
-	}
-	return true
+// For "auto", it is true when w is a real terminal (os.Stdout or os.Stderr)
+// and colorenv.Enabled agrees -- honouring the https://no-color.org NO_COLOR
+// convention (set to any non-empty value, matching colorenv and the rest of
+// this module) and TERM=dumb, and allowing a CI environment to opt in with
+// FORCE_COLOR or CLICOLOR_FORCE even though w is not an interactive
+// terminal there. Any other writer (a bytes.Buffer in a test, a file) is
+// plain text unless colour is forced on.
+func colorEnabled(w io.Writer, mode string) bool {
+	isTerminal := w == os.Stdout || w == os.Stderr
+	return colorenv.Enabled(mode, isTerminal)
 }
 
 const (
@@ -112,7 +110,7 @@ type SummaryRow struct {
 // It is called by AssertAll and AssertAllParallel after all cases have run.
 // When failed is 0, nothing is written.
 func RenderSummaryTable(w io.Writer, results []caseResult, failed int) {
-	RenderSummaryTableWithColor(w, results, failed, colorEnabled(w))
+	RenderSummaryTableWithColor(w, results, failed, colorEnabled(w, "auto"))
 }
 
 // RenderSummaryTableWithColor writes the summary table with explicit ANSI color control.

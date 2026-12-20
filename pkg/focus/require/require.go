@@ -458,6 +458,34 @@ func ChangeTrust(t focus.TB, envelope focus.Value, opIndex int, wantAsset string
 	focus.AssertChangeTrust(fatal(t), envelope, opIndex, wantAsset, wantLimit)
 }
 
+// PathPaymentStrictSend is focus.AssertPathPaymentStrictSend, stopping the
+// test on failure.
+func PathPaymentStrictSend(t focus.TB, envelope focus.Value, opIndex int, wantSendAsset string, wantSendAmount int64, wantDest string, wantDestAsset string, wantDestMin int64, wantPath []string) {
+	t.Helper()
+	focus.AssertPathPaymentStrictSend(fatal(t), envelope, opIndex, wantSendAsset, wantSendAmount, wantDest, wantDestAsset, wantDestMin, wantPath)
+}
+
+// PathPaymentStrictReceive is focus.AssertPathPaymentStrictReceive, stopping
+// the test on failure.
+func PathPaymentStrictReceive(t focus.TB, envelope focus.Value, opIndex int, wantSendAsset string, wantSendMax int64, wantDest string, wantDestAsset string, wantDestAmount int64, wantPath []string) {
+	t.Helper()
+	focus.AssertPathPaymentStrictReceive(fatal(t), envelope, opIndex, wantSendAsset, wantSendMax, wantDest, wantDestAsset, wantDestAmount, wantPath)
+}
+
+// PathPaymentStrictSendResult is focus.AssertPathPaymentStrictSendResult,
+// stopping the test on failure.
+func PathPaymentStrictSendResult(t focus.TB, result focus.Value, opIndex int, wantDestAmount int64) {
+	t.Helper()
+	focus.AssertPathPaymentStrictSendResult(fatal(t), result, opIndex, wantDestAmount)
+}
+
+// PathPaymentStrictReceiveResult is
+// focus.AssertPathPaymentStrictReceiveResult, stopping the test on failure.
+func PathPaymentStrictReceiveResult(t focus.TB, result focus.Value, opIndex int, wantSendAmount int64) {
+	t.Helper()
+	focus.AssertPathPaymentStrictReceiveResult(fatal(t), result, opIndex, wantSendAmount)
+}
+
 // SorobanResources is focus.AssertSorobanResources, stopping the test on
 // failure.
 func SorobanResources(t focus.TB, envelope focus.Value, maxInstructions uint32, readBytes, writeBytes uint32) {
