@@ -11,5 +11,8 @@ func syncDir(dir string) {
 		return
 	}
 	defer f.Close()
-	_ = f.Sync()
+	// Best effort: a failed directory sync is ignored.
+	if err := f.Sync(); err != nil {
+		return
+	}
 }

@@ -442,11 +442,11 @@ func decodeResult(b64 string) (xdr.TransactionResult, error) {
 	return res, nil
 }
 
-// CaptureOptions controls how a capture is recorded.
+// Options controls how a capture is recorded.
 //
 // The zero value redacts credentials from the recorded endpoint, which is
 // the safe default for fixtures committed to a public repository.
-type CaptureOptions struct {
+type Options struct {
 	// KeepEndpoint records the source endpoint verbatim. Set it only for a
 	// private repository whose endpoints contain no secret credentials.
 	KeepEndpoint bool
@@ -464,12 +464,12 @@ func RedactEndpoint(raw string) string {
 // now is passed in rather than read from the clock so that callers — and
 // tests — control the timestamp written into the fixture.
 func Capture(ctx context.Context, src Source, records []Record, now time.Time) ([]*golden.Fixture, error) {
-	return CaptureWithOptions(ctx, src, records, now, CaptureOptions{})
+	return WithOptions(ctx, src, records, now, Options{})
 }
 
-// CaptureWithOptions is Capture with explicit options, such as keeping the
+// WithOptions is Capture with explicit options, such as keeping the
 // endpoint verbatim for a private repository.
-func CaptureWithOptions(ctx context.Context, src Source, records []Record, now time.Time, opts CaptureOptions) ([]*golden.Fixture, error) {
+func WithOptions(ctx context.Context, src Source, records []Record, now time.Time, opts Options) ([]*golden.Fixture, error) {
 	out := make([]*golden.Fixture, 0, len(records))
 	passphrase := ""
 	if len(records) > 0 {

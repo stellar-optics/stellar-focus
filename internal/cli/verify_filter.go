@@ -18,7 +18,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/stellar-optics/stellar-focus/internal/atomicwrite"
 	"os"
 	"path"
 	"path/filepath"
@@ -26,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stellar-optics/stellar-focus/internal/atomicwrite"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 

@@ -86,10 +86,10 @@ func TestCaptureRedactsEndpointByDefaultAndCanKeepIt(t *testing.T) {
 		t.Errorf("captured endpoint leaked credentials: %q", got)
 	}
 
-	kept, err := capture.CaptureWithOptions(context.Background(), src, records, capturedAt,
-		capture.CaptureOptions{KeepEndpoint: true})
+	kept, err := capture.WithOptions(context.Background(), src, records, capturedAt,
+		capture.Options{KeepEndpoint: true})
 	if err != nil {
-		t.Fatalf("CaptureWithOptions: %v", err)
+		t.Fatalf("WithOptions: %v", err)
 	}
 	if kept[0].Captured.Endpoint != endpoint {
 		t.Errorf("KeepEndpoint endpoint = %q, want %q", kept[0].Captured.Endpoint, endpoint)

@@ -652,7 +652,7 @@ func writeRecords(
 		}
 		records = sanitized
 	}
-	fixtures, err := capture.CaptureWithOptions(ctx, src, records, now(), capture.CaptureOptions{KeepEndpoint: keepEndpoint})
+	fixtures, err := capture.WithOptions(ctx, src, records, now(), capture.Options{KeepEndpoint: keepEndpoint})
 	if err != nil {
 		return nil, err
 	}

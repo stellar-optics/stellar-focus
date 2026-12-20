@@ -158,7 +158,7 @@ func GatherBundle(
 	}
 
 	// Write phase.
-	fixtures, err := CaptureWithOptions(ctx, src, recordsOf(all), now, CaptureOptions{
+	fixtures, err := WithOptions(ctx, src, recordsOf(all), now, Options{
 		KeepEndpoint: req.KeepEndpoint,
 	})
 	if err != nil {
@@ -445,8 +445,8 @@ func AppendCheckpoint(path string, hash string) error {
 		return fmt.Errorf("reading checkpoint %s: %w", path, err)
 	}
 	line := strings.ToLower(strings.TrimSpace(hash)) + "\n"
-	data := append(existing, line...)
-	if err := atomicwrite.WriteFile(path, data, 0o644); err != nil {
+	existing = append(existing, line...)
+	if err := atomicwrite.WriteFile(path, existing, 0o644); err != nil {
 		return fmt.Errorf("writing checkpoint %s: %w", path, err)
 	}
 	return nil
