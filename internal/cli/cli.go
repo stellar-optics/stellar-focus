@@ -146,7 +146,7 @@ precedence.`,
 	root.AddCommand(
 		newCaptureCmd(cfg, stdout, stderr),
 		newEncodeCmd(cfg, stdout),
-		newLedgerKeyCmd(stdout),
+		newLedgerKeyCmd(cfg, stdout, stderr),
 		newVerifyCmd(cfg, stdout, stderr),
 		newRefreshCmd(stdout, stderr),
 		newFmtCmd(stdout, stderr),
@@ -312,35 +312,6 @@ func printFixture(fixture *golden.Fixture, stdout io.Writer) error {
 	return err
 }
 
-func newLedgerKeyCmd(stdout io.Writer) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "ledger-key",
-		Short: "Construct a base64 LedgerKey for capture",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return cmd.Help()
-		},
-	}
-	cmd.AddCommand(&cobra.Command{
-		Use:   "account <G...>",
-		Short: "Encode an account LedgerKey",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			key, err := capture.NewAccountLedgerKey(args[0])
-			if err != nil {
-				return err
-			}
-			encoded, err := capture.EncodeLedgerKey(key)
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintln(stdout, encoded)
-			return err
-		},
-	})
-	return cmd
-}
-
 func newCaptureCmd(cfg *config, stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "capture",
@@ -457,41 +428,7 @@ archive holds envelopes and results but not transaction meta.`,
 		Short: "Record a ledger entry",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			src, err := openSource(cfg)
-			if err != nil {
-				return err
-			}
-
-			records, err := src.LedgerEntry(cmd.Context(), args[0])
-			if err != nil {
-				return err
-			}
-			// Ledger entries are not transactions, so the capture filters do
-			// not apply to them.
-			if err := writeFixtures(cmd.Context(), src, records,
-				cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), cfg.keepEndpoint(), stdout); err != nil {
-				return err
-			}
-
-			if cfg.extractSpecs() {
-				if wasmSrc, ok := src.(capture.ContractWASMSource); ok {
-					for _, rec := range records {
-						if rec.Type == "TransactionEnvelope" {
-							var env xdr.TransactionEnvelope
-							if err := xdr.SafeUnmarshalBase64(rec.XDR, &env); err == nil {
-								specPaths, err := capture.ExtractTransactionContractSpecs(cmd.Context(), wasmSrc, rec.TxHash, env, cfg.outDir())
-								if err != nil {
-									return err
-								}
-								for _, sp := range specPaths {
-									fmt.Fprintf(stdout, "wrote %s\n", sp)
-								}
-							}
-						}
-					}
-				}
-			}
-			return nil
+			return captureLedgerEntry(cmd.Context(), cfg, args[0], stdout)
 		},
 	}
 
@@ -586,6 +523,23 @@ talking about.`,
 	cfg.bindBatchFlags(txCmd)
 	cmd.AddCommand(txCmd, entryCmd, simCmd, wasmCmd)
 	return cmd
+}
+
+// captureLedgerEntry records the ledger entry a base64 LedgerKey names.
+func captureLedgerEntry(ctx context.Context, cfg *config, key string, stdout io.Writer) error {
+	src, err := openSource(cfg)
+	if err != nil {
+		return err
+	}
+
+	records, err := src.LedgerEntry(ctx, key)
+	if err != nil {
+		return err
+	}
+	// Ledger entries are not transactions, so the capture filters do
+	// not apply to them.
+	return writeFixtures(ctx, src, records,
+		cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), cfg.keepEndpoint(), stdout)
 }
 
 // writeFixtures captures records and writes them, refusing to clobber
