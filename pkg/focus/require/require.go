@@ -1060,3 +1060,81 @@ func RestoredTTL(t focus.TB, meta, key focus.Value, wantLiveUntil uint32) {
 	t.Helper()
 	focus.AssertRestoredTTL(fatal(t), meta, key, wantLiveUntil)
 }
+
+// AccountMerge is focus.AssertAccountMerge, stopping the test on failure.
+func AccountMerge(t focus.TB, envelope, result focus.Value, opIndex int, wantDest string, wantSourceBalance int64) {
+	t.Helper()
+	focus.AssertAccountMerge(fatal(t), envelope, result, opIndex, wantDest, wantSourceBalance)
+}
+
+// AccountMergeFailed is focus.AssertAccountMergeFailed, stopping the test on failure.
+func AccountMergeFailed(t focus.TB, result focus.Value, opIndex int, want string) {
+	t.Helper()
+	focus.AssertAccountMergeFailed(fatal(t), result, opIndex, want)
+}
+
+// AccountMergeMeta is focus.AssertAccountMergeMeta, stopping the test on failure.
+func AccountMergeMeta(t focus.TB, meta, account focus.Value) {
+	t.Helper()
+	focus.AssertAccountMergeMeta(fatal(t), meta, account)
+}
+
+// BumpSequence is focus.AssertBumpSequence, stopping the test on failure.
+func BumpSequence(t focus.TB, envelope, result focus.Value, opIndex int, wantBumpTo int64, wantCode string) {
+	t.Helper()
+	focus.AssertBumpSequence(fatal(t), envelope, result, opIndex, wantBumpTo, wantCode)
+}
+
+// BumpSequenceMeta is focus.AssertBumpSequenceMeta, stopping the test on failure.
+func BumpSequenceMeta(t focus.TB, meta, account focus.Value, wantSeq int64) {
+	t.Helper()
+	focus.AssertBumpSequenceMeta(fatal(t), meta, account, wantSeq)
+}
+
+// OperationFailedOrSucceeded is focus.AssertOperationFailedOrSucceeded, stopping the test on failure.
+func OperationFailedOrSucceeded(t focus.TB, result focus.Value, opIndex int, wantCode string) {
+	t.Helper()
+	focus.AssertOperationFailedOrSucceeded(fatal(t), result, opIndex, wantCode)
+}
+
+// LedgerUpgrades is focus.AssertLedgerUpgrades, stopping the test on failure.
+func LedgerUpgrades(t focus.TB, meta xdr.LedgerCloseMeta, want ...focus.Upgrade) {
+	t.Helper()
+	focus.AssertLedgerUpgrades(fatal(t), meta, want...)
+}
+
+// LedgerUpgradesUnordered is focus.AssertLedgerUpgradesUnordered, stopping the test on failure.
+func LedgerUpgradesUnordered(t focus.TB, meta xdr.LedgerCloseMeta, want ...focus.Upgrade) {
+	t.Helper()
+	focus.AssertLedgerUpgradesUnordered(fatal(t), meta, want...)
+}
+
+// LedgerUpgradeVersion is focus.AssertLedgerUpgradeVersion, stopping the test on failure.
+func LedgerUpgradeVersion(t focus.TB, meta xdr.LedgerCloseMeta, wantVersion uint32) {
+	t.Helper()
+	focus.AssertLedgerUpgradeVersion(fatal(t), meta, wantVersion)
+}
+
+// LedgerUpgradeBaseFee is focus.AssertLedgerUpgradeBaseFee, stopping the test on failure.
+func LedgerUpgradeBaseFee(t focus.TB, meta xdr.LedgerCloseMeta, wantBaseFee uint32) {
+	t.Helper()
+	focus.AssertLedgerUpgradeBaseFee(fatal(t), meta, wantBaseFee)
+}
+
+// LedgerUpgradeBaseReserve is focus.AssertLedgerUpgradeBaseReserve, stopping the test on failure.
+func LedgerUpgradeBaseReserve(t focus.TB, meta xdr.LedgerCloseMeta, wantBaseReserve uint32) {
+	t.Helper()
+	focus.AssertLedgerUpgradeBaseReserve(fatal(t), meta, wantBaseReserve)
+}
+
+// LedgerUpgradeConfig is focus.AssertLedgerUpgradeConfig, stopping the test on failure.
+func LedgerUpgradeConfig(t focus.TB, meta xdr.LedgerCloseMeta, wantKey xdr.ConfigUpgradeSetKey) {
+	t.Helper()
+	focus.AssertLedgerUpgradeConfig(fatal(t), meta, wantKey)
+}
+
+// SetOptions is focus.AssertSetOptions, stopping the test on failure.
+func SetOptions(t focus.TestingT, opOrEntry any, want focus.SetOptionsWant, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertSetOptions(fatal(t), opOrEntry, want, opts...)
+}
