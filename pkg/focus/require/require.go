@@ -1060,3 +1060,42 @@ func RestoredTTL(t focus.TB, meta, key focus.Value, wantLiveUntil uint32) {
 	t.Helper()
 	focus.AssertRestoredTTL(fatal(t), meta, key, wantLiveUntil)
 }
+
+// SponsoringPair is focus.AssertSponsoringPair, stopping the test on failure.
+func SponsoringPair(
+	t focus.TestingT, ops []xdr.Operation, txSourceAccount string,
+	wantSponsor, wantSponsored string, wantEnclosed []int, opts ...focus.Option,
+) {
+	t.Helper()
+	focus.AssertSponsoringPair(fatal(t), ops, txSourceAccount, wantSponsor, wantSponsored, wantEnclosed, opts...)
+}
+
+// SEP41Transfer is focus.AssertSEP41Transfer, stopping the test on failure.
+func SEP41Transfer(t focus.TB, meta focus.Value, want focus.TransferEvent, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertSEP41Transfer(fatal(t), meta, want, opts...)
+}
+
+// SEP41Mint is focus.AssertSEP41Mint, stopping the test on failure.
+func SEP41Mint(t focus.TB, meta focus.Value, want focus.MintEvent, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertSEP41Mint(fatal(t), meta, want, opts...)
+}
+
+// SEP41Burn is focus.AssertSEP41Burn, stopping the test on failure.
+func SEP41Burn(t focus.TB, meta focus.Value, want focus.BurnEvent, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertSEP41Burn(fatal(t), meta, want, opts...)
+}
+
+// SEP41Approve is focus.AssertSEP41Approve, stopping the test on failure.
+func SEP41Approve(t focus.TB, meta focus.Value, want focus.ApproveEvent, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertSEP41Approve(fatal(t), meta, want, opts...)
+}
+
+// SEP41Conservation is focus.AssertSEP41Conservation, stopping the test on failure.
+func SEP41Conservation(t focus.TB, meta focus.Value, contractID string, wantSupplyDelta focus.Value, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertSEP41Conservation(fatal(t), meta, contractID, wantSupplyDelta, opts...)
+}
