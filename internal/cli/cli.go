@@ -348,6 +348,8 @@ func newCaptureCmd(cfg *config, stdout, stderr io.Writer) *cobra.Command {
 	}
 
 	var ledger uint32
+	var authMode string
+	var instructionLeeway uint64
 
 	txCmd := &cobra.Command{
 		Use:   "tx <hash>",
@@ -504,8 +506,9 @@ SorobanTransactionData resource footprint.
 
 A host-rejected simulation is still recorded, because the error is the
 interesting part; the command then exits non-zero so a pipeline notices.`,
-		Example: `  focus capture simulate "AAAAAgAAAAB..." --out testdata/`,
-		Args:    cobra.ExactArgs(1),
+		Example: `  focus capture simulate "AAAAAgAAAAB..." --out testdata/
+  focus capture simulate "AAAAAgAAAAB..." --auth-mode record --instruction-leeway 1000000`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			src, err := openSource(cfg)
 			if err != nil {
@@ -516,8 +519,19 @@ interesting part; the command then exits non-zero so a pipeline notices.`,
 				return usageErrorf("source %q cannot simulate transactions", src.Name())
 			}
 
+			req := protocol.SimulateTransactionRequest{Transaction: args[0]}
+			switch authMode {
+			case "", "enforce", "record", "record_allow_nonroot":
+				req.AuthMode = authMode
+			default:
+				return usageErrorf("--auth-mode %q is invalid; want one of enforce, record, record_allow_nonroot", authMode)
+			}
+			if instructionLeeway != 0 {
+				req.ResourceConfig = &protocol.ResourceConfig{InstructionLeeway: instructionLeeway}
+			}
+
 			sim, simErr := capture.SimulateWithOptions(cmd.Context(), simSrc,
-				protocol.SimulateTransactionRequest{Transaction: args[0]},
+				req,
 				capture.SimulationOptions{KeepEndpoint: cfg.keepEndpoint()})
 			if sim == nil {
 				return simErr
@@ -580,6 +594,11 @@ talking about.`,
 
 	txCmd.Flags().Uint32Var(&ledger, "ledger", 0,
 		"ledger the transaction closed in; needed to find it in a history archive")
+
+	simCmd.Flags().StringVar(&authMode, "auth-mode", "",
+		"authMode to send with the simulation: enforce, record, or record_allow_nonroot")
+	simCmd.Flags().Uint64Var(&instructionLeeway, "instruction-leeway", 0,
+		"resourceConfig.instructionLeeway to send with the simulation")
 
 	cfg.bindCaptureFlags(cmd)
 	cfg.bindFilterFlags(txCmd)

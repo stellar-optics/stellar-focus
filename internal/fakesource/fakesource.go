@@ -39,6 +39,10 @@ type Source struct {
 	// Calls counts fetches, so tests can assert nothing was fetched when
 	// nothing should have been.
 	Calls int
+	// LastSimulateRequest is the request SimulateTransaction most recently
+	// received, so a test can assert on fields like AuthMode or
+	// ResourceConfig that the response itself does not echo back.
+	LastSimulateRequest protocol.SimulateTransactionRequest
 
 	network  string
 	endpoint string
@@ -136,6 +140,7 @@ func (s *Source) SimulateTransaction(
 	req protocol.SimulateTransactionRequest,
 ) (*protocol.SimulateTransactionResponse, error) {
 	s.Calls++
+	s.LastSimulateRequest = req
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
