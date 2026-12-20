@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
+
+	"github.com/stellar-optics/stellar-focus/internal/endpoint"
 )
 
 // secretKeyPattern matches a StrKey secret seed: an S followed by 55 more
@@ -256,6 +258,13 @@ func lintContent(f *Fixture) []LintError {
 				Message: fmt.Sprintf("is not an RFC3339 timestamp: %q", f.Captured.At),
 			})
 		}
+	}
+
+	if f.Captured != nil && endpoint.LooksCredentialed(f.Captured.Endpoint) {
+		problems = append(problems, LintError{
+			Field:   "captured.endpoint",
+			Message: "looks like it contains credentials; re-capture with endpoint redaction or redact it before committing",
+		})
 	}
 
 	return problems

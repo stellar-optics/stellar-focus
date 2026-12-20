@@ -444,7 +444,12 @@ func TestPath(t *testing.T) {
 		{"payment.gold", filepath.Join("fixtures", "payment.gold")},
 	}
 	for _, tc := range tests {
-		if got := g.Path(tc.name); got != tc.want {
+		got, err := g.Path(tc.name)
+		if err != nil {
+			t.Errorf("Path(%q) error = %v", tc.name, err)
+			continue
+		}
+		if got != tc.want {
 			t.Errorf("Path(%q) = %q, want %q", tc.name, got, tc.want)
 		}
 	}
