@@ -250,3 +250,27 @@ func TestExportToFuzzCorpusWritesDeterministicGoSeedFiles(t *testing.T) {
 		t.Fatalf("second ExportToFuzzCorpus() = %d, %v; want %d, nil", count, err, len(payloads))
 	}
 }
+
+func TestFixturePassphrase(t *testing.T) {
+	t.Parallel()
+
+	var none *golden.Fixture
+	for name, tc := range map[string]struct {
+		fixture *golden.Fixture
+		want    string
+	}{
+		"nil fixture":  {none, ""},
+		"hand-written": {&golden.Fixture{}, ""},
+		"recorded passphrase wins": {
+			&golden.Fixture{Captured: &golden.Provenance{Network: "testnet", NetworkPassphrase: "my fork"}}, "my fork",
+		},
+		"older fixture falls back to the network": {
+			&golden.Fixture{Captured: &golden.Provenance{Network: "testnet"}}, golden.PassphraseFor("testnet"),
+		},
+		"unknown network": {&golden.Fixture{Captured: &golden.Provenance{Network: "staging"}}, ""},
+	} {
+		if got := tc.fixture.Passphrase(); got != tc.want {
+			t.Errorf("%s: Passphrase() = %q, want %q", name, got, tc.want)
+		}
+	}
+}

@@ -557,6 +557,13 @@ func ContractInstanceOwner(t focus.TestingT, metaInput any, contractID, wantOwne
 	focus.AssertContractInstanceOwner(fatal(t), metaInput, contractID, wantOwnerAddress, opts...)
 }
 
+// ContractCreatedAt is focus.AssertContractCreatedAt, stopping the test on
+// failure.
+func ContractCreatedAt(t focus.TestingT, envelopeOrMeta focus.Value, wantAddress string, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertContractCreatedAt(fatal(t), envelopeOrMeta, wantAddress, opts...)
+}
+
 // ContractAuthValid is focus.AssertContractAuthValid, stopping the test on
 // failure.
 func ContractAuthValid(t focus.TB, envelope focus.Value, expectedInvoker string, expectedCall focus.ContractCall) {

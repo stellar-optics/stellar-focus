@@ -113,6 +113,9 @@ func TestEveryMirrorReportsFatally(t *testing.T) {
 			require.ContractAuthValid(tb, env,
 				"GCJNHFXJEQEY54NPKU4DBMT5WOBJUHMYSFBDAQF4OMTEGJN4BQU7ZST6", focus.ContractCall{})
 		}},
+		{"ContractCreatedAt", func(tb *faketb.TB) {
+			require.ContractCreatedAt(tb, env, "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC")
+		}},
 		{"ContractTrappedWith", func(tb *faketb.TB) {
 			require.ContractTrappedWith(tb, "bad", "Error(Contract, #4)")
 		}},
