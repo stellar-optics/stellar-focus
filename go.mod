@@ -3,6 +3,7 @@ module github.com/stellar-optics/stellar-focus
 go 1.25
 
 require (
+	github.com/BurntSushi/toml v1.6.0
 	github.com/klauspost/compress v1.20.4
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
@@ -10,6 +11,7 @@ require (
 	github.com/stellar-optics/stellar-xdr-lens v0.2.1-0.20261009110240-58b290ed6534
 	github.com/stellar/go-stellar-sdk v0.7.3
 	go.yaml.in/yaml/v3 v3.0.6
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (
