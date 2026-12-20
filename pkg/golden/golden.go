@@ -31,7 +31,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -130,6 +129,11 @@ type Golden struct {
 	// normalizers run over the decoded value tree before it is compared or
 	// written to a golden file. See WithCustomNormalizer.
 	normalizers []NormalizerFunc
+	// autoCompressThreshold is the size in bytes above which fixtures are
+	// automatically compressed. 0 means off.
+	autoCompressThreshold int
+	// autoCompressCodec is the codec used for auto-compression.
+	autoCompressCodec AutoCompressCodec
 }
 
 // Opt configures a Golden.
@@ -211,11 +215,21 @@ func New(t focus.TB, opts ...Opt) *Golden {
 }
 
 // Path returns the file a given name maps to.
-func (g *Golden) Path(name string) string {
+//
+// The name is validated before the path is formed: traversal sequences,
+// absolute paths and Windows reserved names are rejected rather than joined.
+func (g *Golden) Path(name string) (string, error) {
+	if err := focus.ValidatePathName(name); err != nil {
+		return "", fmt.Errorf("golden: invalid name %q: %w", name, err)
+	}
 	if !strings.HasSuffix(name, g.suffix) {
 		name += g.suffix
 	}
-	return filepath.Join(g.dir, name)
+	path, err := focus.SafeJoin(g.dir, name)
+	if err != nil {
+		return "", fmt.Errorf("golden: invalid name %q: %w", name, err)
+	}
+	return path, nil
 }
 
 // Assert compares a value against the named golden file.
@@ -267,7 +281,11 @@ func (g *Golden) assert(
 ) bool {
 	g.t.Helper()
 	tb.Helper()
-	path := g.Path(name)
+	path, err := g.Path(name)
+	if err != nil {
+		tb.Errorf("%v", err)
+		return false
+	}
 
 	if Update() {
 		if err := g.write(path, actual, description); err != nil {
@@ -555,6 +573,10 @@ func (buf *messageBuffer) text() string {
 //
 // A description given for one case overrides the suite's own, so a table can
 // say what each of its fixtures is for.
+//
+// If autoCompressThreshold is set and the fixture size exceeds it, the fixture
+// is written compressed with the configured codec, and any stale uncompressed
+// sibling is deleted.
 func (g *Golden) write(path string, actual focus.Value, description string) error {
 	if description == "" {
 		description = g.desc
@@ -574,6 +596,26 @@ func (g *Golden) write(path string, actual focus.Value, description string) erro
 			return fmt.Errorf("normalizing decoded form of %s: %w", path, err)
 		}
 		fixture.Decoded = normalized
+	}
+	// Auto-compress if threshold is set and fixture exceeds it.
+	if g.autoCompressThreshold > 0 {
+		ser, err := SerializerFor(g.format)
+		if err != nil {
+			return err
+		}
+		serialized, err := ser.Marshal(fixture)
+		if err != nil {
+			return fmt.Errorf("marshaling fixture for auto-compress: %w", err)
+		}
+		if len(serialized) > g.autoCompressThreshold {
+			compressedPath := compressPath(path, g.autoCompressCodec)
+			if err := WriteFile(compressedPath, serialized); err != nil {
+				return fmt.Errorf("writing compressed fixture %s: %w", compressedPath, err)
+			}
+			// Delete stale uncompressed sibling.
+			os.Remove(path)
+			return nil
+		}
 	}
 	return SaveAs(path, fixture, g.format)
 }
@@ -733,7 +775,7 @@ func (g *Golden) unignored(cases []Case, ignores *Ignore) ([]Case, int) {
 	kept := make([]Case, 0, len(cases))
 	skipped := 0
 	for _, c := range cases {
-		if ignores.Matches(g.Path(c.Name)) {
+		if path, err := g.Path(c.Name); err == nil && ignores.Matches(path) {
 			skipped++
 			continue
 		}
@@ -765,8 +807,9 @@ func (g *Golden) runCaseWith(tb focus.TB, index int, c Case) caseResult {
 
 // logf writes to the test log when the TB has one.
 //
-// focus.TB is deliberately small — Helper, Errorf, Fatalf and Name — so there
-// is no way to report a passing summary through it without failing the test.
+// focus.TB carries no Logf — Helper, Errorf, Fatalf, Name, Cleanup and
+// TempDir — so there is no way to report a passing summary through it
+// without failing the test.
 // A TB that also offers Logf gets the summary for free; one that does not
 // simply does not see it.
 func (g *Golden) logf(format string, args ...any) {
@@ -836,6 +879,14 @@ func (r *recorder) Helper() { r.tb.Helper() }
 
 // Name implements focus.TB.
 func (r *recorder) Name() string { return r.tb.Name() }
+
+// Cleanup implements focus.TB, delegating to the wrapped test so teardown
+// registered during a table case runs at the real test's end.
+func (r *recorder) Cleanup(fn func()) { r.tb.Cleanup(fn) }
+
+// TempDir implements focus.TB, delegating to the wrapped test so the
+// directory's lifetime is the test's, not the table case's.
+func (r *recorder) TempDir() string { return r.tb.TempDir() }
 
 // Errorf implements focus.TB, recording the message rather than reporting it.
 func (r *recorder) Errorf(format string, args ...any) {
@@ -1007,6 +1058,39 @@ func LoadAs(path string, format Format) (*Fixture, error) {
 	return f, nil
 }
 
+// LoadAll reads every document in a fixture file. A single-document file
+// returns one fixture; a multi-document YAML stream returns each document in
+// order. Load remains the single-document entry point and rejects multiple
+// documents with a message pointing here.
+func LoadAll(path string) ([]*Fixture, error) {
+	raw, err := ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	format := FormatForPath(path)
+	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+		format = JSON
+	}
+	serializer, err := SerializerFor(format)
+	if err != nil {
+		return nil, err
+	}
+	if multi, ok := serializer.(interface {
+		UnmarshalAll([]byte) ([]*Fixture, error)
+	}); ok {
+		fixtures, err := multi.UnmarshalAll(raw)
+		if err != nil {
+			return nil, fmt.Errorf("parsing %s: %w", path, err)
+		}
+		return fixtures, nil
+	}
+	f, err := serializer.Unmarshal(raw)
+	if err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", path, err)
+	}
+	return []*Fixture{f}, nil
+}
+
 // Save writes a golden file, choosing the format from its extension and
 // creating the directory if needed.
 func Save(path string, f *Fixture) error {
@@ -1040,6 +1124,9 @@ var KnownPassphrases = map[string]string{
 	"testnet":   network.TestNetworkPassphrase,
 	"mainnet":   network.PublicNetworkPassphrase,
 	"futurenet": network.FutureNetworkPassphrase,
+	// stellar/quickstart's standalone network. A fixture captured from it is
+	// ephemeral: tx hashes and ledgers differ in every fresh container.
+	"local": "Standalone Network ; February 2017",
 }
 
 // PassphraseFor returns the passphrase of a known network, or an empty

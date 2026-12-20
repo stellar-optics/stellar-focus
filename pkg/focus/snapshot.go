@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/stellar-optics/stellar-focus/internal/atomicwrite"
 )
 
 // Snapshot testing records a piece of human-facing text — most often a
@@ -143,6 +144,7 @@ func AssertFailureSnapshot(t TB, name string, fn func(TB), opts ...SnapshotOptio
 	}
 
 	recorder := &recordingTB{name: t.Name()}
+	defer recorder.runCleanups()
 	fn(recorder)
 	if len(recorder.messages) == 0 {
 		t.Errorf("AssertFailureSnapshot: %q reported no failure", name)
@@ -159,25 +161,13 @@ func snapshotPath(dir, name string) (string, error) {
 	if name == "" {
 		return "", fmt.Errorf("snapshot name is empty")
 	}
-	if strings.ContainsRune(name, 0) {
-		return "", fmt.Errorf("snapshot name %q contains a NUL byte", name)
-	}
-	if strings.Contains(name, `\`) {
-		return "", fmt.Errorf("snapshot name %q must use '/' separators", name)
-	}
-	if strings.HasPrefix(name, "/") || filepath.IsAbs(name) {
-		return "", fmt.Errorf("snapshot name %q must be relative", name)
-	}
-	for _, segment := range strings.Split(name, "/") {
-		switch segment {
-		case "", ".", "..":
-			return "", fmt.Errorf("snapshot name %q contains an invalid path segment", name)
-		}
+	if err := ValidatePathName(name); err != nil {
+		return "", err
 	}
 	if !strings.HasSuffix(name, SnapshotSuffix) {
 		name += SnapshotSuffix
 	}
-	return filepath.Join(dir, filepath.FromSlash(path.Clean(name))), nil
+	return SafeJoin(dir, name)
 }
 
 // writeSnapshot creates the snapshot file, including its directory.
@@ -188,7 +178,7 @@ func writeSnapshot(t TB, name, filePath, content string) bool {
 		t.Errorf("AssertSnapshot: creating the snapshot directory for %q: %v", name, err)
 		return false
 	}
-	if err := os.WriteFile(filePath, []byte(content), 0o644); err != nil {
+	if err := atomicwrite.WriteFile(filePath, []byte(content), 0o644); err != nil {
 		t.Errorf("AssertSnapshot: writing snapshot %q at %s: %v", name, filePath, err)
 		return false
 	}
@@ -268,6 +258,7 @@ func (c snapshotConfig) updating() bool {
 type recordingTB struct {
 	name     string
 	messages []string
+	tbLifecycle
 }
 
 // Helper implements TB.
@@ -286,6 +277,13 @@ func (r *recordingTB) Fatalf(format string, args ...any) {
 
 // Name implements TB.
 func (r *recordingTB) Name() string { return r.name }
+
+// Cleanup implements TB. Cleanups run when AssertFailureSnapshot returns,
+// after the snapshot text has been captured.
+func (r *recordingTB) Cleanup(fn func()) { r.cleanup(fn) }
+
+// TempDir implements TB, creating a directory removed by that cleanup.
+func (r *recordingTB) TempDir() string { return r.tempDir(r.Fatalf) }
 
 // Output joins the recorded messages in report order.
 func (r *recordingTB) Output() string {

@@ -7,12 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
 	"github.com/stellar/go-stellar-sdk/clients/rpcclient"
 	protocol "github.com/stellar/go-stellar-sdk/protocols/rpc"
+
+	"github.com/stellar-optics/stellar-focus/internal/atomicwrite"
 )
 
 // SimulationSource serves simulateTransaction responses.
@@ -165,12 +166,7 @@ func (s *Simulation) Save(path string) error {
 		return fmt.Errorf("rendering simulation capture: %w", err)
 	}
 	data = append(data, '\n')
-	if dir := filepath.Dir(path); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("creating %s: %w", dir, err)
-		}
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := atomicwrite.WriteFile(path, data, 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 	return nil
@@ -192,6 +188,13 @@ func LoadCaptureSimulation(path string) (*CaptureSimulation, error) {
 	return &capture, nil
 }
 
+// SimulationOptions controls how a simulation is recorded.
+type SimulationOptions struct {
+	// KeepEndpoint records the endpoint verbatim instead of redacting
+	// credentials from it.
+	KeepEndpoint bool
+}
+
 // Simulate runs one preflight simulation and records it.
 //
 // A host-rejected invocation is reported as an error wrapping
@@ -200,6 +203,12 @@ func LoadCaptureSimulation(path string) (*CaptureSimulation, error) {
 // handle both branches explicitly, and the error chain carries the host's
 // message for that.
 func Simulate(ctx context.Context, src SimulationSource, req protocol.SimulateTransactionRequest) (*Simulation, error) {
+	return SimulateWithOptions(ctx, src, req, SimulationOptions{})
+}
+
+// SimulateWithOptions is Simulate with explicit options, such as keeping the
+// endpoint verbatim for a private repository.
+func SimulateWithOptions(ctx context.Context, src SimulationSource, req protocol.SimulateTransactionRequest, opts SimulationOptions) (*Simulation, error) {
 	resp, err := src.SimulateTransaction(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("simulateTransaction: %w", err)
@@ -211,7 +220,7 @@ func Simulate(ctx context.Context, src SimulationSource, req protocol.SimulateTr
 	simulation := &Simulation{
 		Format:   SimulationFormat,
 		Network:  src.Network(),
-		Endpoint: src.Endpoint(),
+		Endpoint: recordedEndpoint(src.Endpoint(), opts.KeepEndpoint),
 		Request:  &req,
 		Resp:     resp,
 	}

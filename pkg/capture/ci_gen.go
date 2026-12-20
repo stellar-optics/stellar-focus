@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/stellar-optics/stellar-focus/internal/atomicwrite"
 )
 
 // GeneratedReplayTest is one replay test produced by batch code generation.
@@ -79,7 +81,7 @@ func WriteReplayTests(fixtures []*CaptureFixture, outputDir string) ([]string, e
 
 	paths := make([]string, len(generated))
 	for i, test := range generated {
-		if err := os.WriteFile(test.OutPath, []byte(test.Source), 0o644); err != nil {
+		if err := atomicwrite.WriteFile(test.OutPath, []byte(test.Source), 0o644); err != nil {
 			return nil, fmt.Errorf("writing %s: %w", test.OutPath, err)
 		}
 		paths[i] = test.OutPath
