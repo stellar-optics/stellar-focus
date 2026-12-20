@@ -1,0 +1,70 @@
+{
+  "format": "focus/v1",
+  "type": "TransactionResult",
+  "description": "the result of the same transaction",
+  "xdr": "AAAAAAAAD2EAAAAAAAAAAQAAAAAAAAAYAAAAAG9ydSU3XCQsCDdDjhkRR30rymFbDaC+9dP0myF+vt9yAAAAAA==",
+  "captured": {
+    "network": "testnet",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "ledger": 6353095,
+    "txHash": "0892f460bf522fde04e2b70043e4d913d95e14275c3e77e121dba61c9d51dab6",
+    "at": "2026-12-20T18:00:51Z"
+  },
+  "decoded": {
+    "type": "TransactionResult",
+    "value": {
+      "Ext": {
+        "V": 0
+      },
+      "FeeCharged": 3937,
+      "Result": {
+        "Code": "TransactionResultCodeTxSuccess",
+        "Results": [
+          {
+            "Code": "OperationResultCodeOpInner",
+            "Tr": {
+              "InvokeHostFunctionResult": {
+                "Code": "InvokeHostFunctionResultCodeInvokeHostFunctionSuccess",
+                "Success": [
+                  111,
+                  114,
+                  117,
+                  37,
+                  55,
+                  92,
+                  36,
+                  44,
+                  8,
+                  55,
+                  67,
+                  142,
+                  25,
+                  17,
+                  71,
+                  125,
+                  43,
+                  202,
+                  97,
+                  91,
+                  13,
+                  160,
+                  190,
+                  245,
+                  211,
+                  244,
+                  155,
+                  33,
+                  126,
+                  190,
+                  223,
+                  114
+                ]
+              },
+              "Type": "OperationTypeInvokeHostFunction"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
