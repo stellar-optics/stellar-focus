@@ -8,8 +8,8 @@ import (
 	rpcproto "github.com/stellar/go-stellar-sdk/protocols/rpc"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/simulate"
 )
 
@@ -73,7 +73,7 @@ func TestAssertSimulationResourcesWithinPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertSimulationResourcesWithin(tb, tc.sim, tc.maxCPU, tc.maxMem) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -90,7 +90,7 @@ func TestAssertSimulationResourcesWithinAcceptsLensValue(t *testing.T) {
 		t.Fatalf("Encode: %v", err)
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertSimulationResourcesWithin(tb, decoded, 2_000, 5_000) {
 		t.Errorf("a decoded *lens.Value was not accepted:\n%s", tb.Output())
 	}
@@ -107,7 +107,7 @@ func TestAssertSimulationResourcesWithinFailureMessage(t *testing.T) {
 	t.Run("CPU overrun", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSimulationResourcesWithin(tb, data, 1_000, 100_000) {
 			t.Fatal("assertion passed with an exceeded CPU budget")
 		}
@@ -133,7 +133,7 @@ func TestAssertSimulationResourcesWithinFailureMessage(t *testing.T) {
 	t.Run("memory overrun", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSimulationResourcesWithin(tb, data, 10_000, 10_000) {
 			t.Fatal("assertion passed with an exceeded ledger byte budget")
 		}
@@ -164,7 +164,7 @@ func TestAssertSimulationResourcesWithinRPCResponse(t *testing.T) {
 	t.Run("value response", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSimulationResourcesWithin(tb, ok, 2_000, 5_000) {
 			t.Errorf("a successful response was not accepted:\n%s", tb.Output())
 		}
@@ -173,7 +173,7 @@ func TestAssertSimulationResourcesWithinRPCResponse(t *testing.T) {
 	t.Run("pointer response", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSimulationResourcesWithin(tb, &ok, 2_000, 5_000) {
 			t.Errorf("a *response was not accepted:\n%s", tb.Output())
 		}
@@ -226,7 +226,7 @@ func TestAssertSimulationResourcesWithinResponseProblems(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertSimulationResourcesWithin(tb, tc.sim, 1_000, 1_000) {
 				t.Fatal("assertion passed when it should have failed")
 			}
@@ -257,7 +257,7 @@ func TestPreflightSimulationAssertions(t *testing.T) {
 	t.Run("succeeded", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSimulationSucceeded(tb, ran) {
 			t.Errorf("a simulation that ran was reported as failed:\n%s", tb.Output())
 		}
@@ -266,7 +266,7 @@ func TestPreflightSimulationAssertions(t *testing.T) {
 	t.Run("rejected", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSimulationSucceeded(tb, rejected) {
 			t.Fatal("a rejected simulation was reported as successful")
 		}
@@ -283,7 +283,7 @@ func TestPreflightSimulationAssertions(t *testing.T) {
 		t.Parallel()
 
 		result := &simulate.SimulateResult{ReturnValue: &returnsSeven}
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSimulatedReturnValue(tb, result, returnsSeven) {
 			t.Errorf("the return value did not match:\n%s", tb.Output())
 		}
@@ -293,7 +293,7 @@ func TestPreflightSimulationAssertions(t *testing.T) {
 		t.Parallel()
 
 		result := &simulate.SimulateResult{ReturnValue: &returnsSeven}
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSimulatedReturnValue(tb, result, xdr.ScVal{Type: xdr.ScValTypeScvU32, U32: u32ptr(9)}) {
 			t.Fatal("the assertion passed with the wrong return value")
 		}
@@ -309,7 +309,7 @@ func TestPreflightSimulationAssertions(t *testing.T) {
 	t.Run("no return value", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSimulatedReturnValue(tb, &simulate.SimulateResult{}, returnsSeven) {
 			t.Fatal("the assertion passed for a simulation that returned nothing")
 		}
@@ -322,7 +322,7 @@ func TestPreflightSimulationAssertions(t *testing.T) {
 	t.Run("instructions below the budget", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertInstructionsBelow(tb, ran, 2_000) {
 			t.Errorf("a simulation within budget was reported as over it:\n%s", tb.Output())
 		}
@@ -331,7 +331,7 @@ func TestPreflightSimulationAssertions(t *testing.T) {
 	t.Run("instructions over the budget", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertInstructionsBelow(tb, ran, 500) {
 			t.Fatal("the assertion passed for a simulation over budget")
 		}
@@ -383,7 +383,7 @@ func TestAssertNoFootprintConflicts(t *testing.T) {
 	}
 
 	t.Run("passing when no conflicts", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		tx1 := makeEnvelope([]xdr.LedgerKey{key1}, nil)
 		tx2 := makeEnvelope([]xdr.LedgerKey{key2}, nil)
 
@@ -393,7 +393,7 @@ func TestAssertNoFootprintConflicts(t *testing.T) {
 	})
 
 	t.Run("failing when conflict exists", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		tx1 := makeEnvelope(nil, []xdr.LedgerKey{key1})
 		tx2 := makeEnvelope([]xdr.LedgerKey{key1}, nil)
 

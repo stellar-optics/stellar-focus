@@ -224,6 +224,7 @@ jobs:
       - name: help and version
         run: |
           ./focus --help > /dev/null
+          ./focus --version > /dev/null
           ./focus version > /dev/null
           ./focus capture --help > /dev/null
           ./focus verify --help > /dev/null
@@ -312,6 +313,76 @@ jobs:
           fi
           grep -q '"decoded"' testdata/envelope.golden.json \
             || { echo "::error::the golden file has no decoded section"; exit 1; }
+
+  container:
+    name: Container image smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the focus image
+        env:
+          DOCKER_BUILDKIT: "1"
+        run: docker build --build-arg VERSION=ci -t focus:ci .
+
+      - name: Image runs focus --version
+        run: |
+          version="$(docker run --rm focus:ci --version)"
+          echo "focus --version in image: $version"
+          if [ "$version" != "ci" ]; then
+            echo "::error::expected the image to report version ci, got $version"
+            exit 1
+          fi
+
+  action-selftest:
+    name: Composite action self-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      # Build a local release tarball and checksums file, serve it over
+      # loopback, and run the published action against this repository. This
+      # exercises download, checksum verification, install, caching and the
+      # GitHub annotations path without waiting for a real release.
+      - name: Build a local release asset
+        run: |
+          set -euo pipefail
+          version="v0.0.0-ci"
+          mkdir -p dist focus-pkg selftest/testdata
+          go build -trimpath \
+            -ldflags "-s -w -X github.com/stellar-optics/stellar-focus/internal/cli.Version=${version}" \
+            -o focus-pkg/focus ./cmd/focus
+          ./focus-pkg/focus encode "$(cat pkg/fuzz/testdata/tx_failed.env.txt)" \
+            --type TransactionEnvelope --out selftest/testdata/envelope.golden.json
+          tar -czf "focus-pkg/focus_${version}_Linux_x86_64.tar.gz" -C focus-pkg focus
+          mkdir -p "dist/releases/download/${version}"
+          cp "focus-pkg/focus_${version}_Linux_x86_64.tar.gz" "dist/releases/download/${version}/"
+          (cd "dist/releases/download/${version}" && sha256sum focus_*.tar.gz > checksums.txt)
+
+      - name: Serve the local release
+        run: |
+          nohup python3 -m http.server 8765 --bind 127.0.0.1 --directory dist > server.log 2>&1 &
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8765/releases/download/v0.0.0-ci/checksums.txt >/dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
+          curl -fsS http://127.0.0.1:8765/releases/download/v0.0.0-ci/checksums.txt
+
+      - name: Run the focus action against this repository
+        uses: ./
+        with:
+          version: v0.0.0-ci
+          release-base-url: http://127.0.0.1:8765/releases/download
+          paths: selftest/testdata
+          verify-args: --format github
+          cache: "false"
 
   typescript-check:
     name: TypeScript type-check

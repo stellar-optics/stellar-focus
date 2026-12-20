@@ -51,11 +51,11 @@ A general-purpose assertion library already compares values correctly. The
 only reason anyone adopts this one is that its output understands XDR.
 
 So: **a change to a failure message needs a test asserting on the new text.**
-Not that the assertion failed — what it *said*. `internal/faketb` records
+Not that the assertion failed — what it *said*. `pkg/focustest` records
 messages instead of failing, which is what makes this testable:
 
 ```go
-tb := faketb.New()
+tb := focustest.New()
 focus.AssertEnvelopeEqual(tb, want, got)
 
 msg, err := tb.Message()
@@ -212,7 +212,7 @@ When adding or modifying assertions in `pkg/focus`:
 - [ ] Failure messages follow library standards (clean diffs, shortened addresses, clear expected vs actual)
 - [ ] Matching fatal mirror is implemented in `pkg/focus/require/require.go`
 - [ ] Parity audit passes: `go test -v ./pkg/focus/require/ -run TestAudit`
-- [ ] Unit tests cover positive matches, failure messages (using `internal/faketb`), and edge cases
+- [ ] Unit tests cover positive matches, failure messages (using `pkg/focustest`), and edge cases
 - [ ] See [docs/authoring_assertions.md](docs/authoring_assertions.md) for full guide and examples
 
 Include the linked issue, what changed and why, and **evidence it works** —

@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -50,6 +52,9 @@ type S3Provider struct {
 	BaseURL string
 	// HTTPClient is the HTTP client used for requests.
 	HTTPClient *http.Client
+	// Anonymous permits unsigned requests when no credentials are available,
+	// so public buckets such as the AWS Open Data ledger lake can be read.
+	Anonymous bool
 }
 
 // NewS3Provider creates a new S3Provider.
@@ -73,30 +78,39 @@ func (p *S3Provider) ReadObject(ctx context.Context, uri string) ([]byte, error)
 		return nil, err
 	}
 
-	var reqURL string
-	if p.BaseURL != "" {
-		reqURL = fmt.Sprintf("%s/%s/%s", strings.TrimSuffix(p.BaseURL, "/"), bucket, key)
-	} else {
-		// Verify environment credentials for live calls.
-		accessKey := os.Getenv("AWS_ACCESS_KEY_ID")
-		if accessKey == "" {
-			return nil, fmt.Errorf("missing AWS credentials: AWS_ACCESS_KEY_ID is not set in environment (offline fallback)")
-		}
-		reqURL = fmt.Sprintf("https://%s.s3.amazonaws.com/%s", bucket, key)
-	}
-
 	client := p.HTTPClient
 	if client == nil {
 		client = http.DefaultClient
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("creating S3 request for %s: %w", uri, err)
-	}
-
-	if p.BaseURL == "" {
+	var req *http.Request
+	if p.BaseURL != "" {
+		reqURL := fmt.Sprintf("%s/%s/%s", strings.TrimSuffix(p.BaseURL, "/"), bucket, key)
+		req, err = http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+		if err != nil {
+			return nil, fmt.Errorf("creating S3 request for %s: %w", uri, err)
+		}
+	} else {
+		// Credentials come from the standard environment and shared
+		// credentials-file chain; public buckets need none.
+		creds, hasCreds := loadAWSCredentials()
+		if !hasCreds && !p.Anonymous {
+			return nil, fmt.Errorf("missing AWS credentials: AWS_ACCESS_KEY_ID is not set in environment (offline fallback)")
+		}
+		region := awsRegion()
+		host := bucket + ".s3.amazonaws.com"
+		if region != "us-east-1" {
+			host = fmt.Sprintf("%s.s3.%s.amazonaws.com", bucket, region)
+		}
+		reqURL := (&url.URL{Scheme: "https", Host: host, Path: "/" + key}).String()
+		req, err = http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+		if err != nil {
+			return nil, fmt.Errorf("creating S3 request for %s: %w", uri, err)
+		}
 		req.Header.Set("User-Agent", "stellar-focus")
+		if hasCreds {
+			signAWSV4(req, creds, region, time.Now())
+		}
 	}
 
 	resp, err := client.Do(req)
@@ -121,6 +135,13 @@ type GCSProvider struct {
 	BaseURL string
 	// HTTPClient is the HTTP client used for requests.
 	HTTPClient *http.Client
+	// Anonymous permits unsigned requests when no credentials are available,
+	// so public buckets can be read without a service account.
+	Anonymous bool
+
+	mu       sync.Mutex
+	token    string
+	tokenExp time.Time
 }
 
 // NewGCSProvider creates a new GCSProvider.
@@ -144,30 +165,42 @@ func (p *GCSProvider) ReadObject(ctx context.Context, uri string) ([]byte, error
 		return nil, err
 	}
 
-	var reqURL string
-	if p.BaseURL != "" {
-		reqURL = fmt.Sprintf("%s/%s/%s", strings.TrimSuffix(p.BaseURL, "/"), bucket, key)
-	} else {
-		// Verify environment credentials for live calls.
-		credPath := os.Getenv("GOOGLE_APPLICATION_CREDENTIALS")
-		if credPath == "" {
-			return nil, fmt.Errorf("missing Google Cloud credentials: GOOGLE_APPLICATION_CREDENTIALS is not set in environment (offline fallback)")
-		}
-		reqURL = fmt.Sprintf("https://storage.googleapis.com/%s/%s", bucket, key)
-	}
-
 	client := p.HTTPClient
 	if client == nil {
 		client = http.DefaultClient
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("creating GCS request for %s: %w", uri, err)
-	}
+	var req *http.Request
+	if p.BaseURL != "" {
+		reqURL := fmt.Sprintf("%s/%s/%s", strings.TrimSuffix(p.BaseURL, "/"), bucket, key)
+		req, err = http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+		if err != nil {
+			return nil, fmt.Errorf("creating GCS request for %s: %w", uri, err)
+		}
+	} else {
+		var token string
+		if googleCredentialsPath() != "" {
+			token, err = p.accessToken(ctx, client)
+			if err != nil && !p.Anonymous {
+				return nil, err
+			}
+		} else if !p.Anonymous {
+			return nil, fmt.Errorf("missing Google Cloud credentials: GOOGLE_APPLICATION_CREDENTIALS is not set in environment (offline fallback)")
+		}
 
-	if p.BaseURL == "" {
+		reqURL := (&url.URL{
+			Scheme: "https",
+			Host:   "storage.googleapis.com",
+			Path:   "/" + bucket + "/" + key,
+		}).String()
+		req, err = http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+		if err != nil {
+			return nil, fmt.Errorf("creating GCS request for %s: %w", uri, err)
+		}
 		req.Header.Set("User-Agent", "stellar-focus")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
 	}
 
 	resp, err := client.Do(req)
@@ -184,6 +217,28 @@ func (p *GCSProvider) ReadObject(ctx context.Context, uri string) ([]byte, error
 	}
 
 	return io.ReadAll(resp.Body)
+}
+
+// accessToken returns a cached OAuth2 access token, refreshing it shortly
+// before it expires.
+func (p *GCSProvider) accessToken(ctx context.Context, client *http.Client) (string, error) {
+	p.mu.Lock()
+	if p.token != "" && time.Now().Before(p.tokenExp) {
+		token := p.token
+		p.mu.Unlock()
+		return token, nil
+	}
+	p.mu.Unlock()
+
+	token, ttl, err := googleAccessToken(ctx, client)
+	if err != nil {
+		return "", err
+	}
+	p.mu.Lock()
+	p.token = token
+	p.tokenExp = time.Now().Add(ttl - time.Minute)
+	p.mu.Unlock()
+	return token, nil
 }
 
 // DispatchRemoteProvider returns the appropriate RemoteStorageProvider for uri.

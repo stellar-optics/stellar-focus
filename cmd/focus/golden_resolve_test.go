@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/stellar-optics/stellar-focus/internal/cli"
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -154,7 +154,7 @@ func TestResolvePromptsShowsDiffAndAccepts(t *testing.T) {
 	}
 }
 
-// TestResolveRejectKeepsGoldenAndAssertionsAccurate carries the faketb
+// TestResolveRejectKeepsGoldenAndAssertionsAccurate carries the focustest
 // acceptance criterion: after a rejection the stored fixture still passes,
 // the proposal still fails, and the failure still names the changed field
 // and the remedy.
@@ -171,13 +171,13 @@ func TestResolveRejectKeepsGoldenAndAssertionsAccurate(t *testing.T) {
 		t.Errorf("output does not record the rejection:\n%s", out)
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(goldenDir))
 	if !g.Assert("env", stored) {
 		t.Errorf("rejecting left the stored fixture failing:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	g = golden.New(tb, golden.WithDir(goldenDir))
 	if g.Assert("env", proposed) {
 		t.Fatal("rejecting still passes an assertion against the proposal")

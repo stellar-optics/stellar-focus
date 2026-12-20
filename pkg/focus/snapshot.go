@@ -281,7 +281,7 @@ func (r *recordingTB) Errorf(format string, args ...any) {
 }
 
 // Fatalf implements TB. It records rather than aborting, matching
-// internal/faketb: a snapshot test wants the text, not a stopped goroutine.
+// pkg/focustest: a snapshot test wants the text, not a stopped goroutine.
 func (r *recordingTB) Fatalf(format string, args ...any) {
 	r.messages = append(r.messages, fmt.Sprintf(format, args...))
 }

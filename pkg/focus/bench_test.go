@@ -8,8 +8,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // BenchmarkAssertEnvelopeEqual_Match measures the passing case: two identical
@@ -21,7 +21,7 @@ func BenchmarkAssertEnvelopeEqual_Match(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		focus.AssertEnvelopeEqual(faketb.New(), want, got)
+		focus.AssertEnvelopeEqual(focustest.New(), want, got)
 	}
 }
 
@@ -34,7 +34,7 @@ func BenchmarkAssertEnvelopeEqual_Mismatch(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		focus.AssertEnvelopeEqual(faketb.New(), want, got)
+		focus.AssertEnvelopeEqual(focustest.New(), want, got)
 	}
 }
 
@@ -54,7 +54,7 @@ func BenchmarkIgnorePaths_Filter(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		focus.AssertEnvelopeEqual(faketb.New(), want, got, focus.IgnorePaths(patterns...))
+		focus.AssertEnvelopeEqual(focustest.New(), want, got, focus.IgnorePaths(patterns...))
 	}
 }
 
@@ -74,8 +74,8 @@ func BenchmarkAssertLedgerEntries_HighVolume(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		focus.AssertLedgerEntriesEqual(faketb.New(), entry, entry)
-		focus.AssertLedgerKeyEqual(faketb.New(), key, keyB64)
+		focus.AssertLedgerEntriesEqual(focustest.New(), entry, entry)
+		focus.AssertLedgerKeyEqual(focustest.New(), key, keyB64)
 	}
 }
 
@@ -87,6 +87,6 @@ func BenchmarkAssertOperations_HighVolume(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		focus.AssertOperationsEqual(faketb.New(), op, op)
+		focus.AssertOperationsEqual(focustest.New(), op, op)
 	}
 }

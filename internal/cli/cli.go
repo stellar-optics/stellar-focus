@@ -47,6 +47,8 @@ var newSource = func(kind, network, endpoint string, timeout time.Duration) capt
 	switch kind {
 	case sourceFile:
 		return capture.NewFileSource(endpoint).ForNetwork(network)
+	case sourceDatastore:
+		return capture.NewDatastoreSource(endpoint)
 	case sourceHorizon:
 		return capture.NewHorizonSourceWithRetry(network, endpoint, timeout, currentRetryConfig)
 	default:
@@ -95,8 +97,9 @@ func newRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	cfg := newConfig()
 
 	root := &cobra.Command{
-		Use:   "focus",
-		Short: "Capture and verify Stellar XDR test fixtures",
+		Use:     "focus",
+		Version: Version,
+		Short:   "Capture and verify Stellar XDR test fixtures",
 		Long: `focus records real Stellar and Soroban data as test fixtures, and checks
 that stored fixtures still match the chain.
 
@@ -130,6 +133,7 @@ precedence.`,
 
 	root.SetOut(stdout)
 	root.SetErr(stderr)
+	root.SetVersionTemplate("{{.Version}}\n")
 
 	cfg.bindRootFlags(root)
 

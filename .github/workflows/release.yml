@@ -1,0 +1,164 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  binaries:
+    name: Release binary (${{ matrix.os }} ${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux,  goarch: amd64, os: Linux,  arch: x86_64 }
+          - { goos: linux,  goarch: arm64, os: Linux,  arch: arm64 }
+          - { goos: darwin, goarch: amd64, os: Darwin, arch: x86_64 }
+          - { goos: darwin, goarch: arm64, os: Darwin, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.25.x"
+          cache: true
+
+      - name: Build the focus binary and archive
+        env:
+          VERSION: ${{ github.ref_name }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          OS_NAME: ${{ matrix.os }}
+          ARCH_NAME: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/package
+          CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w -X github.com/stellar-optics/stellar-focus/internal/cli.Version=${VERSION}" \
+            -o dist/package/focus ./cmd/focus
+          cp README.md LICENSE dist/package/
+          asset="focus_${VERSION}_${OS_NAME}_${ARCH_NAME}.tar.gz"
+          tar -czf "dist/${asset}" -C dist/package focus README.md LICENSE
+          (cd dist && sha256sum "$asset" > "$asset.sha256")
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: focus-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/focus_*.tar.gz*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    needs: binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: focus-*
+          merge-multiple: true
+          path: dist
+
+      - name: Build the combined checksums file
+        run: |
+          set -euo pipefail
+          cd dist
+          rm -f focus_*.tar.gz.sha256
+          sha256sum focus_*.tar.gz > checksums.txt
+          cat checksums.txt
+
+      - name: Attest binary provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/focus_*.tar.gz
+
+      - name: Create the release and upload assets
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/focus_*.tar.gz
+            dist/checksums.txt
+
+  image:
+    name: Publish container image
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set the lowercase image name
+        run: |
+          echo "IMAGE=ghcr.io/$(printf '%s' '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the multi-arch image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.ref_name }}
+            ${{ env.IMAGE }}:latest
+          build-args: |
+            VERSION=${{ github.ref_name }}
+          sbom: true
+          provenance: mode=max
+
+      - name: Smoke test the published image
+        run: |
+          set -euo pipefail
+          version="$(docker run --rm "${{ env.IMAGE }}:${{ github.ref_name }}" --version)"
+          echo "focus --version in image: $version"
+          if [ "$version" != "${{ github.ref_name }}" ]; then
+            echo "::error::image reported version $version, want ${{ github.ref_name }}"
+            exit 1
+          fi
+
+      - uses: sigstore/cosign-installer@v3
+
+      - name: Sign the image with keyless cosign
+        run: |
+          cosign sign --yes \
+            "${{ env.IMAGE }}@${{ steps.build.outputs.digest }}"
+
+      - name: Scan the image with Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL

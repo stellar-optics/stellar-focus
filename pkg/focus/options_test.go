@@ -10,9 +10,9 @@ import (
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // accountLedgerKeyValue builds the ledger key of an account, for the
@@ -166,7 +166,7 @@ func TestSortPathKeyFunction(t *testing.T) {
 			return n.Child("Account").Child("AccountId").String()
 		}
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertEqualAs(tb, "SorobanTransactionData", want, got,
 			focus.SortPath("**.Footprint.ReadOnly", keyFn)) {
 			t.Errorf("the keyed sort did not treat the keys as a set:\n%s", tb.Output())
@@ -179,7 +179,7 @@ func TestSortPathKeyFunction(t *testing.T) {
 	t.Run("a key that cannot distinguish elements does not hide the order", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEqualAs(tb, "SorobanTransactionData", want, got,
 			focus.SortPath("**.Footprint.ReadOnly", func(any) string { return "same" })) {
 			t.Fatal("a constant key function made reordered keys compare equal")
@@ -196,7 +196,7 @@ func TestSortPathKeyFunction(t *testing.T) {
 	t.Run("a panicking key function falls back to canonical order", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertEqualAs(tb, "SorobanTransactionData", want, got,
 			focus.SortPath("**.Footprint.ReadOnly", func(any) string { panic("boom") })) {
 			t.Errorf("a panicking key function did not fall back:\n%s", tb.Output())
@@ -228,7 +228,7 @@ func TestSortSigners(t *testing.T) {
 	t.Run("order alone is a difference", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEqualAs(tb, "AccountEntry", want, got) {
 			t.Fatal("reordered signers compared equal without the option")
 		}
@@ -237,7 +237,7 @@ func TestSortSigners(t *testing.T) {
 	t.Run("SortSigners ignores the order", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertEqualAs(tb, "AccountEntry", want, got, focus.SortSigners()) {
 			t.Errorf("reordered signers were reported as a difference:\n%s", tb.Output())
 		}
@@ -252,7 +252,7 @@ func TestSortSigners(t *testing.T) {
 			signerValue(t, testDest, 2),
 		}
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEqualAs(tb, "AccountEntry", want, changed, focus.SortSigners()) {
 			t.Fatal("a wrong signer weight was reported as equal")
 		}
@@ -282,7 +282,7 @@ func TestSortFootprint(t *testing.T) {
 	t.Run("order alone is a difference", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEqualAs(tb, "SorobanTransactionData", want, got) {
 			t.Fatal("reordered read-only keys compared equal without the option")
 		}
@@ -291,7 +291,7 @@ func TestSortFootprint(t *testing.T) {
 	t.Run("SortFootprint ignores both orders", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertEqualAs(tb, "SorobanTransactionData", want, got, focus.SortFootprint()) {
 			t.Errorf("reordered footprint keys were reported as a difference:\n%s", tb.Output())
 		}
@@ -305,7 +305,7 @@ func TestSortFootprint(t *testing.T) {
 			[]xdr.LedgerKey{accountLedgerKeyValue(t, testIssuer)},
 		)
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEqualAs(tb, "SorobanTransactionData", want, changed, focus.SortFootprint()) {
 			t.Fatal("a missing footprint key was reported as equal")
 		}
@@ -332,7 +332,7 @@ func TestSortPathStalePatterns(t *testing.T) {
 		Signers:    []xdr.Signer{signerValue(t, testDest, 2)},
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEqualAs(tb, "AccountEntry", entry, entry, focus.SortPath("**.SignersTypo")) {
 		t.Fatal("a sort pattern that matched nothing was accepted silently")
 	}
@@ -407,12 +407,12 @@ func TestIgnoreSorobanAuth(t *testing.T) {
 	want := sorobanInvokeEnvelope(t, contract, sorobanAuthEntry(t, 1, 1))
 	got := sorobanInvokeEnvelope(t, contract, sorobanAuthEntry(t, 2, 2))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEnvelopeEqual(tb, want, got) {
 		t.Fatal("credential differences compared equal without IgnoreSorobanAuth")
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if !focus.AssertEnvelopeEqual(tb, want, got, focus.IgnoreSorobanAuth()) {
 		t.Errorf("volatile Soroban credentials were not ignored:\n%s", tb.Output())
 	}
@@ -423,7 +423,7 @@ func TestIgnoreSorobanAuth(t *testing.T) {
 	entry.RootInvocation.Function.ContractFn.FunctionName = "different"
 	changedInvocation := sorobanInvokeEnvelope(t, contract, entry)
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertEnvelopeEqual(tb, want, changedInvocation, focus.IgnoreSorobanAuth()) {
 		t.Fatal("a changed authorized invocation was ignored along with the credentials")
 	}
@@ -456,13 +456,13 @@ func TestIgnoreLedgerHeader(t *testing.T) {
 		ScpValue:   xdr.StellarValue{CloseTime: 11},
 	}}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertEqualAs(tb, "LedgerHeaderHistoryEntry", want, got, focus.IgnoreLedgerHeader()) {
 		t.Errorf("volatile ledger header fields were not ignored:\n%s", tb.Output())
 	}
 
 	got.Header.LedgerVersion = want.Header.LedgerVersion + 1
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertEqualAs(tb, "LedgerHeaderHistoryEntry", want, got, focus.IgnoreLedgerHeader()) {
 		t.Fatal("a meaningful ledger header difference was ignored")
 	}
@@ -489,7 +489,7 @@ func TestNormalizeAddress(t *testing.T) {
 	want := mustMarshal(t, wantEnv)
 	got := mustMarshal(t, gotEnv)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEnvelopeEqual(tb, want, got) {
 		t.Fatal("different source accounts compared equal without NormalizeAddress")
 	}
@@ -498,13 +498,13 @@ func TestNormalizeAddress(t *testing.T) {
 		testSource: "ALICE_ADDRESS",
 		testIssuer: "ALICE_ADDRESS",
 	}
-	tb = faketb.New()
+	tb = focustest.New()
 	if !focus.AssertEnvelopeEqual(tb, want, got, focus.NormalizeAddress(aliases)) {
 		t.Errorf("mapped source accounts were reported as different:\n%s", tb.Output())
 	}
 
 	// A mapping that only covers one side must not hide the difference.
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertEnvelopeEqual(tb, want, got, focus.NormalizeAddress(map[string]string{
 		testSource: "ALICE_ADDRESS",
 	})) {
@@ -523,7 +523,7 @@ func TestNormalizeAddressContractID(t *testing.T) {
 	want := sorobanInvokeEnvelope(t, wantAddr)
 	got := sorobanInvokeEnvelope(t, gotAddr)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEnvelopeEqual(tb, want, got) {
 		t.Fatal("different contract IDs compared equal without NormalizeAddress")
 	}
@@ -532,7 +532,7 @@ func TestNormalizeAddressContractID(t *testing.T) {
 		wantKey: "CONTRACT_ADDRESS",
 		gotKey:  "CONTRACT_ADDRESS",
 	}
-	tb = faketb.New()
+	tb = focustest.New()
 	if !focus.AssertEnvelopeEqual(tb, want, got, focus.NormalizeAddress(aliases)) {
 		t.Errorf("mapped contract IDs were reported as different:\n%s", tb.Output())
 	}
@@ -559,7 +559,7 @@ func TestAssertAccountThresholds(t *testing.T) {
 	t.Run("SetOptionsOp matches exact thresholds", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertAccountThresholds(tb, setOptionsOp, 10, 1, 2, 3) {
 			t.Errorf("AssertAccountThresholds failed for SetOptionsOp:\n%s", tb.Output())
 		}
@@ -576,7 +576,7 @@ func TestAssertAccountThresholds(t *testing.T) {
 			},
 		}
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertAccountThresholds(tb, op, 10, 1, 2, 3) {
 			t.Errorf("AssertAccountThresholds failed for Operation:\n%s", tb.Output())
 		}
@@ -594,7 +594,7 @@ func TestAssertAccountThresholds(t *testing.T) {
 		}
 		env := envelopeValue(t, op)
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertAccountThresholds(tb, env, 10, 1, 2, 3) {
 			t.Errorf("AssertAccountThresholds failed for envelope:\n%s", tb.Output())
 		}
@@ -604,7 +604,7 @@ func TestAssertAccountThresholds(t *testing.T) {
 	t.Run("AccountEntry matches exact thresholds", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertAccountThresholds(tb, accountEntry, 10, 1, 2, 3) {
 			t.Errorf("AssertAccountThresholds failed for AccountEntry:\n%s", tb.Output())
 		}
@@ -614,7 +614,7 @@ func TestAssertAccountThresholds(t *testing.T) {
 	t.Run("LedgerEntry containing AccountEntry", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertAccountThresholds(tb, accountLedgerEntry, 10, 1, 2, 3) {
 			t.Errorf("AssertAccountThresholds failed for LedgerEntry:\n%s", tb.Output())
 		}
@@ -626,7 +626,7 @@ func TestAssertAccountThresholds(t *testing.T) {
 
 		meta := metaV2(t, []xdr.LedgerEntryChange{updatedChange(accountLedgerEntry)})
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertAccountThresholds(tb, meta, 10, 1, 2, 3) {
 			t.Errorf("AssertAccountThresholds failed for meta:\n%s", tb.Output())
 		}
@@ -652,7 +652,7 @@ func TestAssertAccountThresholdsFailures(t *testing.T) {
 	t.Run("invalid threshold hierarchy ordering (low > med)", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountThresholds(tb, setOptionsOp, 10, 5, 2, 3) {
 			t.Fatal("assertion passed with invalid hierarchy (low > med)")
 		}
@@ -668,7 +668,7 @@ func TestAssertAccountThresholdsFailures(t *testing.T) {
 	t.Run("invalid threshold hierarchy ordering (med > high)", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountThresholds(tb, setOptionsOp, 10, 1, 5, 3) {
 			t.Fatal("assertion passed with invalid hierarchy (med > high)")
 		}
@@ -684,7 +684,7 @@ func TestAssertAccountThresholdsFailures(t *testing.T) {
 	t.Run("mismatched master weight", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountThresholds(tb, setOptionsOp, 20, 1, 2, 3) {
 			t.Fatal("assertion passed with mismatched master weight")
 		}
@@ -700,7 +700,7 @@ func TestAssertAccountThresholdsFailures(t *testing.T) {
 	t.Run("mismatched low threshold", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountThresholds(tb, setOptionsOp, 10, 2, 2, 3) {
 			t.Fatal("assertion passed with mismatched low threshold")
 		}
@@ -716,7 +716,7 @@ func TestAssertAccountThresholdsFailures(t *testing.T) {
 	t.Run("mismatched medium threshold", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountThresholds(tb, setOptionsOp, 10, 1, 3, 3) {
 			t.Fatal("assertion passed with mismatched medium threshold")
 		}
@@ -732,7 +732,7 @@ func TestAssertAccountThresholdsFailures(t *testing.T) {
 	t.Run("mismatched high threshold", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountThresholds(tb, setOptionsOp, 10, 1, 2, 5) {
 			t.Fatal("assertion passed with mismatched high threshold")
 		}
@@ -752,7 +752,7 @@ func TestAssertAccountThresholdsFailures(t *testing.T) {
 			MasterWeight: &mw,
 		}
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountThresholds(tb, partialOp, 10, 1, 2, 3) {
 			t.Fatal("assertion passed with unset thresholds in SetOptionsOp")
 		}
@@ -770,7 +770,7 @@ func TestAssertAccountThresholdsFailures(t *testing.T) {
 
 		emptyEnv := envelopeValue(t, paymentOp(t, 100))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountThresholds(tb, emptyEnv, 10, 1, 2, 3) {
 			t.Fatal("assertion passed when envelope has no SetOptionsOp")
 		}
@@ -786,7 +786,7 @@ func TestAssertAccountThresholdsFailures(t *testing.T) {
 	t.Run("nil input handles gracefully", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountThresholds(tb, nil, 10, 1, 2, 3) {
 			t.Fatal("assertion passed with nil input")
 		}

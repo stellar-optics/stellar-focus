@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func TestAssertLiquidityPoolDepositOperation(t *testing.T) {
@@ -25,11 +25,11 @@ func TestAssertLiquidityPoolDepositOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 	op := xdr.Operation{Body: body}
-	if !focus.AssertLiquidityPoolDeposit(faketb.New(), op, poolID, deposit.MaxAmountA, deposit.MaxAmountB, deposit.MinPrice, deposit.MaxPrice) {
+	if !focus.AssertLiquidityPoolDeposit(focustest.New(), op, poolID, deposit.MaxAmountA, deposit.MaxAmountB, deposit.MinPrice, deposit.MaxPrice) {
 		t.Fatal("matching deposit failed")
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertLiquidityPoolDeposit(tb, op, poolID, 1, deposit.MaxAmountB, xdr.Price{N: 3, D: 4}, deposit.MaxPrice) {
 		t.Fatal("mismatched deposit passed")
 	}

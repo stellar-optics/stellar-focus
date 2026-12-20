@@ -1,5 +1,5 @@
-// Package faketb provides a recording implementation of focus.TB.
-package faketb
+// Package focustest provides a recording implementation of focus.TB.
+package focustest
 
 import (
 	"fmt"
@@ -85,9 +85,9 @@ func (t *TB) Cleanup(fn func()) {
 // to create the directory is recorded through Fatalf and an empty string is
 // returned, because the interface has no error return to carry it.
 func (t *TB) TempDir() string {
-	dir, err := os.MkdirTemp("", "faketb-*")
+	dir, err := os.MkdirTemp("", "focustest-*")
 	if err != nil {
-		t.Fatalf("faketb: creating temp dir: %v", err)
+		t.Fatalf("focustest: creating temp dir: %v", err)
 		return ""
 	}
 	t.mu.Lock()

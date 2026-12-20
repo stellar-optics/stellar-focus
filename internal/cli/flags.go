@@ -64,6 +64,7 @@ const (
 	keyDescription  = "description"
 	keyPass         = "passphrase"
 	keyFileSrc      = "file-source"
+	keyDatastore    = "datastore"
 	keySanit        = "sanitize"
 	keyMemo         = "mask-memo"
 	keyMemoAlias    = "sanitize-memos"
@@ -94,6 +95,9 @@ const (
 	// sourceFile replays XDR dumps from a local directory. It is chosen by
 	// --file-source rather than --source, since it needs a directory.
 	sourceFile = "file"
+	// sourceDatastore reads a Galexie SEP-54 data lake. It is chosen by
+	// --datastore rather than --source, since it needs a path or URI.
+	sourceDatastore = "datastore"
 )
 
 // Defaults, declared once so a flag and a config fallback cannot drift apart.
@@ -109,6 +113,7 @@ const (
 	defaultMask        = false
 	defaultPass        = ""
 	defaultFileSrc     = ""
+	defaultDatastore   = ""
 	defaultArchive     = ""
 	defaultBatch       = ""
 	defaultConcurrency = 4
@@ -185,6 +190,8 @@ func (c *config) bindRootFlags(root *cobra.Command) {
 		"where to capture from: rpc or horizon")
 	flags.String(keyFileSrc, defaultFileSrc,
 		"read XDR dumps from this directory instead of the network")
+	flags.String(keyDatastore, defaultDatastore,
+		"read a Galexie SEP-54 data lake from this directory or s3:///gs:// URI")
 	flags.String(keyArchive, defaultArchive,
 		"history archive to fall back to for transactions older than the source keeps")
 	flags.Duration(keyTimeout, defaultTimeout,
@@ -201,6 +208,7 @@ func (c *config) bindRootFlags(root *cobra.Command) {
 	c.bind(flags, keyRPCURL)
 	c.bind(flags, keySource)
 	c.bind(flags, keyFileSrc)
+	c.bind(flags, keyDatastore)
 	c.bind(flags, keyArchive)
 	c.bind(flags, keyTimeout)
 	c.bind(flags, keyColor)
@@ -430,6 +438,21 @@ func (c *config) validate() error {
 		if !info.IsDir() {
 			return usageErrorf("file source %s is not a directory", dir)
 		}
+	case sourceDatastore:
+		uri := c.datastore()
+		if uri == "" {
+			return usageErrorf("the datastore source needs a path or URI; give it with --datastore <dir|s3://...|gs://...>")
+		}
+		if !capture.IsRemoteURI(uri) {
+			path := strings.TrimPrefix(uri, "file://")
+			info, err := os.Stat(path)
+			if err != nil {
+				return usageErrorf("datastore source: %v", err)
+			}
+			if !info.IsDir() {
+				return usageErrorf("datastore source %s is not a directory", uri)
+			}
+		}
 	default:
 		return usageErrorf(`source must be %q or %q, got %q`, sourceRPC, sourceHorizon, c.source())
 	}
@@ -467,10 +490,19 @@ func (c *config) network() string {
 // source is the capture source: rpc or horizon, or file when --file-source
 // names a directory of dumps.
 func (c *config) source() string {
+	if c.datastore() != "" {
+		return sourceDatastore
+	}
 	if c.fileSource() != "" {
 		return sourceFile
 	}
 	return strings.TrimSpace(c.v.GetString(keySource))
+}
+
+// datastore is the SEP-54 data lake root: a directory, file:// URL, or an
+// s3:// or gs:// URI. An empty value means no datastore source.
+func (c *config) datastore() string {
+	return strings.TrimSpace(c.v.GetString(keyDatastore))
 }
 
 // fileSource is the directory of XDR dumps to read instead of the network.
@@ -491,6 +523,8 @@ func (c *config) endpoint() (string, error) {
 		return capture.ResolveEndpoint(c.network(), c.rpcURL())
 	case sourceFile:
 		return c.fileSource(), nil
+	case sourceDatastore:
+		return c.datastore(), nil
 	default:
 		return "", fmt.Errorf("unknown source %q", c.source())
 	}

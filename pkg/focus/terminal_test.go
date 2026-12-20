@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func TestColorizeAndStripANSI(t *testing.T) {
@@ -176,7 +176,7 @@ func TestTerminalAssertionOutputViaFakeTB(t *testing.T) {
 
 	t.Run("default output has no colour", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEnvelopeEqual(tb, want, got) {
 			t.Fatal("assertion passed for differing envelopes")
 		}
@@ -194,7 +194,7 @@ func TestTerminalAssertionOutputViaFakeTB(t *testing.T) {
 
 	t.Run("always colours the mismatched field", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEnvelopeEqual(tb, want, got, focus.WithColor("always")) {
 			t.Fatal("assertion passed for differing envelopes")
 		}

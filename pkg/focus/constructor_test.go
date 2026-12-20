@@ -7,9 +7,9 @@ import (
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // constructorContractID builds a deterministic, valid contract strkey, so a failure
@@ -277,7 +277,7 @@ func TestAssertConstructorStatePasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertConstructorState(tb, meta, tc.want) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -354,7 +354,7 @@ func TestAssertConstructorStateFailureMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if tc.call(tb) {
 				t.Fatal("assertion passed when it should have failed")
 			}
@@ -384,7 +384,7 @@ func TestAssertConstructorStateLastWriteWins(t *testing.T) {
 		scSymbol("supply"), scU32(2000), xdr.ContractDataDurabilityPersistent)
 	meta := deploymentMeta(t, createdChange(instance), createdChange(first), updatedChange(second))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertConstructorState(tb, meta, focus.ConstructorState{
 		ContractID: contract,
 		Entries:    map[string]any{"supply": uint32(2000)},
@@ -392,7 +392,7 @@ func TestAssertConstructorStateLastWriteWins(t *testing.T) {
 		t.Errorf("the final value was not the one read:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertConstructorState(tb, meta, focus.ConstructorState{
 		ContractID: contract,
 		Entries:    map[string]any{"supply": uint32(1000)},
@@ -415,7 +415,7 @@ func TestAssertConstructorStateIgnoresBeforeImages(t *testing.T) {
 		scSymbol("current"), scU32(2), xdr.ContractDataDurabilityPersistent)
 	meta := deploymentMeta(t, createdChange(instance), stateChange(stale), createdChange(current))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertConstructorState(tb, meta, focus.ConstructorState{
 		ContractID: contract,
 		Entries:    map[string]any{"current": uint32(2)},
@@ -423,7 +423,7 @@ func TestAssertConstructorStateIgnoresBeforeImages(t *testing.T) {
 		t.Errorf("the written entry was not read:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertConstructorState(tb, meta, focus.ConstructorState{
 		ContractID: contract,
 		Entries:    map[string]any{"stale": uint32(1)},
@@ -537,7 +537,7 @@ func TestAssertConstructorStateDiagnosesBadInput(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertConstructorState(tb, tc.meta, tc.want) {
 				t.Fatal("assertion passed for invalid input")
 			}
@@ -603,7 +603,7 @@ func TestAssertContractOwnerPasses(t *testing.T) {
 			if strings.Contains(tc.name, "contract owner") {
 				want = ownerContract
 			}
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertContractOwner(tb, tc.meta, contract, want) {
 				t.Errorf("owner was not matched:\n%s", tb.Output())
 			}
@@ -652,7 +652,7 @@ func TestAssertContractOwnerFailureMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertContractOwner(tb, tc.meta, contract, tc.want) {
 				t.Fatal("assertion passed when it should have failed")
 			}
@@ -692,7 +692,7 @@ func TestAssertContractOwnerDiagnosesBadInput(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertContractOwner(tb, meta, tc.contract, tc.owner) {
 				t.Fatal("assertion passed for invalid input")
 			}
@@ -767,7 +767,7 @@ func TestAssertContractInstanceOwnerPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertContractInstanceOwner(tb, tc.meta, contract, tc.want) {
 				t.Errorf("owner was not matched:\n%s", tb.Output())
 			}
@@ -840,7 +840,7 @@ func TestAssertContractInstanceOwnerFailureMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertContractInstanceOwner(tb, tc.meta, contract, testSource) {
 				t.Fatal("assertion passed when it should have failed")
 			}
@@ -888,7 +888,7 @@ func TestAssertContractInstanceOwnerDiagnosesBadInput(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertContractInstanceOwner(tb, tc.meta, tc.contract, tc.owner) {
 				t.Fatal("assertion passed for invalid input")
 			}
@@ -914,7 +914,7 @@ func TestAssertContractInstanceOwnerUsesLabel(t *testing.T) {
 	meta := deploymentMeta(t, createdChange(contractInstanceEntry(t, contract,
 		xdr.ScMapEntry{Key: scSymbol("owner"), Val: scAddress(t, testDest)})))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertContractInstanceOwner(tb, meta, contract, testSource,
 		focus.WithLabel("step 2: deploy")) {
 		t.Fatal("assertion passed for a wrong owner")
@@ -933,7 +933,7 @@ func TestAssertConstructorStateEmptyStorageMessage(t *testing.T) {
 	contract := constructorContractID(t, 0x10)
 	meta := deploymentMeta(t, createdChange(contractInstanceEntry(t, contract)))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertConstructorState(tb, meta, focus.ConstructorState{
 		ContractID: contract,
 		Owner:      testSource,
@@ -997,7 +997,7 @@ func TestConstructorStateRendersSorobanValues(t *testing.T) {
 		},
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertConstructorState(tb, meta, want) {
 		t.Fatal("assertion passed with mismatched values")
 	}
@@ -1044,7 +1044,7 @@ func TestRequireConstructorMirrors(t *testing.T) {
 	t.Run("constructor state passes", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		require.ConstructorState(tb, meta, focus.ConstructorState{
 			ContractID: contract,
 			Owner:      testSource,
@@ -1057,7 +1057,7 @@ func TestRequireConstructorMirrors(t *testing.T) {
 	t.Run("constructor state is fatal", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		require.ConstructorState(tb, meta, focus.ConstructorState{
 			ContractID: contract,
 			Entries:    map[string]any{"missing": true},
@@ -1074,7 +1074,7 @@ func TestRequireConstructorMirrors(t *testing.T) {
 	t.Run("contract owner is fatal", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		require.ContractOwner(tb, meta, contract, testDest)
 		if len(tb.Errors) != 0 || len(tb.Fatals) != 1 {
 			t.Errorf("require used Errorf instead of Fatalf (errors=%d fatals=%d)",
@@ -1088,7 +1088,7 @@ func TestRequireConstructorMirrors(t *testing.T) {
 	t.Run("contract instance owner is fatal", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		require.ContractInstanceOwner(tb, meta, contract, testDest)
 		if len(tb.Errors) != 0 || len(tb.Fatals) != 1 {
 			t.Errorf("require used Errorf instead of Fatalf (errors=%d fatals=%d)",

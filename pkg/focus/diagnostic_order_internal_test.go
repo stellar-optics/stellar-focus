@@ -8,7 +8,7 @@ import (
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // TestDiagnosticStreamReportsAMetaItCannotRead covers the two shapes of meta
@@ -40,7 +40,7 @@ func TestDiagnosticStreamReportsAMetaItCannotRead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if _, _, ok := diagnosticStream(tb, "AssertDiagnosticEventOrder", tc.meta); ok {
 				t.Fatal("an unreadable meta was reported as a readable one")
 			}

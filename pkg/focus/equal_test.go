@@ -10,8 +10,8 @@ import (
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // fixture reads real captured mainnet XDR, shared with the sibling
@@ -59,7 +59,7 @@ func TestAssertEqualPasses(t *testing.T) {
 			t.Parallel()
 
 			payload := fixture(t, tc.fixture)
-			tb := faketb.New()
+			tb := focustest.New()
 			if !tc.assert(tb, payload, payload) {
 				t.Errorf("assertion returned false for identical values")
 			}
@@ -96,7 +96,7 @@ func TestAssertXDRRoundTripPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertXDRRoundTrip(tb, tc.value, tc.typeName) {
 				t.Errorf("round-trip failed unexpectedly:\n%s", tb.Output())
 			}
@@ -126,7 +126,7 @@ func TestAssertXDRRoundTripReportsTheChangedPath(t *testing.T) {
 		t.Fatalf("marshalling the changed envelope: %v", err)
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertXDRRoundTrip(tb, &lens.Value{
 		Type: original.Type,
 		Node: original.Node,
@@ -170,7 +170,7 @@ func TestAssertXDRRoundTripRejectsBadInput(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertXDRRoundTrip(tb, tc.value, tc.typeName) {
 				t.Fatal("assertion accepted invalid input")
 			}
@@ -204,7 +204,7 @@ func TestAssertEnvelopeEqualFailureMessage(t *testing.T) {
 	want := buildEnvelope(t, paymentOp(t, 100_0000000))
 	got := buildEnvelope(t, paymentOp(t, 200_0000000))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEnvelopeEqual(tb, want, got) {
 		t.Fatal("assertion returned true for differing envelopes")
 	}
@@ -262,7 +262,7 @@ func TestFailureMessageNamesIgnoredPaths(t *testing.T) {
 	want := buildEnvelopeSeq(t, 111, paymentOp(t, 100_0000000))
 	got := buildEnvelopeSeq(t, 222, paymentOp(t, 200_0000000))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEnvelopeEqual(tb, want, got, focus.IgnoreSequence()) {
 		t.Fatal("assertion returned true despite a real difference")
 	}
@@ -315,7 +315,7 @@ func TestIgnoreOptionsSuppressDifferences(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertEnvelopeEqual(tb, tc.want, tc.got, tc.opt) {
 				t.Errorf("difference was not suppressed:\n%s", tb.Output())
 			}
@@ -361,7 +361,7 @@ func TestIgnorePathsGlobAndTailMatching(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertEnvelopeEqual(tb, want, got, focus.IgnorePaths(tc.patterns...)) {
 				t.Errorf("difference was not suppressed by %v:\n%s", tc.patterns, tb.Output())
 			}
@@ -370,7 +370,7 @@ func TestIgnorePathsGlobAndTailMatching(t *testing.T) {
 
 	// A pattern that names the wrong index must not suppress the source
 	// difference, so the comparison still fails.
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEnvelopeEqual(tb, want, got,
 		focus.IgnorePaths("**.seqnum", "operations[1].sourceaccount")) {
 		t.Error("a pattern naming the wrong index suppressed a difference")
@@ -385,7 +385,7 @@ func TestStaleIgnorePatternIsReported(t *testing.T) {
 
 	payload := fixture(t, "tx_failed.env")
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEnvelopeEqual(tb, payload, payload, focus.IgnorePaths("V1.Tx.NoSuchField")) {
 		t.Fatal("a stale ignore pattern was accepted silently")
 	}
@@ -416,14 +416,14 @@ func TestNormalizePath(t *testing.T) {
 		return n / 100 * 100
 	})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertEnvelopeEqual(tb, want, got, round) {
 		t.Errorf("normalized values were still reported as different:\n%s", tb.Output())
 	}
 
 	// A difference outside the tolerance must still fail.
 	far := buildEnvelopeSeq(t, 9999, paymentOp(t, 100))
-	tb2 := faketb.New()
+	tb2 := focustest.New()
 	if focus.AssertEnvelopeEqual(tb2, want, far, round) {
 		t.Error("normalization suppressed a difference it should not have")
 	}
@@ -448,7 +448,7 @@ func TestAssertEqualAcceptsEveryDocumentedInputForm(t *testing.T) {
 
 	for name, form := range forms {
 		t.Run(name, func(t *testing.T) {
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertEnvelopeEqual(tb, b64, form) {
 				t.Errorf("form %s was not accepted:\n%s", name, tb.Output())
 			}
@@ -478,7 +478,7 @@ func TestAssertEqualRejectsBadInput(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertEnvelopeEqual(tb, tc.want, tc.got) {
 				t.Fatal("assertion returned true for invalid input")
 			}
@@ -503,7 +503,7 @@ func TestAssertionsMarkThemselvesAsHelpers(t *testing.T) {
 	t.Parallel()
 
 	payload := fixture(t, "tx_failed.env")
-	tb := faketb.New()
+	tb := focustest.New()
 	focus.AssertEnvelopeEqual(tb, payload, payload)
 
 	if tb.Helpers == 0 {
@@ -517,7 +517,7 @@ func TestWithMaxChangesElides(t *testing.T) {
 	want := buildEnvelopeSeq(t, 1, paymentOp(t, 100), paymentOp(t, 200), paymentOp(t, 300))
 	got := buildEnvelopeSeq(t, 1, paymentOp(t, 111), paymentOp(t, 222), paymentOp(t, 333))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	focus.AssertEnvelopeEqual(tb, want, got, focus.WithMaxChanges(1))
 	msg, err := tb.Message()
 	if err != nil {
@@ -537,13 +537,13 @@ func TestWithColor(t *testing.T) {
 	want := buildEnvelopeSeq(t, 1, paymentOp(t, 100))
 	got := buildEnvelopeSeq(t, 1, paymentOp(t, 200))
 
-	plain := faketb.New()
+	plain := focustest.New()
 	focus.AssertEnvelopeEqual(plain, want, got)
 	if strings.Contains(plain.Output(), "\x1b[") {
 		t.Error("default output contains ANSI escapes; test output is usually captured")
 	}
 
-	coloured := faketb.New()
+	coloured := focustest.New()
 	focus.AssertEnvelopeEqual(coloured, want, got, focus.WithColor("always"))
 	if !strings.Contains(coloured.Output(), "\x1b[") {
 		t.Error("WithColor(always) produced no ANSI escapes")

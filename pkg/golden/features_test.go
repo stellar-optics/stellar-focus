@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -127,7 +127,7 @@ func TestGoldenAssertInterpolatesStoredXDR(t *testing.T) {
 	if err := golden.Save(filepath.Join(dir, "env.golden.json"), fixture); err != nil {
 		t.Fatal(err)
 	}
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir), golden.WithVariables(map[string]string{"Envelope": actual}))
 	if !g.Assert("env", actual) {
 		t.Fatalf("Assert() rejected the rendered golden XDR: %s", tb.Output())
@@ -146,7 +146,7 @@ func TestGoldenAssertReportsMissingInterpolationVariable(t *testing.T) {
 	if err := golden.Save(filepath.Join(dir, "env.golden.json"), fixture); err != nil {
 		t.Fatal(err)
 	}
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir), golden.WithVariables(map[string]string{}))
 	if g.Assert("env", buildEnvelope(t, 100)) {
 		t.Fatal("Assert() passed with a missing template variable")

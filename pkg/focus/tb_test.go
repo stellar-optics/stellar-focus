@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // The standard test handles must satisfy focus.TB directly: that is what
@@ -16,7 +16,7 @@ var (
 	_ focus.TB = (*testing.T)(nil)
 	_ focus.TB = (*testing.B)(nil)
 	_ focus.TB = (*testing.F)(nil)
-	_ focus.TB = (*faketb.TB)(nil)
+	_ focus.TB = (*focustest.TB)(nil)
 )
 
 // scratchDir is the shape of helper issue #147 is about: it needs a
@@ -48,7 +48,7 @@ func TestTBTempDirAndCleanupWithRealTest(t *testing.T) {
 func TestTBTempDirAndCleanupWithFake(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	dir := scratchDir(tb)
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("fake TempDir %q does not exist: %v", dir, err)

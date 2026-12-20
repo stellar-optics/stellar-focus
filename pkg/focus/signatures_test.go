@@ -9,8 +9,8 @@ import (
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // decoratedSignature builds a signature whose hint is the hint the protocol
@@ -142,7 +142,7 @@ func TestAssertSignaturesPresentPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertSignaturesPresent(tb, tc.envelope, tc.keys...) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -237,7 +237,7 @@ func TestAssertSignaturesPresentMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			value := focus.Value(tc.envelope)
 			if tc.name == "non-envelope value" {
 				value = 42
@@ -271,7 +271,7 @@ func TestAssertSignatureThreshold(t *testing.T) {
 	t.Run("two of three signs", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSignatureThreshold(tb, twoOfThree, 2, keys...) {
 			t.Errorf("2-of-3 threshold not met:\n%s", tb.Output())
 		}
@@ -280,7 +280,7 @@ func TestAssertSignatureThreshold(t *testing.T) {
 	t.Run("one of three does not meet two", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignatureThreshold(tb, oneOfThree, 2, keys...) {
 			t.Fatal("threshold passed with too few signatures")
 		}
@@ -302,7 +302,7 @@ func TestAssertSignatureThreshold(t *testing.T) {
 	t.Run("threshold equal to the signer count is the all-of check", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSignatureThreshold(tb, allThree, 3, keys...) {
 			t.Errorf("3-of-3 threshold not met:\n%s", tb.Output())
 		}
@@ -311,7 +311,7 @@ func TestAssertSignatureThreshold(t *testing.T) {
 	t.Run("a threshold below one is an input error", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignatureThreshold(tb, allThree, 0, keys...) {
 			t.Fatal("threshold 0 passed")
 		}
@@ -327,7 +327,7 @@ func TestAssertSignatureThreshold(t *testing.T) {
 	t.Run("a threshold above the signer count is an input error", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignatureThreshold(tb, allThree, 4, keys...) {
 			t.Fatal("threshold above the signer count passed")
 		}

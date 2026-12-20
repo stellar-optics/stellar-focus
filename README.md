@@ -831,6 +831,23 @@ A transaction is read from `{hash}.envelope.xdr`, `{hash}.result.xdr` and
 URL-safe base64. Each file holds base64 XDR or the raw bytes; missing parts
 are skipped.
 
+### Capturing from a SEP-54 data lake
+
+Galexie exports compressed ledger metadata in the SEP-54 data lake format.
+`--datastore` reads that format from a directory, S3 or GCS, with range
+queries and caching:
+
+```sh
+focus capture tx 2b2e276a8f99a292… \
+  --datastore s3://aws-public-blockchain/v1.1/stellar/ledgers/pubnet --ledger 50000000
+```
+
+A data lake is laid out by ledger rather than indexed by hash, so give the
+ledger the transaction closed in. Cloud credentials come from the standard
+AWS and Google chains; public buckets need none. See the
+[SEP-54 data lake source guide](docs/guides/datastore_source.md) for the
+`capture.DatastoreSource` API, key layout, caching and the sample fixture.
+
 ### Network passphrases
 
 A fixture records the passphrase of the network it came from, since a
@@ -1055,12 +1072,29 @@ Run the example tests:
 go test -v ./examples/...
 ```
 
+## CI Integration
+
+Use the published composite action to install a pinned release, verify its
+checksum, cache the binary and annotate pull requests:
+
+```yaml
+- uses: stellar-optics/stellar-focus@v0.2.0
+  with:
+    version: v0.2.0
+    paths: testdata
+```
+
+Pre-commit hooks and action inputs are documented in the
+[GitHub Action and pre-commit hooks guide](docs/ci/github_action.md). The
+distroless multi-arch container image (`ghcr.io/stellar-optics/stellar-focus`)
+is documented in the [container image guide](docs/ci/container_image.md).
+
 ## Guides & Tutorials
 
 - [End-to-End Soroban Contract Testing Guide](docs/soroban_testing_guide.md) — Comprehensive tutorial covering contract deployment, `__constructor` state, return value assertions, event sequence matching, trap/panic inspection, diagnostic logs, and resource budget checks.
 - [Golden Fixtures & CI Integration Guide](docs/golden_fixtures_guide.md) — Complete guide on fixture anatomy, recording updates with `-focus.update`, interactive drift resolution via `focus golden resolve`, and GitHub Actions CI integration.
 - [Glossary of Terms](docs/reference/glossary.md) — Centralized definitions of Stellar XDR and Soroban testing vocabulary, with links to assertion helpers.
-- [Fake Test Harness Guide](docs/contributing/fake_test_harness.md) — How `stellar-focus` tests its own assertion messages using `faketb` and `fakesource`, and how to adopt the patterns in downstream projects.
+- [Fake Test Harness Guide](docs/contributing/fake_test_harness.md) — How `stellar-focus` tests its own assertion messages using `focustest` and `fakesource`, and how to adopt the patterns in downstream projects.
 - [CI/CD Integration Playbook](docs/ci/integration_playbook.md) — GitHub Actions and GitLab CI configurations for `focus verify`, exit-code handling, caching, and PR comment summaries.
 - [Inflation and Fee-Pool Guide](docs/guides/inflation_and_fee_pool.md) — Asserting on inflation payouts and ledger fee-pool balance movements for historical indexers and test networks.
 - [Offline Fixture Encoding Guide](docs/guides/offline_fixture_encoding.md) — Generate canonical golden fixtures from raw base64 or hex XDR payloads without touching the network, using `focus encode` or `focus.Encode` in Go tests.
@@ -1071,6 +1105,9 @@ go test -v ./examples/...
 - [Fuzz and Property-Based Testing Guide](docs/guides/fuzz_and_property_testing.md) — Native Go fuzzing with `testing.F` seeded from `pkg/fuzz`, property tests with `rapid`/`gopter`, and panic-safe assertions with `focus.SafeExec`. See also the [`pkg/fuzz` README](pkg/fuzz/README.md).
 - [Security and Data Sanitization Guide](docs/security/sanitization.md) — Masking rules in `pkg/capture/sanitize.go`, deterministic address pseudonymization, and a pre-commit checklist for sharing fixtures publicly.
 - [Performance Tuning Guide](docs/guides/performance_tuning.md) — Benchmark methodology, `AssertAllParallel`, allocation reduction, and what each assertion option costs.
+- [SEP-54 Data Lake Source Guide](docs/guides/datastore_source.md) — Reading Galexie data lakes from GCS, S3 or a filesystem with `capture.DatastoreSource`, `--datastore`, range queries, credential chains and caching.
+- [GitHub Action and pre-commit Hooks](docs/ci/github_action.md) — Installing a checksum-verified `focus` release in CI, annotating pull requests from verify and lint, and using the pre-commit hooks.
+- [Container Image Guide](docs/ci/container_image.md) — Pulling and running the distroless multi-arch image, container-based CI, and the SBOM, provenance, signing and scan steps of the release pipeline.
 
 
 ## Fuzzing

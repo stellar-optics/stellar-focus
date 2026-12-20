@@ -8,7 +8,7 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 	"github.com/stellar-optics/stellar-focus/pkg/golden/require"
 )
@@ -84,7 +84,7 @@ func TestAssertStopsTheTestOnFailure(t *testing.T) {
 
 	dir := store(t, envelope(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.Assert(tb, "env", envelope(t, 200), golden.WithDir(dir))
 
 	if len(tb.Fatals) == 0 {
@@ -105,7 +105,7 @@ func TestAssertKeepsTheDiagnostic(t *testing.T) {
 
 	dir := store(t, envelope(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.Assert(tb, "env", envelope(t, 200), golden.WithDir(dir))
 
 	out := tb.Output()
@@ -129,10 +129,10 @@ func TestAssertSaysTheSameThingAsTheNonFatalOne(t *testing.T) {
 	dir := store(t, envelope(t, 100))
 	actual := envelope(t, 200)
 
-	plain := faketb.New()
+	plain := focustest.New()
 	golden.New(plain, golden.WithDir(dir)).Assert("env", actual)
 
-	fatal := faketb.New()
+	fatal := focustest.New()
 	require.Assert(fatal, "env", actual, golden.WithDir(dir))
 
 	if len(plain.Errors) == 0 {
@@ -153,7 +153,7 @@ func TestAssertIsSilentWhenTheFixtureMatches(t *testing.T) {
 
 	dir := store(t, envelope(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.Assert(tb, "env", envelope(t, 100), golden.WithDir(dir))
 
 	if tb.Failed() {
@@ -166,7 +166,7 @@ func TestAssertIsSilentWhenTheFixtureMatches(t *testing.T) {
 func TestAssertReportsAMissingFixtureFatally(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.Assert(tb, "absent", envelope(t, 100), golden.WithDir(t.TempDir()))
 
 	if len(tb.Fatals) == 0 {
@@ -187,7 +187,7 @@ func TestNewAssertStopsTheTest(t *testing.T) {
 
 	dir := store(t, envelope(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := require.New(tb, golden.WithDir(dir))
 
 	if got := g.Path("env"); got != filepath.Join(dir, "env.golden.json") {
@@ -209,7 +209,7 @@ func TestAssertAsNamesTheType(t *testing.T) {
 
 	dir := store(t, envelope(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.AssertAs(tb, "TransactionEnvelope", "env", envelope(t, 200), golden.WithDir(dir))
 
 	if len(tb.Fatals) == 0 {
@@ -219,7 +219,7 @@ func TestAssertAsNamesTheType(t *testing.T) {
 		t.Errorf("AssertAs lost the diff:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	require.AssertAs(tb, "TransactionEnvelope", "env", envelope(t, 100), golden.WithDir(dir))
 	if tb.Failed() {
 		t.Errorf("AssertAs reported a failure for a matching fixture:\n%s", tb.Output())
@@ -233,7 +233,7 @@ func TestAssertMarksItselfAsAHelper(t *testing.T) {
 
 	dir := store(t, envelope(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.Assert(tb, "env", envelope(t, 200), golden.WithDir(dir))
 
 	if tb.Helpers == 0 {
