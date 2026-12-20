@@ -18,6 +18,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"strings"
@@ -85,6 +86,9 @@ const (
 	keyMaxRetries   = "max-retries"
 	keyRetryDelay   = "retry-delay"
 	keyExtractSpecs = "extract-specs"
+	keyKeepEndpoint = "keep-endpoint"
+	keyNoCache      = "no-cache"
+	keyCacheTTL     = "cache-ttl"
 )
 
 // The capture sources the command can talk to.
@@ -123,6 +127,7 @@ const (
 	defaultFailedOnly  = false
 	defaultMaxRetries  = 5
 	defaultRetryDelay  = 500 * time.Millisecond
+	defaultNoCache     = false
 )
 
 // discoveredConfigFiles are checked, in order, when --config is not given.
@@ -138,6 +143,9 @@ var discoveredConfigFiles = []string{
 // values a command uses.
 type config struct {
 	v *viper.Viper
+	// warnOut receives warnings that are not command failures, such as a
+	// remote cache write error.
+	warnOut io.Writer
 }
 
 // newConfig returns a configuration with defaults and environment binding
@@ -168,8 +176,11 @@ func newConfig() *config {
 	v.SetDefault(keyFailedOnly, defaultFailedOnly)
 	v.SetDefault(keyMaxRetries, defaultMaxRetries)
 	v.SetDefault(keyRetryDelay, defaultRetryDelay)
+	v.SetDefault(keyKeepEndpoint, false)
+	v.SetDefault(keyNoCache, defaultNoCache)
+	v.SetDefault(keyCacheTTL, capture.DefaultCacheTTL)
 
-	return &config{v: v}
+	return &config{v: v, warnOut: os.Stderr}
 }
 
 // bindRootFlags declares the flags every command accepts and binds them to
@@ -208,6 +219,13 @@ func (c *config) bindRootFlags(root *cobra.Command) {
 	c.bind(flags, keyColor)
 	c.bind(flags, keyPass)
 	c.bind(flags, keyConcurrency)
+
+	flags.Bool(keyNoCache, defaultNoCache,
+		"disable the remote object cache for --file-source s3:// and gs:// reads")
+	flags.Duration(keyCacheTTL, capture.DefaultCacheTTL,
+		"how long a cached remote object stays fresh")
+	c.bind(flags, keyNoCache)
+	c.bind(flags, keyCacheTTL)
 }
 
 // bindCaptureFlags declares the flags shared by both capture subcommands.
@@ -248,6 +266,8 @@ func (c *config) bindCaptureFlags(cmd *cobra.Command) {
 		"delay before the first HTTP retry attempt")
 	flags.Bool(keyExtractSpecs, false,
 		"automatically dump ScSpecEntry interfaces during capture as <tx_hash>.spec.json")
+	flags.Bool(keyKeepEndpoint, false,
+		"record the endpoint verbatim instead of redacting credentials (private repositories only)")
 
 	c.bind(flags, keyOut)
 	c.bind(flags, keyPrefix)
@@ -265,6 +285,7 @@ func (c *config) bindCaptureFlags(cmd *cobra.Command) {
 	c.bind(flags, keyMaxRetries)
 	c.bind(flags, keyRetryDelay)
 	c.bind(flags, keyExtractSpecs)
+	c.bind(flags, keyKeepEndpoint)
 }
 
 // bindFilterFlags declares the flags that narrow which transactions a capture
@@ -431,6 +452,9 @@ func (c *config) validate() error {
 		if dir == "" {
 			return usageErrorf("the file source needs a directory; give it with --file-source <dir>")
 		}
+		if capture.IsRemoteURI(dir) {
+			break
+		}
 		info, err := os.Stat(dir)
 		if err != nil {
 			return usageErrorf("file source: %v", err)
@@ -460,6 +484,9 @@ func (c *config) validate() error {
 	}
 	if c.rate() < 0 {
 		return usageErrorf("rate must not be negative, got %s", c.rate())
+	}
+	if c.cacheTTL() < 0 {
+		return usageErrorf("cache-ttl must not be negative, got %s", c.cacheTTL())
 	}
 	if c.v.GetInt(keyMinOps) < 0 {
 		return usageErrorf("min-ops must not be negative, got %d", c.v.GetInt(keyMinOps))
@@ -681,4 +708,20 @@ func (c *config) retryConfig() capture.RetryConfig {
 // extractSpecs reports whether --extract-specs was requested.
 func (c *config) extractSpecs() bool {
 	return c.v.GetBool(keyExtractSpecs)
+}
+
+// keepEndpoint reports whether endpoints should be recorded verbatim for a
+// private repository instead of having credentials redacted.
+func (c *config) keepEndpoint() bool {
+	return c.v.GetBool(keyKeepEndpoint)
+}
+
+// noCache reports whether the remote object cache is disabled.
+func (c *config) noCache() bool {
+	return c.v.GetBool(keyNoCache)
+}
+
+// cacheTTL is how long a cached remote object stays fresh.
+func (c *config) cacheTTL() time.Duration {
+	return c.v.GetDuration(keyCacheTTL)
 }

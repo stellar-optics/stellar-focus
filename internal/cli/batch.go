@@ -282,7 +282,7 @@ func captureBatchEntry(
 	prefix := batchPrefix(cfg.prefix(), entry.prefix, entry.hash)
 
 	written, err := writeRecords(ctx, src, records, cfg.outDir(), prefix,
-		cfg.force(), cfg.anonymize(), cfg.sanitizer())
+		cfg.force(), cfg.anonymize(), cfg.sanitizer(), cfg.keepEndpoint())
 	if err != nil {
 		outcome.err = err
 		return outcome

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 )
@@ -40,6 +41,9 @@ type FileSource struct {
 	isRemote       bool
 	remoteProvider RemoteStorageProvider
 	cacheDir       string
+	cacheTTL       time.Duration
+	noCache        bool
+	warnf          func(format string, args ...any)
 }
 
 // NewFileSource returns a Source that reads XDR dumps from dir.
@@ -76,6 +80,27 @@ func (s *FileSource) WithRemoteProvider(provider RemoteStorageProvider) *FileSou
 func (s *FileSource) WithCacheDir(dir string) *FileSource {
 	out := *s
 	out.cacheDir = dir
+	return &out
+}
+
+// WithCacheTTL sets how long a cached remote object stays fresh.
+func (s *FileSource) WithCacheTTL(ttl time.Duration) *FileSource {
+	out := *s
+	out.cacheTTL = ttl
+	return &out
+}
+
+// WithNoCache disables reading and writing the remote object cache.
+func (s *FileSource) WithNoCache(disabled bool) *FileSource {
+	out := *s
+	out.noCache = disabled
+	return &out
+}
+
+// WithCacheWarning routes cache-layer warnings to warnf.
+func (s *FileSource) WithCacheWarning(warnf func(format string, args ...any)) *FileSource {
+	out := *s
+	out.warnf = warnf
 	return &out
 }
 
@@ -203,7 +228,12 @@ func (s *FileSource) readRemoteXDR(ctx context.Context, uri string) (string, err
 			return "", err
 		}
 	}
-	data, err := FetchRemoteWithCache(ctx, provider, uri, s.cacheDir)
+	data, err := FetchRemoteWithCacheWithOptions(ctx, provider, uri, RemoteCacheOptions{
+		Dir:     s.cacheDir,
+		TTL:     s.cacheTTL,
+		NoCache: s.noCache,
+		Warnf:   s.warnf,
+	})
 	if err != nil {
 		return "", err
 	}

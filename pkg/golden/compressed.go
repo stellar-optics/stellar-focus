@@ -8,11 +8,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/stellar-optics/stellar-focus/internal/atomicwrite"
 )
 
 // MaxDecompressedFixtureBytes is the default for MaxFixtureBytes, the most a
@@ -282,16 +283,12 @@ func decompressingReader(path string, r io.Reader) (io.Reader, func(), error) {
 // bytes, so a compressed fixture that only decompresses does not churn in
 // review.
 func WriteFile(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
-	}
-
 	out, err := compress(path, data)
 	if err != nil {
 		return fmt.Errorf("compressing %s: %w", path, err)
 	}
 
-	if err := os.WriteFile(path, out, 0o600); err != nil {
+	if err := atomicwrite.WriteFile(path, out, 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 	return nil

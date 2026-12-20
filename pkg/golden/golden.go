@@ -31,7 +31,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -227,11 +226,21 @@ func New(t focus.TB, opts ...Opt) *Golden {
 }
 
 // Path returns the file a given name maps to.
-func (g *Golden) Path(name string) string {
+//
+// The name is validated before the path is formed: traversal sequences,
+// absolute paths and Windows reserved names are rejected rather than joined.
+func (g *Golden) Path(name string) (string, error) {
+	if err := focus.ValidatePathName(name); err != nil {
+		return "", fmt.Errorf("golden: invalid name %q: %w", name, err)
+	}
 	if !strings.HasSuffix(name, g.suffix) {
 		name += g.suffix
 	}
-	return filepath.Join(g.dir, name)
+	path, err := focus.SafeJoin(g.dir, name)
+	if err != nil {
+		return "", fmt.Errorf("golden: invalid name %q: %w", name, err)
+	}
+	return path, nil
 }
 
 // Assert compares a value against the named golden file.
@@ -283,7 +292,11 @@ func (g *Golden) assert(
 ) bool {
 	g.t.Helper()
 	tb.Helper()
-	path := g.Path(name)
+	path, err := g.Path(name)
+	if err != nil {
+		tb.Errorf("%v", err)
+		return false
+	}
 
 	if Update() {
 		if err := g.write(path, actual, description); err != nil {
@@ -773,7 +786,7 @@ func (g *Golden) unignored(cases []Case, ignores *Ignore) ([]Case, int) {
 	kept := make([]Case, 0, len(cases))
 	skipped := 0
 	for _, c := range cases {
-		if ignores.Matches(g.Path(c.Name)) {
+		if path, err := g.Path(c.Name); err == nil && ignores.Matches(path) {
 			skipped++
 			continue
 		}
