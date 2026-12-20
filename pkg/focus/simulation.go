@@ -1,6 +1,7 @@
 package focus
 
 import (
+	"bytes"
 	"encoding/base64"
 	"fmt"
 	"strings"

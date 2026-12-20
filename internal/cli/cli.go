@@ -14,7 +14,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/stellar/go-stellar-sdk/xdr"
 	"io"
 	"os"
 	"path/filepath"
@@ -22,9 +21,9 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/stellar/go-stellar-sdk/xdr"
 
 	protocol "github.com/stellar/go-stellar-sdk/protocols/rpc"
-	"github.com/stellar/go-stellar-sdk/xdr"
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 
@@ -555,8 +554,8 @@ interesting part; the command then exits non-zero so a pipeline notices.`,
 				seg := make([]protocol.SegmentFilter, 0, len(parts))
 				for _, p := range parts {
 					p = strings.TrimSpace(p)
-					switch {
-					case p == "*" || p == "":
+					switch p {
+					case "*", "":
 						w := "*"
 						seg = append(seg, protocol.SegmentFilter{Wildcard: &w})
 					default:

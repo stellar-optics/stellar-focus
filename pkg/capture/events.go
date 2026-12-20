@@ -28,7 +28,10 @@ type EventRecord struct {
 // stored as JSON because getEvents returns topic/value XDR parts, not a single
 // DiagnosticEvent XDR.
 func (r EventRecord) Record() Record {
-	b, _ := json.Marshal(r.Raw)
+	b, err := json.Marshal(r.Raw)
+	if err != nil {
+		b = []byte("{}")
+	}
 	name := fmt.Sprintf("event-%s-%d", r.TxHash, r.OpIndex)
 	if r.TxHash == "" {
 		name = fmt.Sprintf("event-ledger-%d-%d", r.Ledger, r.OpIndex)
