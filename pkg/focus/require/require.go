@@ -472,6 +472,15 @@ func SorobanAuthSignaturesValid(t focus.TB, envelope focus.Value, networkPassphr
 	focus.AssertSorobanAuthSignaturesValid(fatal(t), envelope, networkPassphrase, ledger, opts...)
 }
 
+// SEP10Challenge is focus.AssertSEP10Challenge, stopping the test on
+// failure.
+func SEP10Challenge(
+	t focus.TB, envelope focus.Value, serverAccount, homeDomain, networkPassphrase string, opts ...focus.SEP10Option,
+) {
+	t.Helper()
+	focus.AssertSEP10Challenge(fatal(t), envelope, serverAccount, homeDomain, networkPassphrase, opts...)
+}
+
 // InvokeHostFunctionArgs is focus.AssertInvokeHostFunctionArgs, stopping the test on failure.
 func InvokeHostFunctionArgs(t focus.TB, op xdr.Operation, wantContractID, wantFunction string, wantArgs []any, opts ...focus.Option) {
 	t.Helper()

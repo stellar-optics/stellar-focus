@@ -88,10 +88,11 @@ func sorobanAuthPreimageHash(
 // credential's address, signed correctly for passphrase, nonce and
 // expiration over invocation.
 func signedAddressAuthEntry(
-	t *testing.T, signer sigTestSigner, nonce int64, expiration uint32,
+	t *testing.T, signer sigTestSigner, expiration uint32,
 	invocation xdr.SorobanAuthorizedInvocation,
 ) xdr.SorobanAuthorizationEntry {
 	t.Helper()
+	const nonce = 1
 	hash := sorobanAuthPreimageHash(t, sigTestPassphrase, nonce, expiration, invocation)
 	return xdr.SorobanAuthorizationEntry{
 		Credentials: xdr.SorobanCredentials{
@@ -113,7 +114,7 @@ func TestAssertSorobanAuthSignaturesValidPasses(t *testing.T) {
 	signer := newSigTestSigner(t)
 	contract := constructorContractID(t, 0x30)
 	invocation := authInvocation(t, contract, "transfer")
-	entry := signedAddressAuthEntry(t, signer, 1, 5000, invocation)
+	entry := signedAddressAuthEntry(t, signer, 5000, invocation)
 	envelope := invokeEnvelope(t, authOperation(invokeHostFunction(t, contract, "transfer"),
 		[]xdr.SorobanAuthorizationEntry{entry}))
 
@@ -135,7 +136,7 @@ func TestAssertSorobanAuthSignaturesValidFailsOnWrongNetwork(t *testing.T) {
 	signer := newSigTestSigner(t)
 	contract := constructorContractID(t, 0x31)
 	invocation := authInvocation(t, contract, "transfer")
-	entry := signedAddressAuthEntry(t, signer, 1, 5000, invocation)
+	entry := signedAddressAuthEntry(t, signer, 5000, invocation)
 	envelope := invokeEnvelope(t, authOperation(invokeHostFunction(t, contract, "transfer"),
 		[]xdr.SorobanAuthorizationEntry{entry}))
 
@@ -154,7 +155,7 @@ func TestAssertSorobanAuthSignaturesValidFailsOnTamperedNonce(t *testing.T) {
 	signer := newSigTestSigner(t)
 	contract := constructorContractID(t, 0x32)
 	invocation := authInvocation(t, contract, "transfer")
-	entry := signedAddressAuthEntry(t, signer, 1, 5000, invocation)
+	entry := signedAddressAuthEntry(t, signer, 5000, invocation)
 	// Tamper with the nonce after signing, without re-signing: a captured
 	// fixture edited by hand would look like this.
 	entry.Credentials.Address.Nonce = 2
@@ -174,7 +175,7 @@ func TestAssertSorobanAuthSignaturesValidFailsOnExpiredSignature(t *testing.T) {
 	signer := newSigTestSigner(t)
 	contract := constructorContractID(t, 0x33)
 	invocation := authInvocation(t, contract, "transfer")
-	entry := signedAddressAuthEntry(t, signer, 1, 100, invocation)
+	entry := signedAddressAuthEntry(t, signer, 100, invocation)
 	envelope := invokeEnvelope(t, authOperation(invokeHostFunction(t, contract, "transfer"),
 		[]xdr.SorobanAuthorizationEntry{entry}))
 
