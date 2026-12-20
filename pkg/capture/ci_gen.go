@@ -164,20 +164,55 @@ func hasString(values []string, v string) bool {
 	return false
 }
 
+// focusModulePath is the module path `go install` resolves the focus
+// command from. Pinning installs to this path, rather than to the relative
+// "./cmd/focus" that only exists inside this repository, so the generated
+// workflow also runs in a consumer repo that merely has fixtures captured
+// with this library.
+const focusModulePath = "github.com/stellar-optics/stellar-focus/cmd/focus"
+
+// defaultFocusVersion is the version a generated workflow installs when the
+// caller does not name one. It is a Go pseudo-version selector, not a
+// fixture concept, so it is safe to fall back on across bundles.
+const defaultFocusVersion = "latest"
+
+// sanitizeFocusVersion returns version for use in a `go install
+// module@version` command, or defaultFocusVersion if version is empty or
+// contains characters that have no place in a module version query (space,
+// "@", or a line break), which would otherwise let an untrusted version
+// string inject a second shell command into the generated workflow step.
+func sanitizeFocusVersion(version string) string {
+	version = strings.TrimSpace(version)
+	if version == "" {
+		return defaultFocusVersion
+	}
+	if strings.ContainsAny(version, " \t\r\n@") {
+		return defaultFocusVersion
+	}
+	return version
+}
+
 // GenerateGitHubActionWorkflow returns a complete GitHub Actions workflow
 // that verifies a captured bundle's fixtures on every push and on a
 // schedule, across a matrix of Go versions and networks.
 //
-// The workflow checks the repository out, builds focus from it, caches the
-// Go module cache between runs, and runs `focus verify --drifted-only`, so
-// a regression in a new release fails the run instead of silently drifting
-// fixtures. A non-zero --rate or an explicit --rpc-url can be added through
-// the FOCUS_* environment variables the command reads.
-func GenerateGitHubActionWorkflow(bundle *Bundle) string {
+// The workflow checks out the repository, installs a pinned release of
+// focus (go install already verifies the module's checksum against the
+// checksum database before installing it), caches the Go module cache
+// between runs, and runs `focus verify --drifted-only`, so a regression in
+// a new release fails the run instead of silently drifting fixtures. A
+// non-zero --rate or an explicit --rpc-url can be added through the
+// FOCUS_* environment variables the command reads.
+//
+// version names the focus release to install, e.g. "v0.12.0"; an empty
+// version, or one that is not a valid module version query, installs
+// "latest" instead.
+func GenerateGitHubActionWorkflow(bundle *Bundle, version string) string {
 	networks := append([]string{}, defaultNetworks...)
 	if bundle != nil && bundle.Network != "" && !hasString(networks, bundle.Network) {
 		networks = append(networks, bundle.Network)
 	}
+	focusVersion := sanitizeFocusVersion(version)
 
 	return fmt.Sprintf(`name: Verify Stellar fixtures
 
@@ -210,11 +245,11 @@ jobs:
           cache: true
 
       - name: Install focus
-        run: go install ./cmd/focus
+        run: go install %s@%s
 
       - name: Verify bundle fixtures against ${{ matrix.network }}
         run: focus verify --network ${{ matrix.network }} --drifted-only testdata/
         env:
           FOCUS_NETWORK: ${{ matrix.network }}
-`, quotedStrings(defaultGoVersions), quotedStrings(networks))
+`, quotedStrings(defaultGoVersions), quotedStrings(networks), focusModulePath, focusVersion)
 }

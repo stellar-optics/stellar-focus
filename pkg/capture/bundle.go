@@ -389,7 +389,10 @@ func BundleGone(results []VerifyResult) int {
 // the path it was written to. A missing directory is created; an existing
 // workflow file is overwritten, since the manifest is the source of truth
 // for what the workflow checks.
-func ExportCIWorkflow(dir string, bundle *Bundle) (string, error) {
+//
+// version names the focus release the workflow installs; see
+// GenerateGitHubActionWorkflow.
+func ExportCIWorkflow(dir string, bundle *Bundle, version string) (string, error) {
 	if dir == "" {
 		dir = "."
 	}
@@ -397,7 +400,7 @@ func ExportCIWorkflow(dir string, bundle *Bundle) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", fmt.Errorf("creating workflow directory %s: %w", filepath.Dir(path), err)
 	}
-	if err := atomicwrite.WriteFile(path, []byte(GenerateGitHubActionWorkflow(bundle)), 0o644); err != nil {
+	if err := atomicwrite.WriteFile(path, []byte(GenerateGitHubActionWorkflow(bundle, version)), 0o644); err != nil {
 		return "", fmt.Errorf("writing GitHub Actions workflow %s: %w", path, err)
 	}
 	return path, nil

@@ -1,12 +1,14 @@
 package capture_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -321,26 +323,15 @@ func TestCacheDirReportsItsRoot(t *testing.T) {
 	}
 }
 
-// setAccess rewrites an entry's last-access timestamp, so eviction order can
-// be tested without sleeping.
+// setAccess rewrites an entry's last-access time, so eviction order can be
+// tested without sleeping. Prune reads last access from the entry file's
+// mtime, which is what Get now bumps on a hit instead of rewriting the
+// entry's content, so that is what this helper sets too.
 func setAccess(t *testing.T, dir, key string, at time.Time) {
 	t.Helper()
 	path := filepath.Join(dir, key+".json")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("reading entry: %v", err)
-	}
-	var entry capture.CacheEntry
-	if err := json.Unmarshal(data, &entry); err != nil {
-		t.Fatalf("parsing entry: %v", err)
-	}
-	entry.LastAccessedAt = at.Format(time.RFC3339)
-	updated, err := json.Marshal(entry)
-	if err != nil {
-		t.Fatalf("re-encoding entry: %v", err)
-	}
-	if err := os.WriteFile(path, updated, 0o644); err != nil {
-		t.Fatalf("writing entry: %v", err)
+	if err := os.Chtimes(path, at, at); err != nil {
+		t.Fatalf("setting entry mtime: %v", err)
 	}
 }
 
@@ -455,6 +446,11 @@ func TestCacheGetRefreshesLastAccess(t *testing.T) {
 	if err := cache.Put(key, []capture.Record{{Name: "envelope", XDR: "AAAA"}}); err != nil {
 		t.Fatalf("Put: %v", err)
 	}
+	path := filepath.Join(dir, key+".json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading entry: %v", err)
+	}
 	old := time.Now().Add(-2 * time.Hour).Truncate(time.Second)
 	setAccess(t, dir, key, old)
 
@@ -462,20 +458,20 @@ func TestCacheGetRefreshesLastAccess(t *testing.T) {
 		t.Fatal("cache miss after Put")
 	}
 
-	data, err := os.ReadFile(filepath.Join(dir, key+".json"))
+	info, err := os.Stat(path)
 	if err != nil {
-		t.Fatalf("reading entry: %v", err)
+		t.Fatalf("stat entry: %v", err)
 	}
-	var entry capture.CacheEntry
-	if err := json.Unmarshal(data, &entry); err != nil {
-		t.Fatalf("parsing entry: %v", err)
+	if !info.ModTime().After(old) {
+		t.Errorf("Get did not refresh last access: mtime still %v", info.ModTime())
 	}
-	accessed, err := time.Parse(time.RFC3339, entry.LastAccessedAt)
+
+	after, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("parsing lastAccess: %v", err)
+		t.Fatalf("reading entry after Get: %v", err)
 	}
-	if !accessed.After(old) {
-		t.Errorf("Get did not refresh last access: still %v", accessed)
+	if !bytes.Equal(before, after) {
+		t.Error("a cache hit rewrote the entry's content; it should only touch the file's mtime")
 	}
 }
 
@@ -523,5 +519,52 @@ func TestCachePutFailsWhenTheRootIsNotADirectory(t *testing.T) {
 	cache := capture.NewCache(filepath.Join(blocker, "cache"), time.Hour)
 	if err := cache.Put("key", []capture.Record{{Name: "envelope"}}); err == nil {
 		t.Fatal("Put succeeded with a file in place of the cache directory")
+	}
+}
+
+func TestCacheConcurrentGetsDoNotCorruptTheEntry(t *testing.T) {
+	dir := t.TempDir()
+	cache := capture.NewCache(dir, time.Hour)
+	key := capture.CacheKey("endpoint", "transaction", "concurrent")
+	want := []capture.Record{{Name: "envelope", XDR: "AAAA"}}
+	if err := cache.Put(key, want); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+
+	const readers = 32
+	var wg sync.WaitGroup
+	wg.Add(readers)
+	for i := 0; i < readers; i++ {
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				records, ok := cache.Get(key)
+				if !ok {
+					t.Errorf("concurrent Get missed a fresh entry")
+					return
+				}
+				if len(records) != len(want) || records[0].XDR != want[0].XDR {
+					t.Errorf("concurrent Get returned corrupted records: %+v", records)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func BenchmarkCacheGetHit(b *testing.B) {
+	dir := b.TempDir()
+	cache := capture.NewCache(dir, time.Hour)
+	key := capture.CacheKey("endpoint", "transaction", "hot")
+	if err := cache.Put(key, []capture.Record{{Name: "envelope", XDR: strings.Repeat("x", 4096)}}); err != nil {
+		b.Fatalf("Put: %v", err)
+	}
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, ok := cache.Get(key); !ok {
+			b.Fatal("unexpected cache miss")
+		}
 	}
 }
