@@ -3,6 +3,10 @@
 *.exe
 coverage.out
 coverage.html
+*.out
+!**/testdata/**/*.out
+lint.out
+PR_*.md
 .DS_Store
 .idea/
 .vscode/

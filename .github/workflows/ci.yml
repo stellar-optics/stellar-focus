@@ -75,6 +75,38 @@ jobs:
         with:
           version: v2.12.2
 
+  bench:
+    name: Benchmark regression check
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # benchstat@latest now requires Go 1.26, so the benchmark job uses
+      # 1.26.x rather than the repository-wide GO_VERSION.
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.x"
+          cache: true
+
+      - name: Install benchstat
+        run: |
+          go install golang.org/x/perf/cmd/benchstat@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Benchmark main
+        run: |
+          git worktree add "$RUNNER_TEMP/base" origin/main
+          (cd "$RUNNER_TEMP/base" && go test -run '^$' -bench . -benchmem -count 6 ./pkg/... > "$RUNNER_TEMP/base.txt")
+
+      - name: Benchmark PR
+        run: go test -run '^$' -bench . -benchmem -count 6 ./pkg/... > "$RUNNER_TEMP/pr.txt"
+
+      - name: Compare with benchstat
+        run: bash scripts/bench-compare.sh "$RUNNER_TEMP/base.txt" "$RUNNER_TEMP/pr.txt"
+
   test:
     name: Test (${{ matrix.os }}, Go ${{ matrix.go-version }})
     runs-on: ${{ matrix.os }}
@@ -102,6 +134,9 @@ jobs:
       - name: Test with race detector and coverage
         run: make cover
 
+      - name: Doc snippets compile
+        run: go test ./internal/doccheck -count=1 -v
+
       - name: Coverage summary
         run: |
           {
@@ -110,6 +145,9 @@ jobs:
             go tool cover -func=coverage.out | tail -1
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Coverage floor check
+        run: bash scripts/coverage_floor.sh
 
       - name: Upload coverage profile
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -144,6 +182,11 @@ jobs:
       # one fuzz target per invocation, and `make fuzz` runs each in turn.
       - name: Fuzz
         run: make fuzz FUZZTIME=30s
+
+      - name: Fuzz compressed fixture reading
+        run: |
+          go test ./pkg/fuzz -run '^$' \
+            -fuzz '^FuzzCompressedReadFile$' -fuzztime 30s -fuzzminimizetime 10s
 
   library:
     name: Library smoke test

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("(\xb5/\xfd\x04\x00\xf9\x01\x00{\"format\":\"focus/v1\",\"type\":\"TransactionEnvelope\",\"xdr\":\"AAAA\"}\xdc\x1c\xc5\xbe")

@@ -1222,13 +1222,87 @@ func sorobanMeta(t TB, assertion string, meta Value) (*xdr.SorobanTransactionMet
 }
 
 // contractEvents returns the contract events in a meta.
+// For V3 metas these live in SorobanMeta.Events; for V4 metas (Protocol 23 /
+// CAP-67) they live in Operations[i].Events.
 func contractEvents(t TB, assertion string, meta Value) ([]xdr.ContractEvent, bool) {
 	t.Helper()
-	soroban, ok := sorobanMeta(t, assertion, meta)
+
+	decoded, ok := resolve(t, assertion, "", meta, "TransactionMeta")
 	if !ok {
 		return nil, false
 	}
-	return soroban.Events, true
+	m, ok := decoded.Raw.(*xdr.TransactionMeta)
+	if !ok {
+		t.Errorf("%s: value is a %s, want a TransactionMeta", assertion, decoded.Type)
+		return nil, false
+	}
+
+	var (
+		events []xdr.ContractEvent
+		found  bool
+	)
+	if !guard(t, assertion, func() {
+		switch m.V {
+		case 3:
+			if m.V3 != nil && m.V3.SorobanMeta != nil {
+				events = m.V3.SorobanMeta.Events
+				found = true
+			}
+		case 4:
+			if m.V4 != nil {
+				found = true
+				for _, op := range m.V4.Operations {
+					events = append(events, op.Events...)
+				}
+			}
+		}
+	}) {
+		return nil, false
+	}
+	if !found {
+		t.Errorf("%s: this transaction meta carries no Soroban section, so it has no "+
+			"contract events or return value (was the transaction a contract invocation?)", assertion)
+		return nil, false
+	}
+	return events, true
+}
+
+// v4OperationEvents extracts every contract event emitted across operations in
+// a Protocol 23 (V4) TransactionMeta, preserving operation and event order.
+// It fails with a clear message on pre-V4 metas.
+func v4OperationEvents(t TB, assertion string, meta Value) ([]xdr.ContractEvent, bool) {
+	t.Helper()
+
+	decoded, ok := resolve(t, assertion, "", meta, "TransactionMeta")
+	if !ok {
+		return nil, false
+	}
+	m, ok := decoded.Raw.(*xdr.TransactionMeta)
+	if !ok {
+		t.Errorf("%s: value is a %s, want a TransactionMeta", assertion, decoded.Type)
+		return nil, false
+	}
+
+	var (
+		version int32
+		events  []xdr.ContractEvent
+	)
+	if !guard(t, assertion, func() {
+		version = m.V
+		if m.V == 4 && m.V4 != nil {
+			for _, op := range m.V4.Operations {
+				events = append(events, op.Events...)
+			}
+		}
+	}) {
+		return nil, false
+	}
+	if version != 4 {
+		t.Errorf("%s: meta is TransactionMetaV%d; CAP-67 unified operation asset events start at "+
+			"TransactionMetaV4 (Protocol 23)", assertion, version)
+		return nil, false
+	}
+	return events, true
 }
 
 // sorobanData returns the Soroban transaction data of an envelope.

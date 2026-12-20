@@ -209,6 +209,10 @@ For example `feat/ledger-change-assertions`, `fix/stale-ignore-message`.
 
 ## Pull requests
 
+Put the pull-request description in the pull request, not in the tree. Do not
+commit `PR_*.md`, `lint.out` or other local-run logs; they are gitignored and
+belong in the PR body or a comment.
+
 Before opening one:
 
 - [ ] `go build ./...` passes
@@ -251,3 +255,46 @@ This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
 
 By contributing, you agree that your contributions are licensed under
 Apache-2.0, the same licence as the project.
+
+## Coverage floor
+
+CI enforces a minimum test coverage for each library package. The thresholds
+are checked in to `coverage_thresholds.txt` in the format
+`<package import path>:<minimum percentage>`. A package below its threshold
+fails CI. Thresholds can be raised in the same pull request that raises the
+coverage.
+
+Run the check locally after producing a profile:
+
+```sh
+go test -coverprofile=coverage.out -coverpkg=./pkg/...,./internal/cli ./...
+bash scripts/coverage_floor.sh
+```
+
+The script prints a per-package table and writes the same table to the GitHub
+Actions step summary.
+
+## Doc check markers
+
+Documentation code samples are compiled in CI by `internal/doccheck`. A fenced
+`go` block is checked only when a marker line appears directly above the
+opening fence:
+
+```markdown
+<!-- doccheck: test -->
+```go
+// this block must compile
+```
+```
+
+Mark intentionally partial snippets with `<!-- doccheck: skip -->` above the
+fence. Unmarked blocks are ignored, so existing illustrative fragments keep
+working. Checked blocks must either be complete Go files or fragments that use
+the package qualifiers `testing`, `focus`, `golden`, `xdr`, `os`, `fmt`,
+`strings`, `time`, or `filepath`.
+
+Run the check locally with:
+
+```sh
+go test ./internal/doccheck -count=1
+```
