@@ -22,6 +22,7 @@ import (
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
+	"github.com/stellar-optics/stellar-focus/internal/endpoint"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -441,12 +442,34 @@ func decodeResult(b64 string) (xdr.TransactionResult, error) {
 	return res, nil
 }
 
+// CaptureOptions controls how a capture is recorded.
+//
+// The zero value redacts credentials from the recorded endpoint, which is
+// the safe default for fixtures committed to a public repository.
+type CaptureOptions struct {
+	// KeepEndpoint records the source endpoint verbatim. Set it only for a
+	// private repository whose endpoints contain no secret credentials.
+	KeepEndpoint bool
+}
+
+// RedactEndpoint returns endpoint with userinfo, query values and key-like
+// path segments removed or masked, keeping scheme, host and port.
+func RedactEndpoint(raw string) string {
+	return endpoint.Redact(raw)
+}
+
 // Capture fetches items and turns them into fixtures, stamping each with the
 // provenance needed to verify or refresh it later.
 //
 // now is passed in rather than read from the clock so that callers — and
 // tests — control the timestamp written into the fixture.
 func Capture(ctx context.Context, src Source, records []Record, now time.Time) ([]*golden.Fixture, error) {
+	return CaptureWithOptions(ctx, src, records, now, CaptureOptions{})
+}
+
+// CaptureWithOptions is Capture with explicit options, such as keeping the
+// endpoint verbatim for a private repository.
+func CaptureWithOptions(ctx context.Context, src Source, records []Record, now time.Time, opts CaptureOptions) ([]*golden.Fixture, error) {
 	out := make([]*golden.Fixture, 0, len(records))
 	passphrase := ""
 	if len(records) > 0 {
@@ -456,8 +479,9 @@ func Capture(ctx context.Context, src Source, records []Record, now time.Time) (
 			return nil, err
 		}
 	}
+	recordedEndpoint := recordedEndpoint(src.Endpoint(), opts.KeepEndpoint)
 	for _, r := range records {
-		provenance := golden.NewProvenance(NormalizeNetwork(src.Network()), src.Endpoint(), r.Ledger, r.TxHash, now)
+		provenance := golden.NewProvenance(NormalizeNetwork(src.Network()), recordedEndpoint, r.Ledger, r.TxHash, now)
 		provenance.NetworkPassphrase = passphrase
 		provenance.Anonymized = r.Anonymized
 		provenance.Sanitized = r.Sanitized
@@ -627,6 +651,17 @@ type LedgerRangeOptions struct {
 	// Backoff is the wait before the first retry; it doubles each time.
 	// Zero uses 250ms.
 	Backoff time.Duration
+	// KeepEndpoint records the endpoint verbatim instead of redacting it.
+	KeepEndpoint bool
+}
+
+// recordedEndpoint returns the endpoint to store in provenance. Credentials
+// are redacted by default; keep is the explicit opt-out for private repos.
+func recordedEndpoint(raw string, keep bool) string {
+	if keep {
+		return raw
+	}
+	return endpoint.Redact(raw)
 }
 
 // defaultLedgerRangeOptions is the rate limit and retry policy a caller gets
@@ -688,7 +723,7 @@ func CaptureLedgerRangeWithOptions(
 	bundle := &LedgerBatchBundle{
 		Format:     LedgerBatchFormat,
 		Network:    src.Network(),
-		Endpoint:   src.Endpoint(),
+		Endpoint:   recordedEndpoint(src.Endpoint(), opts.KeepEndpoint),
 		Start:      start,
 		End:        end,
 		CapturedAt: time.Now().UTC().Format(time.RFC3339),

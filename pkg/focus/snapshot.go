@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/stellar-optics/stellar-focus/internal/atomicwrite"
 )
 
 // Snapshot testing records a piece of human-facing text — most often a
@@ -160,25 +161,13 @@ func snapshotPath(dir, name string) (string, error) {
 	if name == "" {
 		return "", fmt.Errorf("snapshot name is empty")
 	}
-	if strings.ContainsRune(name, 0) {
-		return "", fmt.Errorf("snapshot name %q contains a NUL byte", name)
-	}
-	if strings.Contains(name, `\`) {
-		return "", fmt.Errorf("snapshot name %q must use '/' separators", name)
-	}
-	if strings.HasPrefix(name, "/") || filepath.IsAbs(name) {
-		return "", fmt.Errorf("snapshot name %q must be relative", name)
-	}
-	for _, segment := range strings.Split(name, "/") {
-		switch segment {
-		case "", ".", "..":
-			return "", fmt.Errorf("snapshot name %q contains an invalid path segment", name)
-		}
+	if err := ValidatePathName(name); err != nil {
+		return "", err
 	}
 	if !strings.HasSuffix(name, SnapshotSuffix) {
 		name += SnapshotSuffix
 	}
-	return filepath.Join(dir, filepath.FromSlash(path.Clean(name))), nil
+	return SafeJoin(dir, name)
 }
 
 // writeSnapshot creates the snapshot file, including its directory.
@@ -189,7 +178,7 @@ func writeSnapshot(t TB, name, filePath, content string) bool {
 		t.Errorf("AssertSnapshot: creating the snapshot directory for %q: %v", name, err)
 		return false
 	}
-	if err := os.WriteFile(filePath, []byte(content), 0o644); err != nil {
+	if err := atomicwrite.WriteFile(filePath, []byte(content), 0o644); err != nil {
 		t.Errorf("AssertSnapshot: writing snapshot %q at %s: %v", name, filePath, err)
 		return false
 	}

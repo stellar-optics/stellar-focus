@@ -17,6 +17,7 @@ import (
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 
+	"github.com/stellar-optics/stellar-focus/internal/atomicwrite"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -78,6 +79,9 @@ type BundleRequest struct {
 	Prefix string
 	// Force overwrites fixture files that already exist.
 	Force bool
+	// KeepEndpoint records the source endpoint verbatim instead of
+	// redacting credentials from it.
+	KeepEndpoint bool
 }
 
 // ManifestName is the manifest filename for a request prefix.
@@ -154,7 +158,9 @@ func GatherBundle(
 	}
 
 	// Write phase.
-	fixtures, err := Capture(ctx, src, recordsOf(all), now)
+	fixtures, err := CaptureWithOptions(ctx, src, recordsOf(all), now, CaptureOptions{
+		KeepEndpoint: req.KeepEndpoint,
+	})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -162,7 +168,7 @@ func GatherBundle(
 		Format:      BundleFormat,
 		Description: req.Description,
 		Network:     src.Network(),
-		Endpoint:    src.Endpoint(),
+		Endpoint:    recordedEndpoint(src.Endpoint(), req.KeepEndpoint),
 	}
 
 	var written []string
@@ -208,7 +214,7 @@ func SaveBundle(path string, b *Bundle) error {
 	if err != nil {
 		return fmt.Errorf("encoding bundle manifest: %w", err)
 	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := atomicwrite.WriteFile(path, data, 0o644); err != nil {
 		return fmt.Errorf("writing bundle manifest %s: %w", path, err)
 	}
 	return nil
@@ -302,7 +308,7 @@ func (b *LedgerBatchBundle) Save(path string) error {
 	if err != nil {
 		return fmt.Errorf("encoding ledger batch manifest: %w", err)
 	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := atomicwrite.WriteFile(path, data, 0o644); err != nil {
 		return fmt.Errorf("writing ledger batch manifest %s: %w", path, err)
 	}
 	return nil
@@ -391,7 +397,7 @@ func ExportCIWorkflow(dir string, bundle *Bundle) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", fmt.Errorf("creating workflow directory %s: %w", filepath.Dir(path), err)
 	}
-	if err := os.WriteFile(path, []byte(GenerateGitHubActionWorkflow(bundle)), 0o644); err != nil {
+	if err := atomicwrite.WriteFile(path, []byte(GenerateGitHubActionWorkflow(bundle)), 0o644); err != nil {
 		return "", fmt.Errorf("writing GitHub Actions workflow %s: %w", path, err)
 	}
 	return path, nil
@@ -434,21 +440,16 @@ func ReadCheckpoint(path string) (map[string]bool, error) {
 
 // AppendCheckpoint records a completed transaction hash to the checkpoint file.
 func AppendCheckpoint(path string, hash string) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("creating checkpoint directory %s: %w", dir, err)
+	existing, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("reading checkpoint %s: %w", path, err)
 	}
-
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return fmt.Errorf("opening checkpoint %s: %w", path, err)
-	}
-	defer f.Close()
-
-	if _, err := fmt.Fprintf(f, "%s\n", strings.ToLower(strings.TrimSpace(hash))); err != nil {
+	line := strings.ToLower(strings.TrimSpace(hash)) + "\n"
+	data := append(existing, line...)
+	if err := atomicwrite.WriteFile(path, data, 0o644); err != nil {
 		return fmt.Errorf("writing checkpoint %s: %w", path, err)
 	}
-	return f.Sync()
+	return nil
 }
 
 // DeleteCheckpoint removes the checkpoint file upon successful batch completion.
