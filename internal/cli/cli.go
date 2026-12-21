@@ -34,6 +34,10 @@ import (
 // Version is the build version, overridden at release time via ldflags.
 var Version = "dev"
 
+// Commit is the source revision, set at release time via ldflags. It is empty
+// for development builds, where the version output stays just the version.
+var Commit = ""
+
 // currentRetryConfig is the retry policy applied by default when creating network sources.
 var currentRetryConfig = capture.DefaultRetryConfig
 
@@ -172,7 +176,11 @@ func newVersionCmd(stdout io.Writer) *cobra.Command {
 		Short: "Print the focus version",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_, err := fmt.Fprintln(stdout, Version)
+			version := Version
+			if Commit != "" {
+				version += " (" + Commit + ")"
+			}
+			_, err := fmt.Fprintln(stdout, version)
 			return err
 		},
 	}
