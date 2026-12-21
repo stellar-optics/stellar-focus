@@ -1081,3 +1081,33 @@ func RestoredTTL(t focus.TB, meta, key focus.Value, wantLiveUntil uint32) {
 	t.Helper()
 	focus.AssertRestoredTTL(fatal(t), meta, key, wantLiveUntil)
 }
+
+// SimulatedAuth is focus.AssertSimulatedAuth, stopping the test on failure.
+func SimulatedAuth(t focus.TB, sim focus.Value, expectedInvoker string, expectedCall focus.ContractCall) {
+	t.Helper()
+	focus.AssertSimulatedAuth(fatal(t), sim, expectedInvoker, expectedCall)
+}
+
+// SimulatedMinResourceFeeBelow is focus.AssertSimulatedMinResourceFeeBelow, stopping the test on failure.
+func SimulatedMinResourceFeeBelow(t focus.TB, sim focus.Value, stroops int64) {
+	t.Helper()
+	focus.AssertSimulatedMinResourceFeeBelow(fatal(t), sim, stroops)
+}
+
+// RestoreRequired is focus.AssertRestoreRequired, stopping the test on failure.
+func RestoreRequired(t focus.TB, sim focus.Value) {
+	t.Helper()
+	focus.AssertRestoreRequired(fatal(t), sim)
+}
+
+// NoRestoreRequired is focus.AssertNoRestoreRequired, stopping the test on failure.
+func NoRestoreRequired(t focus.TB, sim focus.Value) {
+	t.Helper()
+	focus.AssertNoRestoreRequired(fatal(t), sim)
+}
+
+// SimulatedWrites is focus.AssertSimulatedWrites, stopping the test on failure.
+func SimulatedWrites(t focus.TB, sim focus.Value, keys ...focus.Value) {
+	t.Helper()
+	focus.AssertSimulatedWrites(fatal(t), sim, keys...)
+}

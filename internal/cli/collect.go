@@ -36,6 +36,7 @@ var fixtureSuffixes = []string{
 	golden.YAML.DefaultSuffix(),
 	golden.Text.DefaultSuffix(),
 	".golden.yml",
+	"simulation.json",
 }
 
 // collectFixtures expands files, directories and patterns into the list of
