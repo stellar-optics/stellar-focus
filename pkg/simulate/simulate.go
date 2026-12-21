@@ -91,6 +91,17 @@ func (r *SimulateResult) LedgerEntries() (read, write int) {
 	return len(r.Footprint.ReadOnly), len(r.Footprint.ReadWrite)
 }
 
+// SimulateOptions configures optional parameters on a simulateTransaction
+// request.
+type SimulateOptions struct {
+	// AuthMode sets the authorization mode for simulation (for example
+	// "record" or "enforce"). Empty leaves the field unset.
+	AuthMode string
+	// ResourceConfig sets the resource configuration (such as instruction
+	// leeway) for simulation. Nil leaves the field unset.
+	ResourceConfig *protocol.ResourceConfig
+}
+
 // Simulate runs one preflight simulation of an envelope.
 //
 // envelopeXDR is the base64 XDR of the transaction envelope to simulate.
@@ -104,6 +115,12 @@ func (r *SimulateResult) LedgerEntries() (read, write int) {
 // The result is a statement about the ledger as it is now, not a fixture:
 // the same envelope simulated twice can report different resources.
 func Simulate(ctx context.Context, src Source, envelopeXDR string) (*SimulateResult, error) {
+	return SimulateWithOptions(ctx, src, envelopeXDR, SimulateOptions{})
+}
+
+// SimulateWithOptions runs one preflight simulation of an envelope with
+// explicit request options such as AuthMode and ResourceConfig.
+func SimulateWithOptions(ctx context.Context, src Source, envelopeXDR string, opts SimulateOptions) (*SimulateResult, error) {
 	if src == nil {
 		return nil, errors.New("simulate: no source to simulate against")
 	}
@@ -113,9 +130,13 @@ func Simulate(ctx context.Context, src Source, envelopeXDR string) (*SimulateRes
 		return nil, errors.New("simulate: no envelope to simulate")
 	}
 
-	resp, err := src.SimulateTransaction(ctx, protocol.SimulateTransactionRequest{
-		Transaction: envelopeXDR,
-	})
+	req := protocol.SimulateTransactionRequest{
+		Transaction:    envelopeXDR,
+		AuthMode:       opts.AuthMode,
+		ResourceConfig: opts.ResourceConfig,
+	}
+
+	resp, err := src.SimulateTransaction(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("simulate: %w", err)
 	}

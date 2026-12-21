@@ -503,6 +503,8 @@ archive holds envelopes and results but not transaction meta.`,
 		},
 	}
 
+	var authMode string
+	var instructionLeeway uint64
 	simCmd := &cobra.Command{
 		Use:   "simulate <envelope-xdr>",
 		Short: "Record a Soroban simulateTransaction response",
@@ -524,8 +526,18 @@ interesting part; the command then exits non-zero so a pipeline notices.`,
 				return usageErrorf("source %q cannot simulate transactions", src.Name())
 			}
 
+			req := protocol.SimulateTransactionRequest{
+				Transaction: args[0],
+				AuthMode:    authMode,
+			}
+			if cmd.Flags().Changed("instruction-leeway") {
+				req.ResourceConfig = &protocol.ResourceConfig{
+					InstructionLeeway: instructionLeeway,
+				}
+			}
+
 			sim, simErr := capture.SimulateWithOptions(cmd.Context(), simSrc,
-				protocol.SimulateTransactionRequest{Transaction: args[0]},
+				req,
 				capture.SimulationOptions{KeepEndpoint: cfg.keepEndpoint()})
 			if sim == nil {
 				return simErr
@@ -546,6 +558,8 @@ interesting part; the command then exits non-zero so a pipeline notices.`,
 			return simErr
 		},
 	}
+	simCmd.Flags().StringVar(&authMode, "auth-mode", "", "authorization mode for simulation (e.g. record, enforce)")
+	simCmd.Flags().Uint64Var(&instructionLeeway, "instruction-leeway", 0, "additional instruction leeway for simulation resourceConfig")
 
 	wasmCmd := &cobra.Command{
 		Use:   "wasm <contract-id>",
