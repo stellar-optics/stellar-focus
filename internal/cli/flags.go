@@ -75,6 +75,7 @@ const (
 	keyScStrings    = "scrub-soroban-strings"
 	keyScBytes      = "scrub-soroban-bytes"
 	keyArchive      = "archive-url"
+	keyMetaRPC      = "meta-rpc-url"
 	keySince        = "since"
 	keyFilter       = "filter"
 	keyDriftedOnly  = "drifted-only"
@@ -116,6 +117,7 @@ const (
 	defaultPass        = ""
 	defaultFileSrc     = ""
 	defaultArchive     = ""
+	defaultMetaRPC     = ""
 	defaultBatch       = ""
 	defaultConcurrency = 4
 	defaultRate        = 0
@@ -171,6 +173,7 @@ func newConfig() *config {
 	v.SetDefault(keyPass, defaultPass)
 	v.SetDefault(keyFileSrc, defaultFileSrc)
 	v.SetDefault(keyArchive, defaultArchive)
+	v.SetDefault(keyMetaRPC, defaultMetaRPC)
 	v.SetDefault(keyMinOps, defaultMinOps)
 	v.SetDefault(keyOnlySoroban, defaultOnlySoroban)
 	v.SetDefault(keyFailedOnly, defaultFailedOnly)
@@ -200,6 +203,8 @@ func (c *config) bindRootFlags(root *cobra.Command) {
 		"read XDR dumps from this directory instead of the network")
 	flags.String(keyArchive, defaultArchive,
 		"history archive to fall back to for transactions older than the source keeps")
+	flags.String(keyMetaRPC, defaultMetaRPC,
+		"with --source horizon, an RPC endpoint to read transaction meta from, since Horizon no longer returns it")
 	flags.Duration(keyTimeout, defaultTimeout,
 		"timeout for a single RPC call")
 	flags.String(keyColor, defaultColor,
@@ -215,6 +220,7 @@ func (c *config) bindRootFlags(root *cobra.Command) {
 	c.bind(flags, keySource)
 	c.bind(flags, keyFileSrc)
 	c.bind(flags, keyArchive)
+	c.bind(flags, keyMetaRPC)
 	c.bind(flags, keyTimeout)
 	c.bind(flags, keyColor)
 	c.bind(flags, keyPass)
@@ -549,6 +555,12 @@ func (c *config) passphrase() string {
 // archiveURL is the history archive to fall back to, empty for none.
 func (c *config) archiveURL() string {
 	return strings.TrimSpace(c.v.GetString(keyArchive))
+}
+
+// metaRPCURL is the RPC endpoint a Horizon capture reads transaction meta
+// from.
+func (c *config) metaRPCURL() string {
+	return strings.TrimSpace(c.v.GetString(keyMetaRPC))
 }
 
 // timeout bounds a single RPC call.

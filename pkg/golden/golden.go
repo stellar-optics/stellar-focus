@@ -153,6 +153,8 @@ type Golden struct {
 	// normalizers run over the decoded value tree before it is compared or
 	// written to a golden file. See WithCustomNormalizer.
 	normalizers []NormalizerFunc
+	// yamlWrap wraps a long xdr payload in YAML fixtures. See WithYAMLWrap.
+	yamlWrap    int
 	rewrittenMu sync.Mutex
 	rewritten   []string
 	cleanupOnce sync.Once
@@ -625,17 +627,22 @@ func (g *Golden) write(path string, actual focus.Value, description string) erro
 		}
 		fixture.Decoded = normalized
 	}
-	// Auto-compress if threshold is set and fixture exceeds it.
-	if g.autoCompressThreshold > 0 {
+	// A wrapped YAML fixture is marshalled here because SaveAs cannot wrap, and
+	// auto-compress needs the bytes to measure them.
+	wrap := g.format == YAML && g.yamlWrap > 0
+	if wrap || g.autoCompressThreshold > 0 {
 		ser, err := SerializerFor(g.format)
 		if err != nil {
 			return err
 		}
+		if wrap {
+			ser = yamlSerializer{wrap: g.yamlWrap}
+		}
 		serialized, err := ser.Marshal(fixture)
 		if err != nil {
-			return fmt.Errorf("marshaling fixture for auto-compress: %w", err)
+			return fmt.Errorf("marshaling fixture %s: %w", path, err)
 		}
-		if len(serialized) > g.autoCompressThreshold {
+		if g.autoCompressThreshold > 0 && len(serialized) > g.autoCompressThreshold {
 			compressedPath := compressPath(path, g.autoCompressCodec)
 			if err := WriteFile(compressedPath, serialized); err != nil {
 				return fmt.Errorf("writing compressed fixture %s: %w", compressedPath, err)
@@ -643,6 +650,9 @@ func (g *Golden) write(path string, actual focus.Value, description string) erro
 			// Delete stale uncompressed sibling.
 			os.Remove(path)
 			return nil
+		}
+		if wrap {
+			return WriteFile(path, serialized)
 		}
 	}
 	return SaveAs(path, fixture, g.format)

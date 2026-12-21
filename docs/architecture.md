@@ -920,8 +920,10 @@ consumer, so the YAML here is written and read by this package instead.
 The supported subset is exactly what the writer emits — block mappings, block
 sequences, single-line scalars, and the flow forms `{}` and `[]` — plus the
 compact `- key: value` entry a hand-writer is likely to type, which is expanded
-to the block form before parsing. Anchors, aliases, tags, block scalars and
-multi-document streams are not read. Reading is deliberately strict: a tab
+to the block form before parsing, and literal (`|`) and folded (`>`) block
+scalars with their chomping and indentation indicators, so a long `xdr:` can
+be wrapped across lines; whitespace inside `xdr` is dropped on read. Anchors,
+aliases, tags and multi-document streams are not read. Reading is deliberately strict: a tab
 indent, an indentation jump, a duplicate key, or a path that is both a value
 and a container is an error naming the line, because a fixture that silently
 lost a field is a test that silently stopped checking something.
@@ -1008,9 +1010,13 @@ rule holds:
   does not match the one the ledger names.
 - `capture.HorizonSource` (`pkg/capture/horizon.go`) serves Horizon's REST
   API, which reaches further back than a Soroban RPC endpoint's retention
-  window and covers every transaction type. It returns the same three
-  records per transaction — envelope, result, meta — so a fixture captured
-  from Horizon is indistinguishable from one captured from RPC. The CLI
+  window and covers every transaction type. It returns the same records
+  per transaction as RPC — envelope, result, meta — so a fixture captured
+  from Horizon is indistinguishable from one captured from RPC. Current
+  Horizon releases omit `result_meta_xdr`; `WithMetaSource` (the CLI's
+  `--meta-rpc-url`) reads the meta from an RPC source instead, and a
+  capture with no meta warns on stderr. It reports the network passphrase
+  from Horizon's root resource. The CLI
   chooses between them with `--source rpc|horizon`; each source has its own
   default endpoint per network, because an RPC endpoint and a Horizon
   endpoint are different services.

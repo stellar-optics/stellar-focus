@@ -1372,3 +1372,56 @@ func TestFmtReportsABrokenFixture(t *testing.T) {
 		t.Errorf("the broken fixture was not reported:\n%s", stderr)
 	}
 }
+
+// TestCaptureWarnsWhenTheSourceReturnsNoMeta checks that a capture without
+// transaction meta says so on stderr, since every meta assertion would have
+// nothing to run on.
+func TestCaptureWarnsWhenTheSourceReturnsNoMeta(t *testing.T) {
+	withFake(t, sourceWithTx(t))
+
+	_, stderr, err := run(t, "capture", "tx", testHash, "--out", t.TempDir())
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if !strings.Contains(stderr, "warning: tx 2b2e276a") ||
+		!strings.Contains(stderr, "fake returned no transaction meta, so no meta fixture was written") {
+		t.Errorf("no missing-meta warning on stderr:\n%s", stderr)
+	}
+}
+
+func TestCaptureBatchWarnsWhenTheSourceReturnsNoMeta(t *testing.T) {
+	withFake(t, sourceWithBatch(t))
+	batch := writeBatchFile(t, strings.Join(batchHashes, "\n")+"\n")
+
+	_, stderr, err := run(t, "capture", "tx", "--batch", batch, "--out", t.TempDir())
+	if err != nil {
+		t.Fatalf("capture --batch: %v", err)
+	}
+	if !strings.Contains(stderr, "[1/2] warning: tx 2b2e276a: fake returned no transaction meta") {
+		t.Errorf("no missing-meta warning for the batch entry:\n%s", stderr)
+	}
+}
+
+func TestMissingMetaWarning(t *testing.T) {
+	horizon := capture.NewHorizonSource(capture.NetworkTestnet, "https://horizon.example", 0)
+	envelope := capture.Record{Type: "TransactionEnvelope"}
+	meta := capture.Record{Type: "TransactionMeta"}
+
+	if got := missingMetaWarning(horizon, testHash, []capture.Record{envelope, meta}); got != "" {
+		t.Errorf("warning with meta present: %q", got)
+	}
+	got := missingMetaWarning(horizon, testHash, []capture.Record{envelope})
+	if !strings.Contains(got, "horizon returned no transaction meta") || !strings.Contains(got, "--meta-rpc-url") {
+		t.Errorf("Horizon warning does not point at --meta-rpc-url: %q", got)
+	}
+}
+
+func TestMetaRPCURLNeedsTheHorizonSource(t *testing.T) {
+	clearFocusEnv(t)
+	withFake(t, sourceWithTx(t))
+
+	_, _, err := run(t, "capture", "tx", testHash, "--out", t.TempDir(), "--meta-rpc-url", "https://rpc.example")
+	if err == nil || !strings.Contains(err.Error(), "--meta-rpc-url needs --source horizon") {
+		t.Fatalf("Execute() error = %v, want a usage error naming --source horizon", err)
+	}
+}

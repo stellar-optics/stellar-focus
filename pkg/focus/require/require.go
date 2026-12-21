@@ -434,6 +434,20 @@ func EventCount(t focus.TB, meta focus.Value, want int) {
 	focus.AssertEventCount(fatal(t), meta, want)
 }
 
+// OperationEventEmitted is focus.AssertOperationEventEmitted, stopping the
+// test on failure.
+func OperationEventEmitted(t focus.TB, meta focus.Value, opIndex int, want focus.Event) {
+	t.Helper()
+	focus.AssertOperationEventEmitted(fatal(t), meta, opIndex, want)
+}
+
+// OperationEventCount is focus.AssertOperationEventCount, stopping the test
+// on failure.
+func OperationEventCount(t focus.TB, meta focus.Value, opIndex, want int) {
+	t.Helper()
+	focus.AssertOperationEventCount(fatal(t), meta, opIndex, want)
+}
+
 // EventsEqual is focus.AssertEventsEqual, stopping the test on failure.
 func EventsEqual(t focus.TB, meta focus.Value, want []focus.Event, opts ...focus.EventOption) {
 	t.Helper()

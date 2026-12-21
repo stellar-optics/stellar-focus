@@ -116,6 +116,8 @@ var canFailCases = map[string]func(tb focus.TB) bool{
 	"AssertOfferCreated":             func(tb focus.TB) bool { return focus.AssertOfferCreated(tb, nil, focus.Offer{}) },
 	"AssertOfferPriceRatio":          func(tb focus.TB) bool { return focus.AssertOfferPriceRatio(tb, nil, 0, 0) },
 	"AssertOperationCount":           func(tb focus.TB) bool { return focus.AssertOperationCount(tb, nil, 0) },
+	"AssertOperationEventCount":      func(tb focus.TB) bool { return focus.AssertOperationEventCount(tb, nil, 0, 0) },
+	"AssertOperationEventEmitted":    func(tb focus.TB) bool { return focus.AssertOperationEventEmitted(tb, nil, 0, focus.Event{}) },
 	"AssertOperationFailed":          func(tb focus.TB) bool { return focus.AssertOperationFailed(tb, nil, 0, "") },
 	"AssertOperationResultCode":      func(tb focus.TB) bool { return focus.AssertOperationResultCode(tb, nil, 0, "") },
 	"AssertOperationSequence":        func(tb focus.TB) bool { return focus.AssertOperationSequence(tb, nil, nil) },

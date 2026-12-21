@@ -1214,3 +1214,60 @@ func TestWithAutoCompressWritesAndReadsCompressedFixture(t *testing.T) {
 		t.Fatalf("reading compressed fixture failed: %s", tb.Output())
 	}
 }
+
+// TestWithYAMLWrapWrapsTheXDRPayload checks that WithYAMLWrap writes a long
+// payload as a wrapped block scalar that reads back, and that without it the
+// payload stays on one line.
+func TestWithYAMLWrapWrapsTheXDRPayload(t *testing.T) {
+	wasUpdating := golden.Update()
+	if err := flag.Set("focus.update", "true"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = flag.Set("focus.update", strconv.FormatBool(wasUpdating)) }()
+
+	dir := t.TempDir()
+	value := buildEnvelope(t, 100)
+	for name, opts := range map[string][]golden.Opt{
+		"wrapped":  {golden.WithDir(dir), golden.WithFormat(golden.YAML), golden.WithYAMLWrap(76)},
+		"one-line": {golden.WithDir(dir), golden.WithFormat(golden.YAML)},
+	} {
+		tb := faketb.New()
+		if !golden.New(tb, opts...).Assert(name, value) {
+			t.Fatalf("%s: recording failed: %s", name, tb.Output())
+		}
+	}
+
+	wrapped, err := os.ReadFile(filepath.Join(dir, "wrapped.golden.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(wrapped), "\nxdr: |-\n  ") {
+		t.Fatalf("wrapped fixture has no xdr block scalar:\n%s", wrapped)
+	}
+	for _, line := range strings.Split(string(wrapped), "\n") {
+		if strings.HasPrefix(line, "  ") && !strings.Contains(line, ":") && len(line) > 2+76 {
+			t.Errorf("xdr line is %d columns, want at most 78: %q", len(line), line)
+		}
+	}
+	oneLine, err := os.ReadFile(filepath.Join(dir, "one-line.golden.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(oneLine), "xdr: |") {
+		t.Fatalf("default YAML wrapped the payload:\n%s", oneLine)
+	}
+
+	// Both read back as the same fixture, and compare equal to the value.
+	a, errA := golden.Load(filepath.Join(dir, "wrapped.golden.yaml"))
+	b, errB := golden.Load(filepath.Join(dir, "one-line.golden.yaml"))
+	if errA != nil || errB != nil || a.XDR != b.XDR {
+		t.Fatalf("wrapped and one-line fixtures differ: %v, %v", errA, errB)
+	}
+	if err := flag.Set("focus.update", "false"); err != nil {
+		t.Fatal(err)
+	}
+	tb := faketb.New()
+	if !golden.New(tb, golden.WithDir(dir), golden.WithFormat(golden.YAML)).Assert("wrapped", value) {
+		t.Fatalf("wrapped fixture does not compare equal: %s", tb.Output())
+	}
+}
