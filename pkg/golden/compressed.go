@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/stellar-optics/stellar-focus/internal/atomicwrite"
 )
 
 // MaxDecompressedFixtureBytes bounds how large a compressed fixture may expand
@@ -141,16 +142,12 @@ func decompressingReader(path string, r io.Reader) (io.Reader, func(), error) {
 // bytes, so a compressed fixture that only decompresses does not churn in
 // review.
 func WriteFile(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
-	}
-
 	out, err := compress(path, data)
 	if err != nil {
 		return fmt.Errorf("compressing %s: %w", path, err)
 	}
 
-	if err := os.WriteFile(path, out, 0o600); err != nil {
+	if err := atomicwrite.WriteFile(path, out, 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 	return nil
@@ -209,3 +206,17 @@ func zstdBytes(data []byte) ([]byte, error) {
 // compressedTwinSuffixes are the storage forms Assert looks for when the plain
 // fixture it was asked for does not exist.
 var compressedTwinSuffixes = []string{GzipSuffix, ZstdSuffix}
+
+// compressPath returns the path for a compressed fixture based on the codec.
+// For "zstd" it returns the path with .zst suffix, for "gzip" it returns
+// the path with .gz suffix.
+func compressPath(path string, codec AutoCompressCodec) string {
+	switch codec {
+	case AutoCompressZstd:
+		return path + ZstdSuffix
+	case AutoCompressGzip:
+		return path + GzipSuffix
+	default:
+		return path
+	}
+}

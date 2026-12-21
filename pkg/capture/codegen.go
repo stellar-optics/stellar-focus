@@ -17,7 +17,6 @@ import (
 	"fmt"
 	"go/format"
 	"go/token"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -25,6 +24,7 @@ import (
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 
+	"github.com/stellar-optics/stellar-focus/internal/atomicwrite"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -371,15 +371,7 @@ func GenerateTestFile(fixturePath, outPath string, opts CodegenOptions) error {
 
 // writeFileNew writes data to path, creating parent directories.
 func writeFileNew(path string, data []byte) error {
-	if dir := filepath.Dir(path); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("creating %s: %w", dir, err)
-		}
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return err
-	}
-	return nil
+	return atomicwrite.WriteFile(path, data, 0o644)
 }
 
 // exportIdent turns an arbitrary fixture name into an exported Go

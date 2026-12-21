@@ -1,6 +1,7 @@
 package focus
 
 import (
+	"container/list"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -8,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/stellar/go-stellar-sdk/amount"
 	"github.com/stellar/go-stellar-sdk/strkey"
@@ -17,28 +17,103 @@ import (
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 )
 
+// ledgerKeyCacheCapacity bounds each memoization cache in this file so long
+// fuzz or benchmark runs that touch millions of distinct keys keep memory flat.
+const ledgerKeyCacheCapacity = 1024
+
+type keyCacheEntry[V any] struct {
+	key  string
+	val  V
+	elem *list.Element
+}
+
+// boundedKeyCache is a small dependency-free LRU keyed by string.
+type boundedKeyCache[V any] struct {
+	mu       sync.Mutex
+	capacity int
+	order    *list.List
+	entries  map[string]*keyCacheEntry[V]
+}
+
+func newBoundedKeyCache[V any](capacity int) *boundedKeyCache[V] {
+	return &boundedKeyCache[V]{
+		capacity: capacity,
+		order:    list.New(),
+		entries:  make(map[string]*keyCacheEntry[V]),
+	}
+}
+
+func (c *boundedKeyCache[V]) get(key string) (V, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[key]
+	if !ok {
+		var zero V
+		return zero, false
+	}
+	c.order.MoveToFront(entry.elem)
+	return entry.val, true
+}
+
+func (c *boundedKeyCache[V]) put(key string, val V) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.capacity <= 0 {
+		return
+	}
+	if entry, ok := c.entries[key]; ok {
+		entry.val = val
+		c.order.MoveToFront(entry.elem)
+		return
+	}
+	entry := &keyCacheEntry[V]{key: key, val: val}
+	entry.elem = c.order.PushFront(entry)
+	c.entries[key] = entry
+	for len(c.entries) > c.capacity {
+		oldest := c.order.Back()
+		if oldest == nil {
+			break
+		}
+		evicted, ok := oldest.Value.(*keyCacheEntry[V])
+		c.order.Remove(oldest)
+		if !ok {
+			continue
+		}
+		delete(c.entries, evicted.key)
+	}
+}
+
+func (c *boundedKeyCache[V]) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.order.Init()
+	c.entries = make(map[string]*keyCacheEntry[V])
+}
+
+func (c *boundedKeyCache[V]) length() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.entries)
+}
+
+// ledgerKeyCache stores canonical binary XDR, not xdr.LedgerKey: the union
+// arms of a decoded key are pointers, so caching the struct would let a caller
+// that mutates one result corrupt every later lookup. Cached bytes are
+// immutable and unmarshaled fresh on every hit.
 var (
-	ledgerKeyCache   sync.Map
-	resolvedKeyCache sync.Map
-	keyCacheCount    atomic.Int64
+	ledgerKeyCache   = newBoundedKeyCache[[]byte](ledgerKeyCacheCapacity)
+	resolvedKeyCache = newBoundedKeyCache[ledgerKey](ledgerKeyCacheCapacity)
 )
 
 // ClearLedgerKeyCache empties the ledger key memoization caches.
 func ClearLedgerKeyCache() {
-	ledgerKeyCache.Range(func(k, v any) bool {
-		ledgerKeyCache.Delete(k)
-		return true
-	})
-	resolvedKeyCache.Range(func(k, v any) bool {
-		resolvedKeyCache.Delete(k)
-		return true
-	})
-	keyCacheCount.Store(0)
+	ledgerKeyCache.clear()
+	resolvedKeyCache.clear()
 }
 
 // LedgerKeyCacheLen reports the number of entries currently cached in the ledger key cache.
 func LedgerKeyCacheLen() int {
-	return int(keyCacheCount.Load())
+	return ledgerKeyCache.length()
 }
 
 // Ledger entry assertions read the ledger changes a transaction carries in its
@@ -600,10 +675,8 @@ func resolveLedgerKey(t TB, assertion string, v Value) (ledgerKey, bool) {
 
 	if s, ok := v.(string); ok {
 		s = strings.TrimSpace(s)
-		if cached, ok := resolvedKeyCache.Load(s); ok {
-			if lk, ok := cached.(ledgerKey); ok {
-				return lk, true
-			}
+		if lk, ok := resolvedKeyCache.get(s); ok {
+			return lk, true
 		}
 	}
 
@@ -630,7 +703,7 @@ func resolveLedgerKey(t TB, assertion string, v Value) (ledgerKey, bool) {
 		}
 		out.label = describeLedgerKey(key)
 		if s, ok := v.(string); ok {
-			resolvedKeyCache.Store(strings.TrimSpace(s), out)
+			resolvedKeyCache.put(strings.TrimSpace(s), out)
 		}
 	}) {
 		return ledgerKey{}, false
@@ -640,6 +713,13 @@ func resolveLedgerKey(t TB, assertion string, v Value) (ledgerKey, bool) {
 		return ledgerKey{}, false
 	}
 	return out, true
+}
+
+// cacheLedgerKey stores key's canonical binary XDR under base64 key val.
+func cacheLedgerKey(val string, key xdr.LedgerKey) {
+	if raw, err := key.MarshalBinary(); err == nil {
+		ledgerKeyCache.put(val, raw)
+	}
 }
 
 // coerceLedgerKey accepts a LedgerKey or a LedgerEntry in every form this
@@ -663,23 +743,22 @@ func coerceLedgerKey(v Value) (xdr.LedgerKey, error) {
 		return val.LedgerKey()
 	case string:
 		val = strings.TrimSpace(val)
-		if cached, ok := ledgerKeyCache.Load(val); ok {
-			if k, ok := cached.(xdr.LedgerKey); ok {
-				return k, nil
+		if raw, ok := ledgerKeyCache.get(val); ok {
+			var cached xdr.LedgerKey
+			if err := cached.UnmarshalBinary(raw); err == nil {
+				return cached, nil
 			}
 		}
 		var key xdr.LedgerKey
 		if err := xdr.SafeUnmarshalBase64(val, &key); err == nil {
-			ledgerKeyCache.Store(val, key)
-			keyCacheCount.Add(1)
+			cacheLedgerKey(val, key)
 			return key, nil
 		}
 		var entry xdr.LedgerEntry
 		if err := xdr.SafeUnmarshalBase64(val, &entry); err == nil {
 			k, err := entry.LedgerKey()
 			if err == nil {
-				ledgerKeyCache.Store(val, k)
-				keyCacheCount.Add(1)
+				cacheLedgerKey(val, k)
 				return k, nil
 			}
 		}
@@ -693,8 +772,7 @@ func coerceLedgerKey(v Value) (xdr.LedgerKey, error) {
 			return xdr.LedgerKey{}, fmt.Errorf(
 				"decoded %s value does not hold a LedgerKey", decoded.Type)
 		}
-		ledgerKeyCache.Store(val, *k)
-		keyCacheCount.Add(1)
+		cacheLedgerKey(val, *k)
 		return *k, nil
 	case []byte:
 		var key xdr.LedgerKey

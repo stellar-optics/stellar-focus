@@ -6,6 +6,7 @@ most often want to make:
 - [Adding an assertion](#adding-an-assertion)
 - [Adding a fixture source](#adding-a-fixture-source)
 - [Terminal failure rendering](architecture/terminal_rendering.md)
+- [Security and sanitization](security/sanitization.md)
 
 ## The organising principle
 
@@ -1035,8 +1036,13 @@ rule holds:
   fixture whose passphrase the source contradicts.
 - `capture.Sanitizer` (`pkg/capture/sanitize.go`) rewrites records before
   they become fixtures, masking text memos, data values and secret-key
-  shaped strings. Sanitized and anonymized fixtures are marked in their
-  provenance and are not verified against the chain.
+  shaped strings. `capture.Anonymize` / `capture.AnonymizeWithSeed`
+  (`pkg/capture/anonymize.go`) replace account addresses with deterministic,
+  valid checksummed mock accounts while preserving referential equality.
+  Sanitized and anonymized fixtures are marked in their provenance and are not
+  verified against the chain. See the
+  [security and sanitization guide](security/sanitization.md) for masking
+  rules, pseudonymization guarantees and the public-repository checklist.
 
 ## The fuzz corpus
 

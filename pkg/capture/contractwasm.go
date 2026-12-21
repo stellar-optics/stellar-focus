@@ -15,6 +15,7 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
+	"github.com/stellar-optics/stellar-focus/internal/atomicwrite"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 )
 
@@ -343,15 +344,12 @@ func (c *WASMCapture) Save(dir string) (metadataPath, wasmPath string, err error
 	}
 	data = append(data, '\n')
 
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", "", fmt.Errorf("creating %s: %w", dir, err)
-	}
 	// The binary is written first: a metadata file that points at a missing
 	// WASM is worse than a WASM with no metadata, which a later save repairs.
-	if err := os.WriteFile(wasmPath, c.Code, 0o644); err != nil {
+	if err := atomicwrite.WriteFile(wasmPath, c.Code, 0o644); err != nil {
 		return "", "", fmt.Errorf("writing %s: %w", wasmPath, err)
 	}
-	if err := os.WriteFile(metadataPath, data, 0o644); err != nil {
+	if err := atomicwrite.WriteFile(metadataPath, data, 0o644); err != nil {
 		return "", "", fmt.Errorf("writing %s: %w", metadataPath, err)
 	}
 	return metadataPath, wasmPath, nil
@@ -441,10 +439,7 @@ func ExtractTransactionContractSpecs(
 		}
 		data = append(data, '\n')
 
-		if err := os.MkdirAll(outDir, 0o755); err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(specPath, data, 0o644); err != nil {
+		if err := atomicwrite.WriteFile(specPath, data, 0o644); err != nil {
 			return nil, fmt.Errorf("writing spec file %s: %w", specPath, err)
 		}
 		savedPaths = append(savedPaths, specPath)

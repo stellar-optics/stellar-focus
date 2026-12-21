@@ -190,7 +190,11 @@ func TestNewAssertStopsTheTest(t *testing.T) {
 	tb := faketb.New()
 	g := require.New(tb, golden.WithDir(dir))
 
-	if got := g.Path("env"); got != filepath.Join(dir, "env.golden.json") {
+	got, err := g.Path("env")
+	if err != nil {
+		t.Fatalf("Path error = %v", err)
+	}
+	if got != filepath.Join(dir, "env.golden.json") {
 		t.Errorf("Path = %q, want the file in %q", got, dir)
 	}
 

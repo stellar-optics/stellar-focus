@@ -26,11 +26,11 @@
 package ledgerkey
 
 import (
+	"container/list"
 	"crypto/sha256"
 	"fmt"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
@@ -38,21 +38,114 @@ import (
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 )
 
-// keyCache maps base64 strings to decoded xdr.LedgerKey instances.
-// It is thread-safe and lock-free on reads for hot assertion loops.
-var (
-	keyCache   sync.Map
-	cacheCount atomic.Int64
-)
+// defaultCacheCapacity bounds the number of decoded keys kept in memory.
+// The cache is an LRU so long fuzzing or benchmark runs that touch millions of
+// distinct keys keep their memory flat.
+const defaultCacheCapacity = 1024
+
+// keyCacheEntry is a cached LedgerKey stored as its canonical binary XDR.
+// Storing bytes instead of xdr.LedgerKey keeps the cache immutable: every
+// Decode call unmarshals a fresh value, so a caller mutating the returned key
+// cannot corrupt the cache or another caller's key.
+type keyCacheEntry struct {
+	key  string
+	raw  []byte
+	elem *list.Element
+}
+
+// keyCache is a small dependency-free LRU guarded by a mutex. All operations
+// are serialized, so CacheLen is exact even with concurrent decoders.
+type keyCache struct {
+	mu       sync.Mutex
+	capacity int
+	order    *list.List
+	entries  map[string]*keyCacheEntry
+}
+
+func newKeyCache(capacity int) *keyCache {
+	return &keyCache{
+		capacity: capacity,
+		order:    list.New(),
+		entries:  make(map[string]*keyCacheEntry),
+	}
+}
+
+var decodedKeyCache = newKeyCache(defaultCacheCapacity)
+
+// get returns a copy of the cached binary XDR for key, marking it recent.
+func (c *keyCache) get(key string) ([]byte, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[key]
+	if !ok {
+		return nil, false
+	}
+	c.order.MoveToFront(entry.elem)
+	return append([]byte(nil), entry.raw...), true
+}
+
+// put stores raw under key, evicting the least recently used entry when full.
+func (c *keyCache) put(key string, raw []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.capacity <= 0 {
+		return
+	}
+	if entry, ok := c.entries[key]; ok {
+		entry.raw = append([]byte(nil), raw...)
+		c.order.MoveToFront(entry.elem)
+		return
+	}
+	entry := &keyCacheEntry{key: key, raw: append([]byte(nil), raw...)}
+	entry.elem = c.order.PushFront(entry)
+	c.entries[key] = entry
+	for len(c.entries) > c.capacity {
+		oldest := c.order.Back()
+		if oldest == nil {
+			break
+		}
+		evicted, ok := oldest.Value.(*keyCacheEntry)
+		c.order.Remove(oldest)
+		if !ok {
+			continue
+		}
+		delete(c.entries, evicted.key)
+	}
+}
+
+func (c *keyCache) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.order.Init()
+	c.entries = make(map[string]*keyCacheEntry)
+}
+
+func (c *keyCache) length() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.entries)
+}
+
+// setCapacityForTest changes the capacity and clears the cache.
+func (c *keyCache) setCapacityForTest(capacity int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.capacity = capacity
+	c.order.Init()
+	c.entries = make(map[string]*keyCacheEntry)
+}
 
 // Decode decodes a base64-encoded LedgerKey string into an xdr.LedgerKey.
-// Results are cached in a thread-safe cache to avoid redundant base64 decoding
-// and unmarshaling on hot assertion loops.
+//
+// Decoded keys are memoized in a bounded LRU. The cache stores canonical
+// binary XDR and every call returns a fresh deep copy (unmarshaled anew), so
+// mutating the returned key never affects later calls.
 func Decode(b64 string) (xdr.LedgerKey, error) {
 	b64 = strings.TrimSpace(b64)
-	if val, ok := keyCache.Load(b64); ok {
-		if k, ok := val.(xdr.LedgerKey); ok {
-			return k, nil
+	if raw, ok := decodedKeyCache.get(b64); ok {
+		var cached xdr.LedgerKey
+		if err := cached.UnmarshalBinary(raw); err == nil {
+			return cached, nil
 		}
 	}
 
@@ -61,23 +154,20 @@ func Decode(b64 string) (xdr.LedgerKey, error) {
 		return xdr.LedgerKey{}, fmt.Errorf("decode ledger key: %w", err)
 	}
 
-	keyCache.Store(b64, key)
-	cacheCount.Add(1)
+	if raw, err := key.MarshalBinary(); err == nil {
+		decodedKeyCache.put(b64, raw)
+	}
 	return key, nil
 }
 
 // ClearCache clears all entries from the ledger key cache.
 func ClearCache() {
-	keyCache.Range(func(k, v any) bool {
-		keyCache.Delete(k)
-		return true
-	})
-	cacheCount.Store(0)
+	decodedKeyCache.clear()
 }
 
 // CacheLen returns the number of entries currently stored in the ledger key cache.
 func CacheLen() int {
-	return int(cacheCount.Load())
+	return decodedKeyCache.length()
 }
 
 // Account returns the LedgerKey for an account, as base64 XDR.
