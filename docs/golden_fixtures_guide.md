@@ -327,7 +327,7 @@ jobs:
           go test -race ./...
 
       - name: Install focus CLI
-        run: go install ./cmd/focus
+        run: go install github.com/stellar-optics/stellar-focus/cmd/focus@latest
 
       - name: Verify Live Fixture Drift
         run: |

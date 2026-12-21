@@ -152,6 +152,18 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         go-version: ["1.25.x", "1.26.x"]
+    # TEMPORARY, tracked by #488, re-evaluate by 2027-03-31: windows-latest
+    # with Go 1.26.x intermittently dies with a Go runtime fatal error
+    # ("exception dispatched below goroutine stack bottom",
+    # "unsafe.Slice: len out of range") inside pkg/focus tests — about 2
+    # failures in 11 runs on main, never seen on 1.25.x on the same runner,
+    # and this repository has no `unsafe` usage of its own, so the crash is
+    # coming from a dependency or the Go 1.26 runtime on Windows, not from
+    # this package's code. Letting only that one cell continue on error
+    # keeps it red-flagged in the run summary without blocking every PR.
+    # Remove this once the root cause (#488) is fixed upstream or worked
+    # around.
+    continue-on-error: ${{ matrix.os == 'windows-latest' && matrix.go-version == '1.26.x' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
