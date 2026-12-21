@@ -143,6 +143,39 @@ func TestAssertEventsEqualOnAnEmptySequence(t *testing.T) {
 	}
 }
 
+// TestAssertEventsEqualV4 checks that protocol 23 operation-level events are
+// read like V3 Soroban events, while transaction-level fee events stay out of
+// the contract event list.
+func TestAssertEventsEqualV4(t *testing.T) {
+	t.Parallel()
+
+	meta := mustMarshal(t, xdr.TransactionMeta{
+		V: 4,
+		V4: &xdr.TransactionMetaV4{
+			Operations: []xdr.OperationMetaV2{
+				{Events: []xdr.ContractEvent{eventWithTopics(t, 1, "init")}},
+				{Events: []xdr.ContractEvent{eventWithTopics(t, 2, "deposit")}},
+			},
+			Events: []xdr.TransactionEvent{{
+				Stage: xdr.TransactionEventStageTransactionEventStageBeforeAllTxs,
+				Event: eventWithTopics(t, 100, "fee"),
+			}},
+		},
+	})
+
+	tb := faketb.New()
+	want := []focus.Event{
+		{Topics: []any{"init"}, Data: scU32(1)},
+		{Topics: []any{"deposit"}, Data: scU32(2)},
+	}
+	if !focus.AssertEventsEqual(tb, meta, want) {
+		t.Errorf("V4 operation events did not match:\n%s", tb.Output())
+	}
+	if !focus.AssertEventCount(tb, meta, 2) {
+		t.Errorf("V4 operation event count did not match:\n%s", tb.Output())
+	}
+}
+
 // TestAssertEventsEqualFailures is the point of the assertion: the events are
 // all there, but the sequence is not the one that was expected, and the
 // failure says which event deviated and shows both sides of it.

@@ -21,7 +21,7 @@ env:
   # The single-platform jobs (lint, library, typescript-check) use these; the
   # build and test jobs take their Go version from the matrix instead.
   GO_VERSION: "1.25.x"
-  NODE_VERSION: "20"
+  NODE_VERSION: "22"
 
 # Every run step is bash on every runner, so the same script works on Windows
 # as it does on Linux and macOS.
@@ -440,6 +440,20 @@ jobs:
 
       - name: Test against the ${{ matrix.bound }} module graph
         run: go test ./...
+
+  docs-links:
+    name: Markdown relative links
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check relative Markdown links
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --offline --no-progress --root-dir "${{ github.workspace }}"
+            README.md docs 'pkg/**/README.md'
+          fail: true
 
   typescript-check:
     name: TypeScript type-check
