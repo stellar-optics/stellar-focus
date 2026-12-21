@@ -195,7 +195,7 @@ func BenchmarkCoerce(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		_, _ = focus.CoerceForBenchmark(env, "")
+		_, _ = focus.Coerce(env, "")
 	}
 }
 
@@ -206,7 +206,7 @@ func BenchmarkCoerceWithType(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		_, _ = focus.CoerceForBenchmark(env, "TransactionEnvelope")
+		_, _ = focus.Coerce(env, "TransactionEnvelope")
 	}
 }
 
@@ -217,7 +217,7 @@ func BenchmarkLensDecode(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		_, _ = focus.LensDecodeForBenchmark(env)
+		_, _ = focus.LensDecode(env)
 	}
 }
 
@@ -226,13 +226,13 @@ func BenchmarkLensDiff(b *testing.B) {
 	want := buildEnvelope(b, paymentOp(b, 100_0000000))
 	got := buildEnvelope(b, paymentOp(b, 200_0000000))
 
-	wantDec, _ := focus.LensDecodeForBenchmark(want)
-	gotDec, _ := focus.LensDecodeForBenchmark(got)
+	wantDec, _ := focus.LensDecode(want)
+	gotDec, _ := focus.LensDecode(got)
 
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		_, _ = focus.LensDiffForBenchmark(wantDec, gotDec)
+		_, _ = focus.LensDiff(wantDec, gotDec)
 	}
 }
 

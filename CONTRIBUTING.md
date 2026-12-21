@@ -221,7 +221,8 @@ Before opening one:
 - [ ] `gofmt -l .` prints nothing
 - [ ] New behaviour has tests, and no test touches the network
 - [ ] A changed failure message has a test asserting on its text
-- [ ] Public API changes carry doc comments
+- [ ] Public API changes carry doc comments, and removals are listed in
+      `CHANGELOG.md`
 - [ ] Commits follow Conventional Commits
 
 ### Assertion Contribution Checklist
