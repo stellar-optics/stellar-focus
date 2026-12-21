@@ -82,6 +82,21 @@ framework.** Test helpers get pulled into other people's projects, so
 [A test enforces this](pkg/focus/deps_test.go). The `focus` command lives in a
 separate package the library never imports.
 
+### Supported lens versions
+
+focus decodes, explains and diffs through
+[stellar-xdr-lens](https://github.com/stellar-optics/stellar-xdr-lens), so the
+two are versioned together:
+
+| focus | stellar-xdr-lens |
+| --- | --- |
+| `main` | later than `v0.2.0`: commit `58b290ed6534` or newer, to be released in `v0.3.0` |
+
+`v0.2.0` itself is too old: it has neither `lens.ReasonByCode` nor the
+ledger-entry types `AssertEqualAs` compares. CI fails on `main` while `go.mod`
+requires any `stellar-optics` module by pseudo-version, and warns on a branch
+(`scripts/check_pins.sh`).
+
 ## Assertions
 
 ```go
@@ -124,12 +139,14 @@ key, err := ledgerkey.Account(address)
 key, err = ledgerkey.Trustline(address, asset)
 key, err = ledgerkey.ContractData(contractID, "counter", xdr.ContractDataDurabilityPersistent)
 key, err = ledgerkey.ContractCode(hash)
+key, err = ledgerkey.TTL(key)   // the entry that says how long another one lives
 
 focus.AssertLedgerKeyEqual(t, key, want)
 ```
 
 `AssertLedgerKeyEqual` accepts a key built by the package and one read out of
-a transaction meta or captured fixture, and names the field that differs.
+a transaction meta or captured fixture, and names the field that differs. The
+same keys can be built from a shell with [`focus ledger-key`](#building-ledger-keys).
 
 `focus capture ledger-entry <key>` records the whole `LedgerEntry`, including
 the extension that names a sponsor, with the key and, for contract data and
@@ -262,6 +279,28 @@ meta, failure output names each event's position as `op[2] event[0]`. A V3
 meta has one event list, so all its events belong to operation 0 (a Soroban
 transaction has exactly one operation). An operation the meta does not have is
 a failure that says how many operations it records.
+
+#### Deployed contract addresses
+
+A contract's address is derived from its deployer and salt, or from the asset it
+wraps, and from the network. All of it can be worked out offline:
+
+```go
+want, err := focus.ContractAddressFromDeployer(deployer, salt, network.TestNetworkPassphrase)
+sac, err := focus.ContractAddressForAsset("USDC:GA5Z…", network.TestNetworkPassphrase)
+
+// Before submitting: the address the envelope will deploy to.
+focus.AssertContractCreatedAt(t, envelope, want,
+	focus.WithNetworkPassphrase(network.TestNetworkPassphrase))
+
+// Afterwards: what the transaction created, contracts deployed by a factory included.
+focus.AssertContractCreatedAt(t, meta, want)
+```
+
+An envelope does not say which network it is for, so checking one needs the
+passphrase; a captured golden fixture knows its own, as `fixture.Passphrase()`.
+A failure names the deployer and salt each address came from, and says so when
+the wanted address is the one the same deployment has on another network.
 
 #### Resource budgets
 
@@ -552,6 +591,34 @@ failures. A panic inside your test binary would destroy the output of every
 other test in the package, so [a test feeds hostile input through every
 exported assertion](pkg/focus/assertions_test.go).
 
+### Generating assertions from a transaction
+
+`focus assert` turns a transaction you already have into the assertions that
+describe it, offline:
+
+```sh
+focus assert AAAA…                          # choose from the suggestions
+focus assert testdata/envelope.golden.json --all \
+  --result testdata/result.golden.json --meta testdata/meta.golden.json
+```
+
+```go
+focus.AssertPayment(t, tx, 0, "GD5Z…", 1000000000, "USDC:GA5Z…")
+focus.AssertInvokeHostFunctionArgs(t, focus.Operation(t, tx, 0), "CB6I…", "ping", []any{focus.ScVal(t, "GBG3…")})
+focus.AssertSorobanResources(t, tx, 543811, 0, 344)
+focus.AssertOperationResultCode(t, result, 0, "invoke_host_function_success")
+focus.AssertEventEmitted(t, meta, focus.Event{ContractID: "CB6I…", Topics: []any{focus.ScVal(t, "ping")}, Data: focus.ScVal(t, uint64(7))})
+focus.AssertBalanceChanged(t, meta, "GD5Z…", "USDC:GA5Z…", 1000000000)
+```
+
+Every input is base64 XDR or the path of a fixture. The envelope gives the
+source, fee, memo and bounds, a typed assertion for each payment, account
+creation, change of trust and DEX offer, and for a contract call its arguments,
+authorizations, resources and footprint. `--result` adds the outcome and each
+operation's result code; `--meta` adds events, the return value and balance
+changes. Each suggestion is run against the input first, so what is printed
+passes as it stands, and it needs no import but `pkg/focus`.
+
 ## Migrating to focus
 
 Already asserting on XDR with testify or go-cmp? focus replaces only the
@@ -588,6 +655,19 @@ $ go test ./...
 
 $ go test ./... -focus.update
 ok      demo    0.012s
+```
+
+A captured fixture is also an assertion input. `golden.Value` loads one in
+any format, compressed or not, and fails the test naming the path if it
+cannot. `golden.Fixtures` returns a whole directory as a table:
+
+```go
+meta := golden.Value(t, "testdata/restore.meta.golden.json")
+focus.AssertEventEmitted(t, meta, want)
+
+for name, result := range golden.Fixtures(t, "testdata", "*.result.golden.json") {
+	t.Run(name, func(t *testing.T) { focus.AssertSucceeded(t, result) })
+}
 ```
 
 **Fixtures are reviewable JSON, not opaque blobs.** The base64 XDR is the
@@ -742,6 +822,27 @@ because the old outcome says nothing about a fixture that has moved. The cache
 is a speed-up, never a source of truth; delete it and the next run checks
 everything.
 
+When a drift is legitimate, `--update` re-captures each drifted fixture from
+its own provenance and rewrites it. The rewrite keeps the file's format,
+compression and description. An anonymized fixture stays anonymized and a
+sanitized one stays sanitized. A fixture with no provenance, or bound to
+another network, is refused and listed. Each rewrite prints a diff of the
+decoded section, and `--dry-run` shows the same without writing:
+
+```sh
+focus verify testdata/ --update --dry-run
+focus verify testdata/ --update --filter 'envelope*'
+```
+
+Several transactions that belong together are captured as one bundle, all or
+nothing, and verified with the same formats and exit codes. See
+[the bundle guide](docs/guides/multi_transaction_bundles.md):
+
+```sh
+focus bundle capture account-flow <setup-hash> <payment-hash> --out testdata/account-flow
+focus bundle verify testdata/account-flow/account-flow.bundle.json --format junit
+```
+
 ### Verifying in a pipeline
 
 The report above is written for a person. A pipeline wants a document it can
@@ -868,6 +969,38 @@ focus capture tx 2b2e276a8f99a292… --network mainnet --ledger 3966820 \
 An archive holds envelopes and results, not meta. `focus verify` with
 `--archive-url` uses the ledger each fixture recorded, so no `--ledger` is
 needed there.
+
+### Capturing ledgers
+
+The ledger assertions — `AssertLedgerHeader`, `AssertFeePool`,
+`AssertFeePoolChanged`, `AssertLedgerCloseMetaProtocol` — read ledger headers
+and close metadata. `focus capture ledger-header` records one header, and
+`focus capture ledgers` a consecutive range:
+
+```sh
+# The latest ledger, or a named one
+focus capture ledger-header --out testdata/
+focus capture ledger-header 1234567 --out testdata/
+
+# Ledgers 1234560 through 1234569, with their LedgerCloseMeta
+focus capture ledgers --from 1234560 --to 1234569 --with-meta --out testdata/ledgers/
+```
+
+Each header becomes `ledger_<seq>_header.golden.json` (and, with `--with-meta`,
+`ledger_<seq>_meta.golden.json`), stamped with the ledger so `focus verify`
+re-checks it. A range also writes `ledgers_<from>-<to>.ledgers.json`, a
+`capture.LedgerBatchBundle` that `capture.VerifyLedgerBatch` re-checks as one
+ordered unit.
+
+A range is spaced out by `--rate` (100ms by default) and each ledger is retried
+with backoff (`--max-retries`, `--retry-delay`). RPC keeps only about the last
+seven days of ledgers on the public endpoints; a range that starts earlier is
+refused before anything is fetched, with a pointer to `--archive-url`.
+
+Ledger fixtures are large, so CI should re-check them against local dumps
+rather than a public RPC. With `--file-source`, ledgers are read from
+`ledger-<seq>.header.xdr` and `ledger-<seq>.meta.xdr` in that directory, both
+for capture and for `focus verify`.
 
 ### Verifying offline
 
@@ -1005,6 +1138,31 @@ from standard input. A transaction that cannot be captured is reported and
 the batch carries on; `--concurrency` caps how many captures are in flight at
 once, and `--rate` spaces them out for an endpoint that rate-limits.
 
+### Building ledger keys
+
+`focus capture ledger-entry` takes a base64 `LedgerKey`. `focus ledger-key`
+builds one from the values you have:
+
+```sh
+focus ledger-key account GABC…
+focus ledger-key trustline GABC… USDC:GA5Z…
+focus ledger-key contract-data CABC… counter
+focus ledger-key contract-data CABC… '{"vec":[{"symbol":"Balance"},{"address":"GABC…"}]}'
+focus ledger-key contract-data CABC… --durability instance
+focus ledger-key contract-code --wasm target/contract.wasm
+focus ledger-key config-setting state_archival
+focus ledger-key ttl "$(focus ledger-key contract-data CABC… counter)"
+
+# Record the entry straight away instead of printing its key
+focus ledger-key trustline GABC… USDC:GA5Z… --capture --out testdata/
+```
+
+A contract storage key is a bare symbol or the simplified JSON `lens encode
+--scval` reads: a single-key object names the type, such as `{"u32":7}`,
+`{"i128":"-5"}`, `{"bytes":"0xff"}` or `{"map":{"a":1}}`. `--durability` is
+`persistent` (the default), `temporary`, or `instance` for the contract instance
+entry, which holds all of a contract's instance storage.
+
 ### Encoding a fixture offline
 
 A payload that is already in hand — in a debug log, a test case, an RPC
@@ -1078,6 +1236,63 @@ keep their values; only the decoded section is rewritten. A fixture that is
 already current is not rewritten at all, so the command is safe to run over a
 whole `testdata` directory and leaves an empty pull request when there is
 nothing to fix.
+
+### Generating replay tests
+
+`focus gen test` turns fixtures into one table-driven Go test that loads each
+fixture and checks it against the payload that was captured — and, for a
+transaction envelope, its operation types. A fixture edited by hand, or a
+decoder that changed underneath it, fails as an ordinary test:
+
+```sh
+focus capture tx 2b2e276a… --out testdata/
+focus gen test testdata/ --package mypkg_test --out replay_test.go
+```
+
+`--require` makes each check fatal (through `pkg/focus/require`) and
+`--parallel` runs the fixtures with `t.Parallel`. The output is gofmt-clean and
+deterministic — the same fixtures in, byte-identical `_test.go` out — and its
+header names the command and focus version that produced it. In CI,
+`--check` writes nothing and exits with status 2 when the file is missing or
+stale, the way `gofmt -l` and `focus fmt --check` do:
+
+```sh
+focus gen test testdata/ --package mypkg_test --out replay_test.go --check
+```
+
+### Negative fixtures
+
+`focus mutate` writes deliberately corrupted copies of a fixture, for testing
+that a decoder or contract client rejects malformed input instead of
+misreading it:
+
+```sh
+focus mutate testdata/envelope.golden.json --seed 1 --steps 3 --count 20 \
+  --strategy discriminant --out testdata/negative/ --fuzz-corpus testdata/fuzz/FuzzDecode
+```
+
+The mutant is a pure function of the XDR, `--seed`, `--steps` and `--strategy`
+(`mixed`, `bitflip`, `zero`, `ones`, `truncate`, `length` or `discriminant`),
+so the same command always writes byte-identical files. Each fixture's
+description names the strategy, the seed and every byte offset that was
+corrupted, and its provenance is marked `mutated`, so `focus verify` reports it
+as skipped rather than drifted. `--fuzz-corpus` also writes each mutant as a
+Go fuzz seed.
+
+### Generating a CI workflow
+
+`focus gen ci` writes a GitHub Actions workflow that re-verifies fixtures on a
+schedule — with the verify cache restored, a JUnit report uploaded and a job
+summary — instead of a hand-copied one:
+
+```sh
+focus gen ci --provider github --schedule '0 6 * * 1' --paths testdata/ \
+  --network testnet --out .github/workflows/focus-verify.yml
+```
+
+Its actions are pinned by commit SHA and it asks only for `contents: read`.
+Like `focus gen test`, it is deterministic and supports `--check`. See the
+[CI integration playbook](docs/ci/integration_playbook.md).
 
 ## Snapshots
 
@@ -1206,6 +1421,16 @@ before v1.0.
   names, when the test supplies the contract's specification.
 - Capture from Soroban RPC or from Horizon, and an embedded fuzz corpus of
   real mainnet XDR.
+
+Known limits:
+
+- Contract specifications are read and indexed by
+  [stellar-xdr-lens](https://github.com/stellar-optics/stellar-xdr-lens), the
+  same code `lens decode --spec` uses. Lens has not tagged a release with its
+  spec resolver yet, so `go.mod` pins a lens pseudo-version, and lens brings
+  `gopkg.in/yaml.v3` with it. Failure messages keep focus's compact
+  `{from: …, amount: u128(100)}` rendering rather than lens's tree.
+- See [docs/roadmap.md](docs/roadmap.md) for the full list.
 
 ## Contributing
 

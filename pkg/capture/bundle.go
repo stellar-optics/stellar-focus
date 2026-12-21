@@ -82,6 +82,70 @@ type BundleRequest struct {
 	// KeepEndpoint records the source endpoint verbatim instead of
 	// redacting credentials from it.
 	KeepEndpoint bool
+	// Checkpoint, when set, is a file the fetch phase records each fetched
+	// transaction in as it goes. A later GatherBundle with the same
+	// checkpoint reads those transactions back rather than fetching them
+	// again, so an interrupted capture of a long bundle resumes where it
+	// stopped. Nothing is written to outDir until every transaction is in
+	// hand, so resuming keeps the capture all-or-nothing. The checkpoint is
+	// removed once the bundle is written.
+	Checkpoint string
+}
+
+// bundleCheckpoint is the on-disk form of a bundle capture's fetch phase:
+// the records each fetched transaction returned, keyed by hash.
+type bundleCheckpoint struct {
+	Format       string              `json:"format"`
+	Transactions map[string][]Record `json:"transactions"`
+}
+
+// bundleCheckpointFormat identifies the checkpoint layout.
+const bundleCheckpointFormat = "focus/bundle-checkpoint/v1"
+
+// loadBundleCheckpoint reads a checkpoint, treating a missing one as empty.
+func loadBundleCheckpoint(path string) (*bundleCheckpoint, error) {
+	cp := &bundleCheckpoint{Format: bundleCheckpointFormat, Transactions: map[string][]Record{}}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return cp, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading bundle checkpoint %s: %w", path, err)
+	}
+	if err := json.Unmarshal(data, cp); err != nil {
+		return nil, fmt.Errorf("parsing bundle checkpoint %s: %w", path, err)
+	}
+	if cp.Format != bundleCheckpointFormat {
+		return nil, fmt.Errorf("bundle checkpoint %s has format %q, want %q",
+			path, cp.Format, bundleCheckpointFormat)
+	}
+	if cp.Transactions == nil {
+		cp.Transactions = map[string][]Record{}
+	}
+	return cp, nil
+}
+
+// save writes the checkpoint, creating its directory.
+func (cp *bundleCheckpoint) save(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("creating checkpoint directory: %w", err)
+	}
+	data, err := json.Marshal(cp)
+	if err != nil {
+		return fmt.Errorf("encoding bundle checkpoint: %w", err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return fmt.Errorf("writing bundle checkpoint %s: %w", path, err)
+	}
+	return nil
+}
+
+// BundleCheckpointPath is the default checkpoint file for a bundle capture,
+// derived from its name and the hashes it lists, so a re-run of the same
+// command finds it and a different bundle does not.
+func BundleCheckpointPath(prefix string, hashes []string) string {
+	key := prefix + "\n" + strings.Join(hashes, "\n")
+	return filepath.Join(".focus", fmt.Sprintf("bundle_%s.checkpoint", BatchHash([]byte(key))))
 }
 
 // ManifestName is the manifest filename for a request prefix.
@@ -127,18 +191,43 @@ func GatherBundle(
 		prefix = "bundle"
 	}
 
-	// Fetch phase: all or nothing. A failure here writes nothing.
-	var all []bundleFetch
 	seen := map[string]bool{}
-	for txIndex, hash := range req.Hashes {
+	for _, hash := range req.Hashes {
 		if seen[hash] {
 			return nil, nil, fmt.Errorf("transaction %s appears twice in the bundle", hash)
 		}
 		seen[hash] = true
+	}
 
-		records, err := src.Transaction(ctx, hash)
+	var checkpoint *bundleCheckpoint
+	if req.Checkpoint != "" {
+		cp, err := loadBundleCheckpoint(req.Checkpoint)
 		if err != nil {
 			return nil, nil, err
+		}
+		checkpoint = cp
+	}
+
+	// Fetch phase: all or nothing. A failure here writes nothing but the
+	// checkpoint.
+	var all []bundleFetch
+	for txIndex, hash := range req.Hashes {
+		records, cached := []Record(nil), false
+		if checkpoint != nil {
+			records, cached = checkpoint.Transactions[hash]
+		}
+		if !cached {
+			fetched, err := src.Transaction(ctx, hash)
+			if err != nil {
+				return nil, nil, err
+			}
+			records = fetched
+			if checkpoint != nil {
+				checkpoint.Transactions[hash] = records
+				if err := checkpoint.save(req.Checkpoint); err != nil {
+					return nil, nil, err
+				}
+			}
 		}
 		for _, r := range records {
 			all = append(all, bundleFetch{
@@ -196,7 +285,31 @@ func GatherBundle(
 		return nil, written, err
 	}
 	written = append(written, manifestPath)
+	if req.Checkpoint != "" {
+		if err := os.Remove(req.Checkpoint); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return bundle, written, fmt.Errorf("removing bundle checkpoint: %w", err)
+		}
+	}
 	return bundle, written, nil
+}
+
+// BundleCheckpointed reports how many of a request's transactions its
+// checkpoint already holds, so a caller can say what a resume will skip.
+func BundleCheckpointed(req BundleRequest) (int, error) {
+	if req.Checkpoint == "" {
+		return 0, nil
+	}
+	cp, err := loadBundleCheckpoint(req.Checkpoint)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, hash := range req.Hashes {
+		if _, ok := cp.Transactions[hash]; ok {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // recordsOf projects the fetched view back into the records Capture needs.
@@ -279,6 +392,9 @@ type LedgerBatchEntry struct {
 	Type string `json:"type"`
 	// XDR is the base64 LedgerHeaderHistoryEntry.
 	XDR string `json:"xdr"`
+	// MetaXDR is the base64 LedgerCloseMeta, when the batch was captured
+	// with close metadata.
+	MetaXDR string `json:"metaXdr,omitempty"`
 }
 
 // LedgerBatchBundle is the manifest of a consecutive multi-ledger capture.
@@ -389,7 +505,10 @@ func BundleGone(results []VerifyResult) int {
 // the path it was written to. A missing directory is created; an existing
 // workflow file is overwritten, since the manifest is the source of truth
 // for what the workflow checks.
-func ExportCIWorkflow(dir string, bundle *Bundle) (string, error) {
+//
+// version names the focus release the workflow installs; see
+// GenerateGitHubActionWorkflow.
+func ExportCIWorkflow(dir string, bundle *Bundle, version string) (string, error) {
 	if dir == "" {
 		dir = "."
 	}
@@ -397,7 +516,7 @@ func ExportCIWorkflow(dir string, bundle *Bundle) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", fmt.Errorf("creating workflow directory %s: %w", filepath.Dir(path), err)
 	}
-	if err := atomicwrite.WriteFile(path, []byte(GenerateGitHubActionWorkflow(bundle)), 0o644); err != nil {
+	if err := atomicwrite.WriteFile(path, []byte(GenerateGitHubActionWorkflow(bundle, version)), 0o644); err != nil {
 		return "", fmt.Errorf("writing GitHub Actions workflow %s: %w", path, err)
 	}
 	return path, nil

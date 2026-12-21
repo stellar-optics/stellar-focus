@@ -49,23 +49,61 @@ func NormalizeNetwork(name string) string {
 	return name
 }
 
-// DefaultEndpoints maps a network name to its public RPC endpoint.
-var DefaultEndpoints = map[string]string{
+// defaultEndpoints maps a network name to its public RPC endpoint.
+var defaultEndpoints = map[string]string{
 	NetworkTestnet: "https://soroban-testnet.stellar.org",
 	NetworkMainnet: "https://mainnet.sorobanrpc.com",
 	NetworkLocal:   "http://localhost:8000/rpc",
 }
 
-// DefaultHorizonEndpoints maps a network name to its public Horizon
+// defaultHorizonEndpoints maps a network name to its public Horizon
 // endpoint.
 //
 // Horizon is a separate service from Soroban RPC, so it has its own
 // defaults: a capture that asks for Horizon and gets an RPC URL would fail
 // in a way that took a while to understand.
-var DefaultHorizonEndpoints = map[string]string{
+var defaultHorizonEndpoints = map[string]string{
 	NetworkTestnet: "https://horizon-testnet.stellar.org",
 	NetworkMainnet: "https://horizon.stellar.org",
 	NetworkLocal:   "http://localhost:8000",
+}
+
+// DefaultEndpointsMap returns a copy of the network-name-to-public-RPC-
+// endpoint map. It is safe to call and read concurrently; mutating the
+// returned map has no effect on package behavior.
+func DefaultEndpointsMap() map[string]string {
+	return copyStringMap(defaultEndpoints)
+}
+
+// DefaultHorizonEndpointsMap returns a copy of the network-name-to-public-
+// Horizon-endpoint map. It is safe to call and read concurrently; mutating
+// the returned map has no effect on package behavior.
+func DefaultHorizonEndpointsMap() map[string]string {
+	return copyStringMap(defaultHorizonEndpoints)
+}
+
+// DefaultEndpoints is DefaultEndpointsMap as a package-level variable.
+//
+// Deprecated: this exported map was read directly by concurrent code with
+// no synchronization, and nothing stopped a caller from mutating it and
+// racing or silently redirecting every other caller's captures. Use
+// DefaultEndpointsMap, which returns a defensive copy, instead. This alias
+// is retained for one release and will be removed afterward.
+var DefaultEndpoints = copyStringMap(defaultEndpoints)
+
+// DefaultHorizonEndpoints is DefaultHorizonEndpointsMap as a package-level
+// variable.
+//
+// Deprecated: see DefaultEndpoints. Use DefaultHorizonEndpointsMap instead.
+// This alias is retained for one release and will be removed afterward.
+var DefaultHorizonEndpoints = copyStringMap(defaultHorizonEndpoints)
+
+func copyStringMap(in map[string]string) map[string]string {
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 // ErrNotFound is returned when the requested item is not on the network, or
@@ -651,27 +689,25 @@ func Verify(ctx context.Context, src Source, path string, f *golden.Fixture) Ver
 		return result
 	}
 
-	if f.Captured == nil || (f.Captured.TxHash == "" && !IsLedgerEntryType(f.Type)) {
+	if f.Captured != nil && f.Captured.Mutated {
+		result.Err = fmt.Errorf("fixture is a deliberately corrupted negative fixture written by focus mutate, " +
+			"so there is nothing on the network to compare it with")
+		return result
+	}
+
+	header := IsLedgerHeaderFixture(f)
+	if f.Captured == nil || (f.Captured.TxHash == "" && !header && !IsLedgerEntryType(f.Type)) {
 		result.Err = fmt.Errorf(
 			"no capture provenance, so there is nothing to re-fetch (was this fixture written by hand?)")
 		return result
 	}
-	if f.Captured.NetworkPassphrase != "" {
-		passphrase, err := resolvePassphrase(ctx, src)
-		if err != nil {
-			result.Err = err
-			return result
-		}
-		if passphrase == "" {
-			result.Err = fmt.Errorf("capture source cannot verify the fixture network passphrase " +
-				"(give the passphrase explicitly with --passphrase)")
-			return result
-		}
-		if passphrase != f.Captured.NetworkPassphrase {
-			result.Err = fmt.Errorf("network passphrase mismatch: fixture is bound to %q, source reports %q",
-				f.Captured.NetworkPassphrase, passphrase)
-			return result
-		}
+	if err := checkFixturePassphrase(ctx, src, f); err != nil {
+		result.Err = err
+		return result
+	}
+
+	if header {
+		return verifyLedgerHeader(ctx, src, result, f)
 	}
 
 	if IsLedgerEntryType(f.Type) {
@@ -743,6 +779,9 @@ type LedgerRangeOptions struct {
 	Backoff time.Duration
 	// KeepEndpoint records the endpoint verbatim instead of redacting it.
 	KeepEndpoint bool
+	// WithMeta also records each ledger's LedgerCloseMeta, which needs a
+	// source that implements LedgerMetaSource.
+	WithMeta bool
 }
 
 // recordedEndpoint returns the endpoint to store in provenance. Credentials
@@ -798,6 +837,12 @@ func CaptureLedgerRangeWithOptions(
 	if !ok {
 		return nil, fmt.Errorf("source %q cannot capture a ledger range: it does not serve ledger headers", src.Name())
 	}
+	var metaSource LedgerMetaSource
+	if opts.WithMeta {
+		if metaSource, ok = src.(LedgerMetaSource); !ok {
+			return nil, fmt.Errorf("source %q cannot capture ledger close metadata", src.Name())
+		}
+	}
 
 	defaults := defaultLedgerRangeOptions()
 	if opts.Interval <= 0 {
@@ -834,6 +879,18 @@ func CaptureLedgerRangeWithOptions(
 		if err != nil {
 			return nil, fmt.Errorf("capturing ledger %d: %w", sequence, err)
 		}
+		if metaSource != nil {
+			if err := wait(ctx, opts.Interval); err != nil {
+				return nil, err
+			}
+			meta, err := fetchWithRetry(ctx, opts, func() (Record, error) {
+				return metaSource.LedgerCloseMetaAt(ctx, sequence)
+			})
+			if err != nil {
+				return nil, fmt.Errorf("capturing close metadata of ledger %d: %w", sequence, err)
+			}
+			entry.MetaXDR = meta.XDR
+		}
 		bundle.Ledgers = append(bundle.Ledgers, entry)
 
 		if sequence == end || sequence == math.MaxUint32 {
@@ -851,6 +908,15 @@ func fetchLedgerHeader(
 	sequence uint32,
 	opts LedgerRangeOptions,
 ) (Record, error) {
+	return fetchWithRetry(ctx, opts, func() (Record, error) {
+		return src.LedgerHeaderAt(ctx, sequence)
+	})
+}
+
+// fetchWithRetry runs fetch, retrying with exponential backoff under opts.
+// A ledger the source does not have is not retried: asking again will not
+// make an expired ledger reappear.
+func fetchWithRetry(ctx context.Context, opts LedgerRangeOptions, fetch func() (Record, error)) (Record, error) {
 	var lastErr error
 	for attempt := 0; attempt <= opts.Retries; attempt++ {
 		if attempt > 0 {
@@ -863,13 +929,16 @@ func fetchLedgerHeader(
 			}
 		}
 
-		record, err := src.LedgerHeaderAt(ctx, sequence)
+		record, err := fetch()
 		if err == nil {
 			return record, nil
 		}
 		lastErr = err
 		if ctx.Err() != nil {
 			return Record{}, ctx.Err()
+		}
+		if errors.Is(err, ErrNotFound) {
+			break
 		}
 	}
 	return Record{}, lastErr
@@ -926,7 +995,7 @@ func ledgerBatchEntry(record Record, sequence uint32) (LedgerBatchEntry, error) 
 func localEndpoints() (string, string) {
 	host := strings.TrimSpace(os.Getenv("FOCUS_LOCAL_HOST"))
 	if host == "" {
-		return DefaultEndpoints[NetworkLocal], DefaultHorizonEndpoints[NetworkLocal]
+		return defaultEndpoints[NetworkLocal], defaultHorizonEndpoints[NetworkLocal]
 	}
 	host = strings.TrimRight(host, "/")
 	switch {
@@ -952,7 +1021,7 @@ func ResolveEndpoint(network, override string) (string, error) {
 		rpc, _ := localEndpoints()
 		return rpc, nil
 	}
-	url, ok := DefaultEndpoints[network]
+	url, ok := defaultEndpoints[network]
 	if !ok {
 		return "", fmt.Errorf(
 			"unknown network %q; use testnet, mainnet or local, or give an explicit --rpc-url", network)
@@ -971,7 +1040,7 @@ func ResolveHorizonEndpoint(network, override string) (string, error) {
 		_, horizon := localEndpoints()
 		return horizon, nil
 	}
-	url, ok := DefaultHorizonEndpoints[network]
+	url, ok := defaultHorizonEndpoints[network]
 	if !ok {
 		return "", fmt.Errorf(
 			"unknown network %q; use testnet, mainnet or local, or give an explicit --rpc-url", network)

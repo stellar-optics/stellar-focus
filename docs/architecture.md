@@ -68,6 +68,8 @@ pkg/focus/
   spec.go             contract specifications: field names, and ContractSpec
   traps.go            contract traps and the host diagnostics that explain them
   constructor.go      deployment state and owner binding (__constructor)
+  contract_address.go contract address derivation and deployment address checks
+  values.go           Operation and ScVal, for building assertion arguments
   diagnostic_order.go diagnostic stream order and timelines
   simulation.go       simulated resource budget assertions
   fees.go             consumed and refundable fee assertions
@@ -621,6 +623,43 @@ calls a generated accessor on a value that could panic; the guard runs over
 the expectation as well as the envelope, because an expected argument is
 usually a hand-built `xdr.ScVal` and the generated encoder dereferences
 unset union arms.
+
+### Verifying the signature the structural check leaves alone
+
+`AssertSorobanAuthSignaturesValid` (`soroban_auth_signatures.go`) is handed
+the network passphrase `AssertContractAuthValid` is not, and checks the
+half that leaves unchecked: that the named account's own Ed25519 key
+actually signed the entry's nonce, expiration ledger and invocation tree.
+It builds the CAP-46-11 preimage (`HashIdPreimageSorobanAuthorization`),
+hashes it, and verifies it against every signature in the credential's
+`Signature` value — read as a vector of `{public_key, signature}` maps, the
+convention the Soroban example and test account contracts use. A contract
+address is skipped (it has no key to check), and a `Signature` value in any
+other shape is reported as unrecognized rather than guessed at, since what
+a custom account contract accepts as proof is up to that contract. A
+fixture captured long enough ago that `SignatureExpirationLedger` has since
+passed fails that one check on its own; `WithIgnoreSorobanAuthExpiration`
+skips it while still verifying the cryptography.
+
+### SEP-10 challenge transactions
+
+`AssertSEP10Challenge` (`sep10.go`) checks that an envelope is a
+well-formed [SEP-10](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0010.md)
+web-authentication challenge: a zero sequence number, a first operation
+that is `manage_data` naming `"<home domain> auth"` with a 48-byte random
+value sourced from the client account, a sane time-bounded validity
+window, and the server account's signature verified against the
+transaction hash for the given network passphrase. `SEP10Option` values —
+not `focus.Option`, since they apply to nothing else — add the checks that
+only sometimes apply: `WithSEP10WebAuthDomain` for the second `manage_data`
+operation SEP-10 requires when the auth service's domain differs from the
+home domain, `WithSEP10ClientAccount` to additionally verify the client's
+own signature (the signed response a wallet sends back), `WithSEP10Now` to
+check the time bounds against a given instant instead of wall-clock time,
+and `WithSEP10MemoID` for the shared-custodial-account form. Each failure
+names the clause of the SEP it violates, so a reader can go straight to the
+spec rather than guess at intent.
+
 ## Revocation, sponsorship and fee-pool history
 
 Three subjects share a property: the operation is not the evidence, the meta
@@ -1184,7 +1223,9 @@ adapter's error is byte-identical to what the direct assertion reports to
 `focus assert <tx-xdr>` is a terminal assistant that turns a transaction
 someone already has into the assertions describing it: it decodes the base64
 with lens, offers one suggestion per field the transaction carries, and
-prints the kept ones as paste-ready Go (`cmd/focus/interactive.go`).
+prints the kept ones as paste-ready Go (`cmd/focus/interactive.go`). The
+per-operation suggestions, and those read from `--result` and `--meta`, are in
+`cmd/focus/candidates.go`.
 
 What it promises:
 
@@ -1195,9 +1236,10 @@ What it promises:
   summary the assertions compare against, optional fields (memo, fee-bump
   wrapper, time and ledger bounds) are offered only when the transaction
   carries them, and `--var` names the generated variable. Every suggestion
-  keeps the assertion behind it, so the tests can run each one against its
-  own transaction (passes) and against a different one (fails with a
-  descriptive diff) through `internal/faketb`.
+  keeps the assertion behind it. The command runs each one against the input
+  and leaves out, by name, any that does not hold; the tests also run them
+  against a different transaction (fails with a descriptive diff) through
+  `internal/faketb`, and compile and run the generated code end to end.
 - **End of input keeps the rest.** Answers are `y` or Enter, `n`, `a`, `q`;
   when stdin ends, the remaining suggestions are kept, so a short script
   never truncates the output.

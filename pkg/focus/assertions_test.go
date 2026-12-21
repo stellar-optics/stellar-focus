@@ -910,6 +910,12 @@ func TestAssertionsNeverPanic(t *testing.T) {
 		})
 		focus.AssertContractOwner(tb, v, "CAAAA", testSource)
 		focus.AssertContractInstanceOwner(tb, v, "CAAAA", testSource)
+		focus.AssertContractCreatedAt(tb, v, "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+			focus.WithNetworkPassphrase("Test SDF Network ; September 2015"))
+		focus.AssertFootprintExact(tb, v, nil, nil)
+		focus.Operation(tb, v, 0)
+		focus.ScVal(tb, v)
+		focus.BalanceChanges(tb, v)
 		focus.AssertContractAuthValid(tb, v, testSource, focus.ContractCall{Args: []any{v}})
 		focus.AssertContractAuthValid(tb, v, testSource, focus.ContractCall{})
 		focus.AssertContractAuthValid(tb, v, "not-a-strkey", focus.ContractCall{})

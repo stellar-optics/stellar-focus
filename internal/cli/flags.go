@@ -46,50 +46,54 @@ const (
 // The one exception is keyOutFile: encode writes one file where capture
 // writes a directory, so its --out is stored under a key of its own.
 const (
-	keyConfig       = "config"
-	keyNetwork      = "network"
-	keyRPCURL       = "rpc-url"
-	keySource       = "source"
-	keyTimeout      = "timeout"
-	keyColor        = "color"
-	keyOut          = "out"
-	keyPrefix       = "prefix"
-	keyForce        = "force"
-	keyMask         = "mask-addresses"
-	keyMaskSigs     = "mask-signatures"
-	keyKeepProv     = "keep-provenance"
-	keyBatch        = "batch"
-	keyResume       = "resume"
-	keyConcurrency  = "concurrency"
-	keyRate         = "rate"
-	keyOutFile      = "out-file"
-	keyType         = "type"
-	keyDescription  = "description"
-	keyPass         = "passphrase"
-	keyFileSrc      = "file-source"
-	keySanit        = "sanitize"
-	keyMemo         = "mask-memo"
-	keyMemoAlias    = "sanitize-memos"
-	keyData         = "scrub-data"
-	keyKeys         = "scrub-keys"
-	keyScStrings    = "scrub-soroban-strings"
-	keyScBytes      = "scrub-soroban-bytes"
-	keyArchive      = "archive-url"
-	keyMetaRPC      = "meta-rpc-url"
-	keySince        = "since"
-	keyFilter       = "filter"
-	keyDriftedOnly  = "drifted-only"
-	keyIncludeLocal = "include-local"
-	keyVerifyCache  = "verify-cache"
-	keyMinOps       = "min-ops"
-	keyOnlySoroban  = "only-soroban"
-	keyFailedOnly   = "failed-only"
-	keyMaxRetries   = "max-retries"
-	keyRetryDelay   = "retry-delay"
-	keyExtractSpecs = "extract-specs"
-	keyKeepEndpoint = "keep-endpoint"
-	keyNoCache      = "no-cache"
-	keyCacheTTL     = "cache-ttl"
+	keyConfig         = "config"
+	keyNetwork        = "network"
+	keyRPCURL         = "rpc-url"
+	keySource         = "source"
+	keyTimeout        = "timeout"
+	keyColor          = "color"
+	keyOut            = "out"
+	keyPrefix         = "prefix"
+	keyForce          = "force"
+	keyMask           = "mask-addresses"
+	keyMaskSigs       = "mask-signatures"
+	keyKeepProv       = "keep-provenance"
+	keyBatch          = "batch"
+	keyResume         = "resume"
+	keyConcurrency    = "concurrency"
+	keyRate           = "rate"
+	keyOutFile        = "out-file"
+	keyType           = "type"
+	keyDescription    = "description"
+	keyPass           = "passphrase"
+	keyFileSrc        = "file-source"
+	keySanit          = "sanitize"
+	keyMemo           = "mask-memo"
+	keyMemoAlias      = "sanitize-memos"
+	keyData           = "scrub-data"
+	keyKeys           = "scrub-keys"
+	keyScStrings      = "scrub-soroban-strings"
+	keyScBytes        = "scrub-soroban-bytes"
+	keyArchive        = "archive-url"
+	keyMetaRPC        = "meta-rpc-url"
+	keySince          = "since"
+	keyFilter         = "filter"
+	keyDriftedOnly    = "drifted-only"
+	keyIncludeLocal   = "include-local"
+	keyUpdate         = "update"
+	keyUpdateDryRun   = "update-dry-run"
+	keyVerifyCache    = "verify-cache"
+	keyMinOps         = "min-ops"
+	keyOnlySoroban    = "only-soroban"
+	keyFailedOnly     = "failed-only"
+	keyMaxRetries     = "max-retries"
+	keyRetryDelay     = "retry-delay"
+	keyExtractSpecs   = "extract-specs"
+	keyKeepEndpoint   = "keep-endpoint"
+	keyNoCache        = "no-cache"
+	keyCacheTTL       = "cache-ttl"
+	keySimTolerance   = "sim-tolerance"
+	keyUpdateBaseline = "update-baseline"
 )
 
 // The capture sources the command can talk to.
@@ -238,6 +242,16 @@ func (c *config) bindRootFlags(root *cobra.Command) {
 // They live on the capture parent so --out, --prefix and --force mean the
 // same thing, and are bound once, whichever subcommand runs.
 func (c *config) bindCaptureFlags(cmd *cobra.Command) {
+	declareCaptureFlags(cmd)
+	c.bindCaptureKeys(cmd.PersistentFlags())
+}
+
+// declareCaptureFlags declares the capture flags without binding them.
+//
+// Viper keeps one flag per key, so a second command offering the same flags,
+// as ledger-key --capture does, declares them here and binds them only when it
+// is the command that runs.
+func declareCaptureFlags(cmd *cobra.Command) {
 	flags := cmd.PersistentFlags()
 
 	flags.StringP(keyOut, "o", defaultOutDir,
@@ -274,7 +288,10 @@ func (c *config) bindCaptureFlags(cmd *cobra.Command) {
 		"automatically dump ScSpecEntry interfaces during capture as <tx_hash>.spec.json")
 	flags.Bool(keyKeepEndpoint, false,
 		"record the endpoint verbatim instead of redacting credentials (private repositories only)")
+}
 
+// bindCaptureKeys binds flags declared by declareCaptureFlags to their keys.
+func (c *config) bindCaptureKeys(flags *pflag.FlagSet) {
 	c.bind(flags, keyOut)
 	c.bind(flags, keyPrefix)
 	c.bind(flags, keyForce)
@@ -326,7 +343,8 @@ func (c *config) bindVerifyFlags(cmd *cobra.Command) {
 	flags.String(keySince, "",
 		"only check fixtures captured after this duration (48h) or timestamp (2026-10-01T00:00:00Z)")
 	flags.String(keyFilter, "",
-		"only check fixtures whose filename matches this glob, or whose metadata matches key:value")
+		"only check fixtures whose filename matches this glob, or whose metadata matches key:value; "+
+			"path separators may be / or \\ and ** reaches across directories")
 	flags.Bool(keyDriftedOnly, false,
 		"only re-check fixtures that previously drifted or could not be checked")
 	flags.Bool(keyIncludeLocal, false,
@@ -334,9 +352,26 @@ func (c *config) bindVerifyFlags(cmd *cobra.Command) {
 
 	c.bind(flags, keySince)
 	c.bind(flags, keyFilter)
+	flags.Float64(keySimTolerance, 10,
+		"allowed simulation resource regression percentage before failing")
+	flags.Bool(keyUpdateBaseline, false,
+		"rewrite simulation baseline fixtures after an intended change")
+
 	c.bind(flags, keyDriftedOnly)
 	c.bind(flags, keyIncludeLocal)
+
+	flags.Bool(keyUpdate, false,
+		"re-capture each drifted fixture from its provenance and rewrite it")
+	flags.Bool("dry-run", false,
+		"with --update, show what would be rewritten without writing anything")
+	c.bind(flags, keyUpdate)
+	c.bindAs(flags, keyUpdateDryRun, "dry-run")
+	c.bind(flags, keySimTolerance)
+	c.bind(flags, keyUpdateBaseline)
 }
+
+func (c *config) simTolerance() float64 { return c.v.GetFloat64(keySimTolerance) }
+func (c *config) updateBaseline() bool  { return c.v.GetBool(keyUpdateBaseline) }
 
 // bindBatchFlags declares the flags a batch capture accepts.
 //
@@ -608,6 +643,16 @@ func (c *config) filter() string {
 // that previously drifted or could not be checked.
 func (c *config) driftedOnly() bool {
 	return c.v.GetBool(keyDriftedOnly)
+}
+
+// update reports whether a verify run should re-capture drifted fixtures.
+func (c *config) update() bool {
+	return c.v.GetBool(keyUpdate)
+}
+
+// updateDryRun reports whether --update should only show what it would do.
+func (c *config) updateDryRun() bool {
+	return c.v.GetBool(keyUpdateDryRun)
 }
 
 // verifyCachePath is where the verify command keeps what its last run found.

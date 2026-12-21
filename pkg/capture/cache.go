@@ -43,8 +43,11 @@ type CacheEntry struct {
 	Endpoint string `json:"endpoint"`
 	Key      string `json:"key"`
 	StoredAt string `json:"storedAt"`
-	// LastAccessedAt is refreshed on a cache hit. Prune uses it to evict the
-	// least-recently-used entries when the cache outgrows its byte limit.
+	// LastAccessedAt is set when the entry is written. It is not refreshed
+	// on a cache hit: Get bumps the file's mtime instead, which is what
+	// Prune now reads to evict the least-recently-used entries when the
+	// cache outgrows its byte limit. The field stays so an entry written by
+	// an older version of this package is still a well-formed CacheEntry.
 	LastAccessedAt string   `json:"lastAccessedAt,omitempty"`
 	Records        []Record `json:"records"`
 }
@@ -115,12 +118,16 @@ func (c *Cache) Get(key string) ([]Record, bool) {
 		return nil, false
 	}
 
-	// Record the hit so Prune can evict by least-recent use. A failure to
-	// rewrite the timestamp must not turn a valid cache hit into a miss;
-	// the cache is a speed-up, not a source of truth.
-	entry.LastAccessedAt = now.UTC().Format(time.RFC3339)
-	if err := c.writeEntry(key, entry); err != nil {
-		// Best effort: the records returned below are still valid.
+	// Record the hit so Prune can evict by least-recent use. Only the file's
+	// mtime is touched, not its content: rewriting the whole entry with
+	// MarshalIndent on every hit paid a disk write per read and raced with
+	// a concurrent Get or Put touching the same key, risking a corrupted or
+	// truncated entry. Chtimes is a single metadata syscall with no read of
+	// the file's content and nothing to corrupt. A failure to bump it must
+	// not turn a valid cache hit into a miss; the cache is a speed-up, not
+	// a source of truth.
+	if err := os.Chtimes(c.path(key), now, now); err != nil {
+		// Best effort, for the reason above.
 		return entry.Records, true
 	}
 
@@ -341,16 +348,15 @@ func (c *Cache) Prune(maxBytes int64, ttl time.Duration) error {
 			size:     info.Size(),
 			accessed: info.ModTime(),
 		}
+		// file.accessed already holds the file's mtime, which Get bumps on
+		// every hit via Chtimes: that is the access clock now, not the
+		// entry's LastAccessedAt field, which Get no longer rewrites and so
+		// would read back as the time of the last Put, not the last Get.
 		if data, err := os.ReadFile(file.path); err == nil {
 			var stored CacheEntry
 			if json.Unmarshal(data, &stored) == nil && stored.Format == CacheFormat {
 				if at, err := time.Parse(time.RFC3339, stored.StoredAt); err == nil {
 					file.storedAt = at
-				}
-				if stored.LastAccessedAt != "" {
-					if at, err := time.Parse(time.RFC3339, stored.LastAccessedAt); err == nil {
-						file.accessed = at
-					}
 				}
 			}
 		}

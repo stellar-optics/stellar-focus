@@ -1,9 +1,12 @@
 package capture
 
 import (
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"reflect"
@@ -22,27 +25,64 @@ type addressSetter interface {
 	SetAddress(string) error
 }
 
+// keySize is the length, in bytes, of the HMAC key used to derive mock
+// addresses. 32 bytes (256 bits) matches the output size of the underlying
+// hash and leaves no practical margin for a dictionary or brute-force attack
+// against the key itself.
+const keySize = 32
+
 // Anonymize returns a copy of records with account addresses replaced by
-// deterministic, valid mock Stellar accounts, as AnonymizeWithOptions does
-// with the zero options: signature hints follow the pseudonyms, signatures
-// are masked and the transaction hash and ledger are dropped.
+// deterministic, valid mock Stellar accounts. Equal addresses map to the
+// same mock account across all records. Non-address signer keys are unchanged.
+//
+// A fresh, cryptographically random key is generated for each call, so the
+// mapping from real address to mock address is not reproducible across
+// calls and cannot be recovered by an attacker building a dictionary of
+// hashes of known addresses. Call AnonymizeWithKey directly if a stable,
+// reproducible mapping is required (e.g. across repeated golden runs) --
+// callers must then keep that key secret, since anyone holding it can
+// de-anonymize the fixtures it produced.
 func Anonymize(records []Record) ([]Record, error) {
-	return AnonymizeWithOptions(records, AnonymizeOptions{})
+	key := make([]byte, keySize)
+	if _, err := rand.Read(key); err != nil {
+		return nil, fmt.Errorf("generating anonymization key: %w", err)
+	}
+	return AnonymizeWithKey(records, key)
 }
 
 // AnonymizeWithSeed is Anonymize with a seed mixed into the pseudonym
-// derivation, so the same real address maps to a different fake one under a
-// different seed while staying stable within one seed.
+// derivation.
+//
+// Deprecated: an int64 seed is not a secret -- it is typically a small,
+// guessable value (the default is 0), which lets an attacker who knows or
+// guesses the seed de-anonymize fixtures by hashing a dictionary of known
+// Stellar addresses. Use AnonymizeWithKey with a cryptographically random
+// key (e.g. generated once with crypto/rand and stored out of band) for a
+// reproducible mapping that is actually resistant to that attack. This
+// wrapper derives a key from the seed for one release of backward
+// compatibility and will be removed afterward.
 func AnonymizeWithSeed(records []Record, seed int64) ([]Record, error) {
-	return AnonymizeWithOptions(records, AnonymizeOptions{Seed: seed})
+	return AnonymizeWithKey(records, keyFromSeed(seed))
+}
+
+// AnonymizeWithKey is Anonymize with an explicit HMAC key mixed into the
+// pseudonym derivation, so the same real address maps to a different fake
+// one under a different key while staying stable within one key. The key
+// should be generated with a cryptographically secure random source (e.g.
+// crypto/rand) and kept secret: anyone holding it can recompute the mapping
+// for any known address and de-anonymize fixtures produced with it. It is
+// AnonymizeWithOptions with only the key set.
+func AnonymizeWithKey(records []Record, key []byte) ([]Record, error) {
+	return AnonymizeWithOptions(records, AnonymizeOptions{Key: key})
 }
 
 // AnonymizeOptions tunes AnonymizeWithOptions. The zero value hides
 // everything anonymization can hide; each field gives one thing back.
 type AnonymizeOptions struct {
-	// Seed is mixed into every pseudonym and filler, so the same real
-	// account maps to a different fake one under a different seed.
-	Seed int64
+	// Key is the secret mixed into every pseudonym and filler, so the same
+	// real account maps to a different fake one under a different key. Nil
+	// means a fresh random key for the call, as Anonymize does.
+	Key []byte
 	// KeepSignatures leaves signature bytes as captured. They still verify
 	// against the real signers' keys, so a reader can test which accounts
 	// signed; the hints are rewritten either way.
@@ -53,8 +93,8 @@ type AnonymizeOptions struct {
 }
 
 // AnonymizeWithOptions returns a copy of records with every account address
-// replaced by a deterministic, valid mock account. Equal addresses map to the
-// same mock account across all records.
+// replaced by a valid mock account, deterministic under opts.Key. Equal
+// addresses map to the same mock account across all records.
 //
 // An address is not the only thing that identifies an account, so it also:
 //
@@ -71,6 +111,13 @@ type AnonymizeOptions struct {
 // still narrow an anonymized fixture down to its source. The records are
 // marked Anonymized, and SignaturesMasked when signatures were replaced.
 func AnonymizeWithOptions(records []Record, opts AnonymizeOptions) ([]Record, error) {
+	key := opts.Key
+	if key == nil {
+		key = make([]byte, keySize)
+		if _, err := rand.Read(key); err != nil {
+			return nil, fmt.Errorf("generating anonymization key: %w", err)
+		}
+	}
 	out := append([]Record(nil), records...)
 	mappings := make(map[string]string)
 	values := make([]any, len(out))
@@ -81,14 +128,14 @@ func AnonymizeWithOptions(records []Record, opts AnonymizeOptions) ([]Record, er
 		if err != nil {
 			return nil, fmt.Errorf("decoding %s for anonymization: %w", out[i].Type, err)
 		}
-		if err := anonymizeValue(reflect.ValueOf(value.Raw), mappings, opts.Seed); err != nil {
+		if err := anonymizeValue(reflect.ValueOf(value.Raw), mappings, key); err != nil {
 			return nil, fmt.Errorf("masking addresses in %s: %w", out[i].Type, err)
 		}
 		values[i] = value.Raw
 	}
 	hints := pseudonymHints(mappings)
 	for i := range out {
-		maskSignatures(reflect.ValueOf(values[i]), hints, !opts.KeepSignatures, opts.Seed)
+		maskSignatures(reflect.ValueOf(values[i]), hints, !opts.KeepSignatures, key)
 		marshaler, ok := values[i].(encoding.BinaryMarshaler)
 		if !ok {
 			return nil, fmt.Errorf("XDR value %s cannot be encoded", out[i].Type)
@@ -107,6 +154,20 @@ func AnonymizeWithOptions(records []Record, opts AnonymizeOptions) ([]Record, er
 		}
 	}
 	return out, nil
+}
+
+// keyFromSeed derives an HMAC key from a legacy int64 seed, for
+// AnonymizeWithSeed and AnonymizeEnvelope's backward-compatible path. The
+// derivation itself does not add entropy beyond the seed's 64 bits, so it
+// does not make a guessed or default (0) seed safe -- only a real random key
+// passed to AnonymizeWithKey/AnonymizeEnvelopeWithKey is safe against a
+// dictionary attack.
+func keyFromSeed(seed int64) []byte {
+	var seedBytes [8]byte
+	binary.BigEndian.PutUint64(seedBytes[:], uint64(seed))
+	mac := hmac.New(sha256.New, []byte("stellar-focus-legacy-seed-key"))
+	mac.Write(seedBytes[:])
+	return mac.Sum(nil)
 }
 
 // dropProvenance removes what locates r on the chain: the hash, the ledger,
@@ -163,53 +224,54 @@ func hintOf(key []byte) xdr.SignatureHint {
 // maskSignatures rewrites every DecoratedSignature under value: the hint to
 // its pseudonym's (or filler), and, when replace is set, the signature bytes
 // to filler of the same length.
-func maskSignatures(value reflect.Value, hints map[xdr.SignatureHint]xdr.SignatureHint, replace bool, seed int64) {
+func maskSignatures(value reflect.Value, hints map[xdr.SignatureHint]xdr.SignatureHint, replace bool, key []byte) {
 	if !value.IsValid() {
 		return
 	}
 	switch value.Kind() {
 	case reflect.Interface, reflect.Pointer:
 		if !value.IsNil() {
-			maskSignatures(value.Elem(), hints, replace, seed)
+			maskSignatures(value.Elem(), hints, replace, key)
 		}
 	case reflect.Struct:
 		if !value.CanAddr() {
 			return
 		}
 		if sig, ok := value.Addr().Interface().(*xdr.DecoratedSignature); ok {
-			maskSignature(sig, hints, replace, seed)
+			maskSignature(sig, hints, replace, key)
 			return
 		}
 		for i := 0; i < value.NumField(); i++ {
-			maskSignatures(value.Field(i), hints, replace, seed)
+			maskSignatures(value.Field(i), hints, replace, key)
 		}
 	case reflect.Array, reflect.Slice:
 		for i := 0; i < value.Len(); i++ {
-			maskSignatures(value.Index(i), hints, replace, seed)
+			maskSignatures(value.Index(i), hints, replace, key)
 		}
 	}
 }
 
-func maskSignature(sig *xdr.DecoratedSignature, hints map[xdr.SignatureHint]xdr.SignatureHint, replace bool, seed int64) {
+func maskSignature(sig *xdr.DecoratedSignature, hints map[xdr.SignatureHint]xdr.SignatureHint, replace bool, key []byte) {
 	if mock, ok := hints[sig.Hint]; ok {
 		sig.Hint = mock
 	} else {
 		// No pseudonym to follow, so the hint becomes filler: left as it
 		// was, it narrows the signer to a handful of real accounts.
-		digest := sha256.Sum256([]byte(fmt.Sprintf("stellar-focus-masked-hint:%d:%s", seed, hex.EncodeToString(sig.Hint[:]))))
-		copy(sig.Hint[:], digest[:4])
+		copy(sig.Hint[:], filler(key, "stellar-focus-masked-hint:"+hex.EncodeToString(sig.Hint[:]), 4))
 	}
 	if replace && len(sig.Signature) > 0 {
-		sig.Signature = filler(fmt.Sprintf("stellar-focus-masked-signature:%d:%s", seed, hex.EncodeToString(sig.Signature)), len(sig.Signature))
+		sig.Signature = filler(key, "stellar-focus-masked-signature:"+hex.EncodeToString(sig.Signature), len(sig.Signature))
 	}
 }
 
-// filler derives n deterministic bytes from label.
-func filler(label string, n int) []byte {
+// filler derives n deterministic bytes from label, keyed by key like the
+// pseudonyms are.
+func filler(key []byte, label string, n int) []byte {
 	out := make([]byte, 0, n+sha256.Size)
 	for counter := 0; len(out) < n; counter++ {
-		digest := sha256.Sum256([]byte(fmt.Sprintf("%s:%d", label, counter)))
-		out = append(out, digest[:]...)
+		mac := hmac.New(sha256.New, key)
+		fmt.Fprintf(mac, "%s:%d", label, counter)
+		out = mac.Sum(out)
 	}
 	return out[:n]
 }
@@ -218,12 +280,25 @@ func filler(label string, n int) []byte {
 // deterministic, valid Stellar Ed25519 public key derived from seed and the
 // original address.
 //
+// Deprecated: see AnonymizeWithSeed -- a seed is not a secret. Use
+// AnonymizeEnvelopeWithKey with a cryptographically random key instead. This
+// wrapper derives a key from the seed for one release of backward
+// compatibility and will be removed afterward.
+func AnonymizeEnvelope(env *xdr.TransactionEnvelope, seed int64) *xdr.TransactionEnvelope {
+	return AnonymizeEnvelopeWithKey(env, keyFromSeed(seed))
+}
+
+// AnonymizeEnvelopeWithKey replaces every account address in env with a
+// deterministic, valid Stellar Ed25519 public key derived from key and the
+// original address.
+//
 // The derivation is a pure function of the two, so the same real account maps
 // to the same pseudonym in every envelope and result — a payment's source and
 // destination, an operation source, a fee-bump payer — without the caller
 // having to carry a mapping table between calls. The input envelope is not
-// modified.
-func AnonymizeEnvelope(env *xdr.TransactionEnvelope, seed int64) *xdr.TransactionEnvelope {
+// modified. key should be generated with a cryptographically secure random
+// source and kept secret.
+func AnonymizeEnvelopeWithKey(env *xdr.TransactionEnvelope, key []byte) *xdr.TransactionEnvelope {
 	if env == nil {
 		return nil
 	}
@@ -239,7 +314,7 @@ func AnonymizeEnvelope(env *xdr.TransactionEnvelope, seed int64) *xdr.Transactio
 	// union arms it finds.
 	root := reflect.New(reflect.TypeOf(out))
 	root.Elem().Set(reflect.ValueOf(out))
-	if err := anonymizeValue(root.Elem(), make(map[string]string), seed); err != nil {
+	if err := anonymizeValue(root.Elem(), make(map[string]string), key); err != nil {
 		return env
 	}
 	anonymized, ok := root.Elem().Interface().(xdr.TransactionEnvelope)
@@ -249,7 +324,7 @@ func AnonymizeEnvelope(env *xdr.TransactionEnvelope, seed int64) *xdr.Transactio
 	return &anonymized
 }
 
-func anonymizeValue(value reflect.Value, mappings map[string]string, seed int64) error {
+func anonymizeValue(value reflect.Value, mappings map[string]string, key []byte) error {
 	if !value.IsValid() {
 		return nil
 	}
@@ -258,31 +333,31 @@ func anonymizeValue(value reflect.Value, mappings map[string]string, seed int64)
 			return nil
 		}
 		if value.Kind() == reflect.Pointer && value.CanInterface() {
-			if err := anonymizeAddressUnion(value, mappings, seed); err != nil {
+			if err := anonymizeAddressUnion(value, mappings, key); err != nil {
 				return err
 			}
 			if isAddressUnion(value.Type().Elem()) {
 				return nil
 			}
 		}
-		return anonymizeValue(value.Elem(), mappings, seed)
+		return anonymizeValue(value.Elem(), mappings, key)
 	}
 	switch value.Kind() {
 	case reflect.Struct:
 		if isAddressUnion(value.Type()) && value.CanAddr() {
-			if err := anonymizeAddressUnion(value.Addr(), mappings, seed); err != nil {
+			if err := anonymizeAddressUnion(value.Addr(), mappings, key); err != nil {
 				return err
 			}
 			return nil
 		}
 		for i := 0; i < value.NumField(); i++ {
-			if err := anonymizeValue(value.Field(i), mappings, seed); err != nil {
+			if err := anonymizeValue(value.Field(i), mappings, key); err != nil {
 				return err
 			}
 		}
 	case reflect.Array, reflect.Slice:
 		for i := 0; i < value.Len(); i++ {
-			if err := anonymizeValue(value.Index(i), mappings, seed); err != nil {
+			if err := anonymizeValue(value.Index(i), mappings, key); err != nil {
 				return err
 			}
 		}
@@ -291,7 +366,7 @@ func anonymizeValue(value reflect.Value, mappings map[string]string, seed int64)
 		for iter.Next() {
 			mapValue := reflect.New(value.Type().Elem()).Elem()
 			mapValue.Set(iter.Value())
-			if err := anonymizeValue(mapValue, mappings, seed); err != nil {
+			if err := anonymizeValue(mapValue, mappings, key); err != nil {
 				return err
 			}
 			value.SetMapIndex(iter.Key(), mapValue)
@@ -312,7 +387,7 @@ func isAddressUnion(valueType reflect.Type) bool {
 	}
 }
 
-func anonymizeAddressUnion(value reflect.Value, mappings map[string]string, seed int64) error {
+func anonymizeAddressUnion(value reflect.Value, mappings map[string]string, key []byte) error {
 	if !isAddressUnion(value.Type().Elem()) || !value.Elem().CanAddr() {
 		return nil
 	}
@@ -327,16 +402,16 @@ func anonymizeAddressUnion(value reflect.Value, mappings map[string]string, seed
 	// record; the address is only mocked when it could actually be read.
 	address, err := getter.GetAddress()
 	if err == nil && address != "" {
-		return setMockedAddress(value, union, address, mappings, seed)
+		return setMockedAddress(value, union, address, mappings, key)
 	}
 	return nil
 }
 
-func setMockedAddress(value reflect.Value, union any, address string, mappings map[string]string, seed int64) error {
+func setMockedAddress(value reflect.Value, union any, address string, mappings map[string]string, key []byte) error {
 	mockAddress, ok := mappings[address]
 	if !ok {
 		var err error
-		mockAddress, err = mockAccount(address, seed)
+		mockAddress, err = mockAccount(address, key)
 		if err != nil {
 			return err
 		}
@@ -353,10 +428,17 @@ func setMockedAddress(value reflect.Value, union any, address string, mappings m
 	return setter.SetAddress(mockAddress)
 }
 
-func mockAccount(address string, seed int64) (string, error) {
-	input := fmt.Sprintf("stellar-focus-masked-account:%d:%s", seed, address)
-	digest := sha256.Sum256([]byte(input))
-	mock, err := strkey.Encode(strkey.VersionByteAccountID, digest[:])
+// mockAccount derives a deterministic, valid mock account address from an
+// HMAC-SHA256 of the real address keyed by key. Using a keyed MAC rather than
+// an unkeyed hash of the address (optionally salted by a low-entropy, often
+// default/guessable seed) means an attacker without key cannot build a
+// dictionary of known addresses and match it against published pseudonyms.
+func mockAccount(address string, key []byte) (string, error) {
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("stellar-focus-masked-account:"))
+	mac.Write([]byte(address))
+	digest := mac.Sum(nil)
+	mock, err := strkey.Encode(strkey.VersionByteAccountID, digest)
 	if err != nil {
 		return "", fmt.Errorf("encoding mock account: %w", err)
 	}

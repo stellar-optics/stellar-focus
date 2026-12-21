@@ -139,7 +139,7 @@ func OperationsEqual(t focus.TB, want, got focus.Value, opts ...focus.Option) {
 }
 
 // NoFootprintConflicts is focus.AssertNoFootprintConflicts, stopping the test on failure.
-func NoFootprintConflicts(t focus.TB, txs []xdr.TransactionEnvelope) {
+func NoFootprintConflicts(t focus.TB, txs focus.Value) {
 	t.Helper()
 	focus.AssertNoFootprintConflicts(fatal(t), txs)
 }
@@ -226,7 +226,7 @@ func SequenceAge(t focus.TB, envelope focus.Value, wantMinAge time.Duration, opt
 }
 
 // AuthInvocationTree is focus.AssertAuthInvocationTree, stopping the test on failure.
-func AuthInvocationTree(t focus.TB, xdrInput any, rootContract string, rootFunction string, subInvocations ...focus.ExpectedInvocation) {
+func AuthInvocationTree(t focus.TB, xdrInput focus.Value, rootContract string, rootFunction string, subInvocations ...focus.ExpectedInvocation) {
 	t.Helper()
 	focus.AssertAuthInvocationTree(fatal(t), xdrInput, rootContract, rootFunction, subInvocations...)
 }
@@ -454,6 +454,34 @@ func EventsEqual(t focus.TB, meta focus.Value, want []focus.Event, opts ...focus
 	focus.AssertEventsEqual(fatal(t), meta, want, opts...)
 }
 
+// ContractDataChanged is focus.AssertContractDataChanged, stopping the test
+// on failure.
+func ContractDataChanged(t focus.TB, meta focus.Value, contract string, key focus.Value, before, after focus.Value, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertContractDataChanged(fatal(t), meta, contract, key, before, after, opts...)
+}
+
+// ContractUpgraded is focus.AssertContractUpgraded, stopping the test on
+// failure.
+func ContractUpgraded(t focus.TB, meta focus.Value, contract string, fromHash, toHash [32]byte) {
+	t.Helper()
+	focus.AssertContractUpgraded(fatal(t), meta, contract, fromHash, toHash)
+}
+
+// ContractNotUpgraded is focus.AssertContractNotUpgraded, stopping the test
+// on failure.
+func ContractNotUpgraded(t focus.TB, meta focus.Value, contract string) {
+	t.Helper()
+	focus.AssertContractNotUpgraded(fatal(t), meta, contract)
+}
+
+// EventsContainInOrder is focus.AssertEventsContainInOrder, stopping the
+// test on failure.
+func EventsContainInOrder(t focus.TB, meta focus.Value, want []focus.Event, opts ...focus.EventOption) {
+	t.Helper()
+	focus.AssertEventsContainInOrder(fatal(t), meta, want, opts...)
+}
+
 // Payment is focus.AssertPayment, stopping the test on failure.
 func Payment(t focus.TB, envelope focus.Value, opIndex int, wantDest string, wantAmount int64, wantAsset string) {
 	t.Helper()
@@ -472,6 +500,34 @@ func ChangeTrust(t focus.TB, envelope focus.Value, opIndex int, wantAsset string
 	focus.AssertChangeTrust(fatal(t), envelope, opIndex, wantAsset, wantLimit)
 }
 
+// PathPaymentStrictSend is focus.AssertPathPaymentStrictSend, stopping the
+// test on failure.
+func PathPaymentStrictSend(t focus.TB, envelope focus.Value, opIndex int, wantSendAsset string, wantSendAmount int64, wantDest string, wantDestAsset string, wantDestMin int64, wantPath []string) {
+	t.Helper()
+	focus.AssertPathPaymentStrictSend(fatal(t), envelope, opIndex, wantSendAsset, wantSendAmount, wantDest, wantDestAsset, wantDestMin, wantPath)
+}
+
+// PathPaymentStrictReceive is focus.AssertPathPaymentStrictReceive, stopping
+// the test on failure.
+func PathPaymentStrictReceive(t focus.TB, envelope focus.Value, opIndex int, wantSendAsset string, wantSendMax int64, wantDest string, wantDestAsset string, wantDestAmount int64, wantPath []string) {
+	t.Helper()
+	focus.AssertPathPaymentStrictReceive(fatal(t), envelope, opIndex, wantSendAsset, wantSendMax, wantDest, wantDestAsset, wantDestAmount, wantPath)
+}
+
+// PathPaymentStrictSendResult is focus.AssertPathPaymentStrictSendResult,
+// stopping the test on failure.
+func PathPaymentStrictSendResult(t focus.TB, result focus.Value, opIndex int, wantDestAmount int64) {
+	t.Helper()
+	focus.AssertPathPaymentStrictSendResult(fatal(t), result, opIndex, wantDestAmount)
+}
+
+// PathPaymentStrictReceiveResult is
+// focus.AssertPathPaymentStrictReceiveResult, stopping the test on failure.
+func PathPaymentStrictReceiveResult(t focus.TB, result focus.Value, opIndex int, wantSendAmount int64) {
+	t.Helper()
+	focus.AssertPathPaymentStrictReceiveResult(fatal(t), result, opIndex, wantSendAmount)
+}
+
 // SorobanResources is focus.AssertSorobanResources, stopping the test on
 // failure.
 func SorobanResources(t focus.TB, envelope focus.Value, maxInstructions uint32, readBytes, writeBytes uint32) {
@@ -479,8 +535,24 @@ func SorobanResources(t focus.TB, envelope focus.Value, maxInstructions uint32, 
 	focus.AssertSorobanResources(fatal(t), envelope, maxInstructions, readBytes, writeBytes)
 }
 
+// SorobanAuthSignaturesValid is focus.AssertSorobanAuthSignaturesValid,
+// stopping the test on failure.
+func SorobanAuthSignaturesValid(t focus.TB, envelope focus.Value, networkPassphrase string, ledger uint32, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertSorobanAuthSignaturesValid(fatal(t), envelope, networkPassphrase, ledger, opts...)
+}
+
+// SEP10Challenge is focus.AssertSEP10Challenge, stopping the test on
+// failure.
+func SEP10Challenge(
+	t focus.TB, envelope focus.Value, serverAccount, homeDomain, networkPassphrase string, opts ...focus.SEP10Option,
+) {
+	t.Helper()
+	focus.AssertSEP10Challenge(fatal(t), envelope, serverAccount, homeDomain, networkPassphrase, opts...)
+}
+
 // InvokeHostFunctionArgs is focus.AssertInvokeHostFunctionArgs, stopping the test on failure.
-func InvokeHostFunctionArgs(t focus.TB, op xdr.Operation, wantContractID, wantFunction string, wantArgs []any, opts ...focus.Option) {
+func InvokeHostFunctionArgs(t focus.TB, op focus.Value, wantContractID, wantFunction string, wantArgs []any, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertInvokeHostFunctionArgs(fatal(t), op, wantContractID, wantFunction, wantArgs, opts...)
 }
@@ -493,7 +565,7 @@ func ResourceFee(t focus.TB, envelope focus.Value, wantFee int64) {
 
 // ContractDataDurability is focus.AssertContractDataDurability, stopping the
 // test on failure.
-func ContractDataDurability(t focus.TestingT, metaInput any, contractID string, key xdr.ScVal, wantDurability xdr.ContractDataDurability, opts ...focus.Option) {
+func ContractDataDurability(t focus.TB, metaInput focus.Value, contractID string, key focus.Value, wantDurability xdr.ContractDataDurability, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertContractDataDurability(fatal(t), metaInput, contractID, key, wantDurability, opts...)
 }
@@ -566,9 +638,16 @@ func ContractOwner(t focus.TB, meta focus.Value, contractID, wantOwner string) {
 
 // ContractInstanceOwner is focus.AssertContractInstanceOwner, stopping the test
 // on failure.
-func ContractInstanceOwner(t focus.TestingT, metaInput any, contractID, wantOwnerAddress string, opts ...focus.Option) {
+func ContractInstanceOwner(t focus.TB, metaInput focus.Value, contractID, wantOwnerAddress string, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertContractInstanceOwner(fatal(t), metaInput, contractID, wantOwnerAddress, opts...)
+}
+
+// ContractCreatedAt is focus.AssertContractCreatedAt, stopping the test on
+// failure.
+func ContractCreatedAt(t focus.TestingT, envelopeOrMeta focus.Value, wantAddress string, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertContractCreatedAt(fatal(t), envelopeOrMeta, wantAddress, opts...)
 }
 
 // ContractAuthValid is focus.AssertContractAuthValid, stopping the test on
@@ -624,16 +703,18 @@ func LedgerEntryState(t focus.TB, meta, key focus.Value, wantState focus.EntrySt
 }
 
 // BalanceChanged is focus.AssertBalanceChanged, stopping the test on failure.
-func BalanceChanged(t focus.TB, meta, account, asset focus.Value, delta int64) {
+func BalanceChanged(t focus.TB, meta, account, asset focus.Value, delta int64, opts ...focus.Option) {
 	t.Helper()
-	focus.AssertBalanceChanged(fatal(t), meta, account, asset, delta)
+	focus.AssertBalanceChanged(fatal(t), meta, account, asset, delta, opts...)
 }
 
 // BalanceChangeRange is focus.AssertBalanceChangeRange, stopping the test on
 // failure.
-func BalanceChangeRange(t focus.TB, meta, account, asset focus.Value, minDelta, maxDelta int64) {
+func BalanceChangeRange(
+	t focus.TB, meta, account, asset focus.Value, minDelta, maxDelta int64, opts ...focus.Option,
+) {
 	t.Helper()
-	focus.AssertBalanceChangeRange(fatal(t), meta, account, asset, minDelta, maxDelta)
+	focus.AssertBalanceChangeRange(fatal(t), meta, account, asset, minDelta, maxDelta, opts...)
 }
 
 // TrustlineModified is focus.AssertTrustlineModified, stopping the test on
@@ -657,14 +738,14 @@ func ThresholdsEqual(t focus.TB, meta, account, want focus.Value) {
 }
 
 // HashSigner is focus.AssertHashSigner, stopping the test on failure.
-func HashSigner(t focus.TestingT, opOrEntry any, hash [32]byte, wantWeight uint32, opts ...focus.Option) {
+func HashSigner(t focus.TB, opOrEntry focus.Value, hash [32]byte, wantWeight uint32, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertHashSigner(fatal(t), opOrEntry, hash, wantWeight, opts...)
 }
 
 // PreAuthTxSigner is focus.AssertPreAuthTxSigner, stopping the test on
 // failure.
-func PreAuthTxSigner(t focus.TestingT, opOrEntry any, txHash [32]byte, wantWeight uint32, opts ...focus.Option) {
+func PreAuthTxSigner(t focus.TB, opOrEntry focus.Value, txHash [32]byte, wantWeight uint32, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertPreAuthTxSigner(fatal(t), opOrEntry, txHash, wantWeight, opts...)
 }
@@ -729,7 +810,7 @@ func ClaimableBalanceRevoked(t focus.TB, meta, balanceID focus.Value) {
 
 // ClawbackClaimableBalanceMeta is focus.AssertClawbackClaimableBalanceMeta,
 // stopping the test on failure.
-func ClawbackClaimableBalanceMeta(t focus.TB, meta xdr.TransactionMeta, wantBalanceID xdr.ClaimableBalanceId, opts ...focus.Option) {
+func ClawbackClaimableBalanceMeta(t focus.TB, meta focus.Value, wantBalanceID focus.Value, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertClawbackClaimableBalanceMeta(fatal(t), meta, wantBalanceID, opts...)
 }
@@ -775,14 +856,14 @@ func ClaimableBalanceCreated(t focus.TB, meta, claimant focus.Value, amount int6
 
 // ClaimableBalanceID is focus.AssertClaimableBalanceID, stopping the test on
 // failure.
-func ClaimableBalanceID(t focus.TB, result xdr.OperationResult, wantID focus.Value, opts ...focus.Option) {
+func ClaimableBalanceID(t focus.TB, result focus.Value, wantID focus.Value, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertClaimableBalanceID(fatal(t), result, wantID, opts...)
 }
 
 // ContractWasmHash is focus.AssertContractWasmHash, stopping the test on
 // failure.
-func ContractWasmHash(t focus.TB, op xdr.Operation, wantHash [32]byte, opts ...focus.Option) {
+func ContractWasmHash(t focus.TB, op focus.Value, wantHash [32]byte, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertContractWasmHash(fatal(t), op, wantHash, opts...)
 }
@@ -836,8 +917,8 @@ func TradeExecuted(t focus.TB, value focus.Value, want focus.Trade) {
 
 // TradeVolume is focus.AssertTradeVolume, stopping the test on failure.
 func TradeVolume(
-	t focus.TestingT,
-	resultInput any,
+	t focus.TB,
+	resultInput focus.Value,
 	sellerAccount string,
 	soldAsset, boughtAsset string,
 	wantSoldAmount, wantBoughtAmount int64,
@@ -862,97 +943,97 @@ func FailureSnapshot(t focus.TB, name string, fn func(focus.TB), opts ...focus.S
 }
 
 // ClaimPredicateTree is focus.AssertClaimPredicateTree, stopping the test on failure.
-func ClaimPredicateTree(t focus.TestingT, opOrEntry any, claimantIndex int, wantPredicate xdr.ClaimPredicate, opts ...focus.Option) {
+func ClaimPredicateTree(t focus.TB, opOrEntry focus.Value, claimantIndex int, wantPredicate xdr.ClaimPredicate, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertClaimPredicateTree(fatal(t), opOrEntry, claimantIndex, wantPredicate, opts...)
 }
 
 // LiquidityPoolShares is focus.AssertLiquidityPoolShares, stopping the test on failure.
-func LiquidityPoolShares(t focus.TestingT, metaInput any, poolID string, wantShareDelta int64, opts ...focus.Option) {
+func LiquidityPoolShares(t focus.TB, metaInput focus.Value, poolID string, wantShareDelta int64, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertLiquidityPoolShares(fatal(t), metaInput, poolID, wantShareDelta, opts...)
 }
 
 // ContractPanicReason is focus.AssertContractPanicReason, stopping the test on failure.
-func ContractPanicReason(t focus.TestingT, resultOrMeta any, wantReason any, opts ...focus.Option) {
+func ContractPanicReason(t focus.TB, resultOrMeta focus.Value, wantReason any, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertContractPanicReason(fatal(t), resultOrMeta, wantReason, opts...)
 }
 
 // TrustlineFlags is focus.AssertTrustlineFlags, stopping the test on failure.
-func TrustlineFlags(t focus.TestingT, metaOrEntry any, account string, asset string, wantFlags uint32, opts ...focus.Option) {
+func TrustlineFlags(t focus.TB, metaOrEntry focus.Value, account string, asset string, wantFlags uint32, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertTrustlineFlags(fatal(t), metaOrEntry, account, asset, wantFlags, opts...)
 }
 
 // SetTrustLineFlags is focus.AssertSetTrustLineFlags, stopping the test on failure.
-func SetTrustLineFlags(t focus.TestingT, op xdr.Operation, wantTrustor string, wantAsset xdr.Asset, wantSet, wantClear uint32, opts ...focus.Option) {
+func SetTrustLineFlags(t focus.TB, op focus.Value, wantTrustor string, wantAsset xdr.Asset, wantSet, wantClear uint32, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertSetTrustLineFlags(fatal(t), op, wantTrustor, wantAsset, wantSet, wantClear, opts...)
 }
 
 // AccountFlags is focus.AssertAccountFlags, stopping the test on failure.
-func AccountFlags(t focus.TestingT, op xdr.Operation, wantSet, wantClear xdr.AccountFlags, opts ...focus.Option) {
+func AccountFlags(t focus.TB, op focus.Value, wantSet, wantClear xdr.AccountFlags, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertAccountFlags(fatal(t), op, wantSet, wantClear, opts...)
 }
 
 // ClawbackRevocation is focus.AssertClawbackRevocation, stopping the test on failure.
-func ClawbackRevocation(t focus.TestingT, metaInput any, fromAccount, asset string, wantClawbackAmount int64, opts ...focus.Option) {
+func ClawbackRevocation(t focus.TB, metaInput focus.Value, fromAccount, asset string, wantClawbackAmount int64, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertClawbackRevocation(fatal(t), metaInput, fromAccount, asset, wantClawbackAmount, opts...)
 }
 
 // FeeBumpInnerResultCode is focus.AssertFeeBumpInnerResultCode, stopping the test on failure.
-func FeeBumpInnerResultCode(t focus.TestingT, resultInput any, wantInnerCode string, opts ...focus.Option) {
+func FeeBumpInnerResultCode(t focus.TB, resultInput focus.Value, wantInnerCode string, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertFeeBumpInnerResultCode(fatal(t), resultInput, wantInnerCode, opts...)
 }
 
 // SponsorshipTransition is focus.AssertSponsorshipTransition, stopping the test on failure.
-func SponsorshipTransition(t focus.TestingT, metaInput any, targetKey string, wantPrevSponsor, wantNewSponsor string, opts ...focus.Option) {
+func SponsorshipTransition(t focus.TB, metaInput focus.Value, targetKey string, wantPrevSponsor, wantNewSponsor string, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertSponsorshipTransition(fatal(t), metaInput, targetKey, wantPrevSponsor, wantNewSponsor, opts...)
 }
 
 // RevokeSponsorship is focus.AssertRevokeSponsorship, stopping the test on failure.
-func RevokeSponsorship(t focus.TestingT, op xdr.Operation, wantType xdr.RevokeSponsorshipType, matcher func(xdr.RevokeSponsorshipOp) bool, opts ...focus.Option) {
+func RevokeSponsorship(t focus.TB, op focus.Value, wantType xdr.RevokeSponsorshipType, matcher func(xdr.RevokeSponsorshipOp) bool, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertRevokeSponsorship(fatal(t), op, wantType, matcher, opts...)
 }
 
 // RevokeAccountSponsorship is focus.AssertRevokeAccountSponsorship, stopping the test on failure.
-func RevokeAccountSponsorship(t focus.TestingT, op xdr.Operation, accountID string, opts ...focus.Option) {
+func RevokeAccountSponsorship(t focus.TB, op focus.Value, accountID string, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertRevokeAccountSponsorship(fatal(t), op, accountID, opts...)
 }
 
 // RevokeSignerSponsorship is focus.AssertRevokeSignerSponsorship, stopping the test on failure.
-func RevokeSignerSponsorship(t focus.TestingT, op xdr.Operation, accountID string, signerKey xdr.SignerKey, opts ...focus.Option) {
+func RevokeSignerSponsorship(t focus.TB, op focus.Value, accountID string, signerKey xdr.SignerKey, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertRevokeSignerSponsorship(fatal(t), op, accountID, signerKey, opts...)
 }
 
 // PassiveOffer is focus.AssertPassiveOffer, stopping the test on failure.
-func PassiveOffer(t focus.TestingT, opInput any, wantPassive bool, opts ...focus.Option) {
+func PassiveOffer(t focus.TB, opInput focus.Value, wantPassive bool, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertPassiveOffer(fatal(t), opInput, wantPassive, opts...)
 }
 
 // OfferPriceRatio is focus.AssertOfferPriceRatio, stopping the test on failure.
-func OfferPriceRatio(t focus.TestingT, opInput any, wantNumerator, wantDenominator int32, opts ...focus.Option) {
+func OfferPriceRatio(t focus.TB, opInput focus.Value, wantNumerator, wantDenominator int32, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertOfferPriceRatio(fatal(t), opInput, wantNumerator, wantDenominator, opts...)
 }
 
 // OperationsMatch is focus.AssertOperationsMatch, stopping the test on failure.
-func OperationsMatch(t focus.TestingT, envInput any, matchers ...focus.OpMatcher) {
+func OperationsMatch(t focus.TB, envInput focus.Value, matchers ...focus.OpMatcher) {
 	t.Helper()
 	focus.AssertOperationsMatch(fatal(t), envInput, matchers...)
 }
 
 // ContractLogMessage is focus.AssertContractLogMessage, stopping the test on failure.
-func ContractLogMessage(t focus.TestingT, metaInput any, pattern string, opts ...focus.Option) {
+func ContractLogMessage(t focus.TB, metaInput focus.Value, pattern string, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertContractLogMessage(fatal(t), metaInput, pattern, opts...)
 }
@@ -976,7 +1057,7 @@ func FootprintContains(t focus.TB, envelope focus.Value, readOnlyKeys, readWrite
 }
 
 // SignerWeight is focus.AssertSignerWeight, stopping the test on failure.
-func SignerWeight(t focus.TestingT, opOrEntry any, signerKey string, wantWeight uint32, opts ...focus.Option) {
+func SignerWeight(t focus.TB, opOrEntry focus.Value, signerKey string, wantWeight uint32, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertSignerWeight(fatal(t), opOrEntry, signerKey, wantWeight, opts...)
 }
@@ -984,7 +1065,7 @@ func SignerWeight(t focus.TestingT, opOrEntry any, signerKey string, wantWeight 
 // LiquidityPoolWithdraw is focus.AssertLiquidityPoolWithdraw, stopping the
 // test on failure.
 func LiquidityPoolWithdraw(
-	t focus.TB, op xdr.Operation, poolID xdr.PoolId, shares xdr.Int64, minA, minB xdr.Int64, opts ...focus.Option,
+	t focus.TB, op focus.Value, poolID focus.Value, shares xdr.Int64, minA, minB xdr.Int64, opts ...focus.Option,
 ) {
 	t.Helper()
 	focus.AssertLiquidityPoolWithdraw(fatal(t), op, poolID, shares, minA, minB, opts...)
@@ -992,22 +1073,22 @@ func LiquidityPoolWithdraw(
 
 // LedgerCloseMetaProtocol is focus.AssertLedgerCloseMetaProtocol, stopping
 // the test on failure.
-func LedgerCloseMetaProtocol(t focus.TB, meta xdr.LedgerCloseMeta, wantProtocol uint32, opts ...focus.Option) {
+func LedgerCloseMetaProtocol(t focus.TB, meta focus.Value, wantProtocol uint32, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertLedgerCloseMetaProtocol(fatal(t), meta, wantProtocol, opts...)
 }
 
 // LedgerCloseTime is focus.AssertLedgerCloseTime, stopping the test on
 // failure.
-func LedgerCloseTime(t focus.TB, meta xdr.LedgerCloseMeta, minUnix, maxUnix int64, opts ...focus.Option) {
+func LedgerCloseTime(t focus.TB, meta focus.Value, minUnix, maxUnix int64, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertLedgerCloseTime(fatal(t), meta, minUnix, maxUnix, opts...)
 }
 
 // AccountThresholds is focus.AssertAccountThresholds, stopping the test on failure.
 func AccountThresholds(
-	t focus.TestingT,
-	opOrEntry any,
+	t focus.TB,
+	opOrEntry focus.Value,
 	wantMasterWeight, wantLow, wantMed, wantHigh uint32,
 	opts ...focus.Option,
 ) {
@@ -1073,4 +1154,157 @@ func NoEntriesRestored(t focus.TB, meta focus.Value) {
 func RestoredTTL(t focus.TB, meta, key focus.Value, wantLiveUntil uint32) {
 	t.Helper()
 	focus.AssertRestoredTTL(fatal(t), meta, key, wantLiveUntil)
+}
+
+// SimulatedAuth is focus.AssertSimulatedAuth, stopping the test on failure.
+func SimulatedAuth(t focus.TB, sim focus.Value, expectedInvoker string, expectedCall focus.ContractCall) {
+	t.Helper()
+	focus.AssertSimulatedAuth(fatal(t), sim, expectedInvoker, expectedCall)
+}
+
+// SimulatedMinResourceFeeBelow is focus.AssertSimulatedMinResourceFeeBelow, stopping the test on failure.
+func SimulatedMinResourceFeeBelow(t focus.TB, sim focus.Value, stroops int64) {
+	t.Helper()
+	focus.AssertSimulatedMinResourceFeeBelow(fatal(t), sim, stroops)
+}
+
+// RestoreRequired is focus.AssertRestoreRequired, stopping the test on failure.
+func RestoreRequired(t focus.TB, sim focus.Value) {
+	t.Helper()
+	focus.AssertRestoreRequired(fatal(t), sim)
+}
+
+// NoRestoreRequired is focus.AssertNoRestoreRequired, stopping the test on failure.
+func NoRestoreRequired(t focus.TB, sim focus.Value) {
+	t.Helper()
+	focus.AssertNoRestoreRequired(fatal(t), sim)
+}
+
+// SimulatedWrites is focus.AssertSimulatedWrites, stopping the test on failure.
+func SimulatedWrites(t focus.TB, sim focus.Value, keys ...focus.Value) {
+	t.Helper()
+	focus.AssertSimulatedWrites(fatal(t), sim, keys...)
+}
+
+// EvictedKeys is focus.AssertEvictedKeys, stopping the test on failure.
+func EvictedKeys(t focus.TB, lcm focus.Value, want ...focus.Value) {
+	t.Helper()
+	focus.AssertEvictedKeys(fatal(t), lcm, want...)
+}
+
+// KeyEvicted is focus.AssertKeyEvicted, stopping the test on failure.
+func KeyEvicted(t focus.TB, lcm, key focus.Value) {
+	t.Helper()
+	focus.AssertKeyEvicted(fatal(t), lcm, key)
+}
+
+// LiveSorobanStateSize is focus.AssertLiveSorobanStateSize, stopping the test
+// on failure.
+func LiveSorobanStateSize(t focus.TB, lcm focus.Value, minimum, maximum uint64) {
+	t.Helper()
+	focus.AssertLiveSorobanStateSize(fatal(t), lcm, minimum, maximum)
+}
+
+// TransactionInLedger is focus.AssertTransactionInLedger, stopping the test on
+// failure.
+func TransactionInLedger(t focus.TB, lcm, txHash focus.Value) {
+	t.Helper()
+	focus.AssertTransactionInLedger(fatal(t), lcm, txHash)
+}
+
+// UpgradeApplied is focus.AssertUpgradeApplied, stopping the test on failure.
+func UpgradeApplied(t focus.TB, lcm, upgradeType focus.Value) {
+	t.Helper()
+	focus.AssertUpgradeApplied(fatal(t), lcm, upgradeType)
+}
+
+// ArchivedEntries is focus.AssertArchivedEntries, stopping the test on failure.
+func ArchivedEntries(t focus.TB, envelope focus.Value, wantKeys ...focus.Value) {
+	t.Helper()
+	focus.AssertArchivedEntries(fatal(t), envelope, wantKeys...)
+}
+
+// NoArchivedEntries is focus.AssertNoArchivedEntries, stopping the test on
+// failure.
+func NoArchivedEntries(t focus.TB, envelope focus.Value) {
+	t.Helper()
+	focus.AssertNoArchivedEntries(fatal(t), envelope)
+}
+
+// AccountMerge is focus.AssertAccountMerge, stopping the test on failure.
+func AccountMerge(t focus.TB, envelope, result focus.Value, opIndex int, wantDest string, wantSourceBalance int64) {
+	t.Helper()
+	focus.AssertAccountMerge(fatal(t), envelope, result, opIndex, wantDest, wantSourceBalance)
+}
+
+// AccountMergeFailed is focus.AssertAccountMergeFailed, stopping the test on failure.
+func AccountMergeFailed(t focus.TB, result focus.Value, opIndex int, want string) {
+	t.Helper()
+	focus.AssertAccountMergeFailed(fatal(t), result, opIndex, want)
+}
+
+// AccountMergeMeta is focus.AssertAccountMergeMeta, stopping the test on failure.
+func AccountMergeMeta(t focus.TB, meta, account focus.Value) {
+	t.Helper()
+	focus.AssertAccountMergeMeta(fatal(t), meta, account)
+}
+
+// BumpSequence is focus.AssertBumpSequence, stopping the test on failure.
+func BumpSequence(t focus.TB, envelope, result focus.Value, opIndex int, wantBumpTo int64, wantCode string) {
+	t.Helper()
+	focus.AssertBumpSequence(fatal(t), envelope, result, opIndex, wantBumpTo, wantCode)
+}
+
+// BumpSequenceMeta is focus.AssertBumpSequenceMeta, stopping the test on failure.
+func BumpSequenceMeta(t focus.TB, meta, account focus.Value, wantSeq int64) {
+	t.Helper()
+	focus.AssertBumpSequenceMeta(fatal(t), meta, account, wantSeq)
+}
+
+// OperationFailedOrSucceeded is focus.AssertOperationFailedOrSucceeded, stopping the test on failure.
+func OperationFailedOrSucceeded(t focus.TB, result focus.Value, opIndex int, wantCode string) {
+	t.Helper()
+	focus.AssertOperationFailedOrSucceeded(fatal(t), result, opIndex, wantCode)
+}
+
+// LedgerUpgrades is focus.AssertLedgerUpgrades, stopping the test on failure.
+func LedgerUpgrades(t focus.TB, meta xdr.LedgerCloseMeta, want ...focus.Upgrade) {
+	t.Helper()
+	focus.AssertLedgerUpgrades(fatal(t), meta, want...)
+}
+
+// LedgerUpgradesUnordered is focus.AssertLedgerUpgradesUnordered, stopping the test on failure.
+func LedgerUpgradesUnordered(t focus.TB, meta xdr.LedgerCloseMeta, want ...focus.Upgrade) {
+	t.Helper()
+	focus.AssertLedgerUpgradesUnordered(fatal(t), meta, want...)
+}
+
+// LedgerUpgradeVersion is focus.AssertLedgerUpgradeVersion, stopping the test on failure.
+func LedgerUpgradeVersion(t focus.TB, meta xdr.LedgerCloseMeta, wantVersion uint32) {
+	t.Helper()
+	focus.AssertLedgerUpgradeVersion(fatal(t), meta, wantVersion)
+}
+
+// LedgerUpgradeBaseFee is focus.AssertLedgerUpgradeBaseFee, stopping the test on failure.
+func LedgerUpgradeBaseFee(t focus.TB, meta xdr.LedgerCloseMeta, wantBaseFee uint32) {
+	t.Helper()
+	focus.AssertLedgerUpgradeBaseFee(fatal(t), meta, wantBaseFee)
+}
+
+// LedgerUpgradeBaseReserve is focus.AssertLedgerUpgradeBaseReserve, stopping the test on failure.
+func LedgerUpgradeBaseReserve(t focus.TB, meta xdr.LedgerCloseMeta, wantBaseReserve uint32) {
+	t.Helper()
+	focus.AssertLedgerUpgradeBaseReserve(fatal(t), meta, wantBaseReserve)
+}
+
+// LedgerUpgradeConfig is focus.AssertLedgerUpgradeConfig, stopping the test on failure.
+func LedgerUpgradeConfig(t focus.TB, meta xdr.LedgerCloseMeta, wantKey xdr.ConfigUpgradeSetKey) {
+	t.Helper()
+	focus.AssertLedgerUpgradeConfig(fatal(t), meta, wantKey)
+}
+
+// SetOptions is focus.AssertSetOptions, stopping the test on failure.
+func SetOptions(t focus.TestingT, opOrEntry any, want focus.SetOptionsWant, opts ...focus.Option) {
+	t.Helper()
+	focus.AssertSetOptions(fatal(t), opOrEntry, want, opts...)
 }

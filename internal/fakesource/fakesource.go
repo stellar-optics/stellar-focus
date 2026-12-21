@@ -39,6 +39,10 @@ type Source struct {
 	// Calls counts fetches, so tests can assert nothing was fetched when
 	// nothing should have been.
 	Calls int
+	// LastSimulateRequest is the request SimulateTransaction most recently
+	// received, so a test can assert on fields like AuthMode or
+	// ResourceConfig that the response itself does not echo back.
+	LastSimulateRequest protocol.SimulateTransactionRequest
 
 	network  string
 	endpoint string
@@ -163,6 +167,7 @@ func (s *Source) SimulateTransaction(
 	req protocol.SimulateTransactionRequest,
 ) (*protocol.SimulateTransactionResponse, error) {
 	s.Calls++
+	s.LastSimulateRequest = req
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -174,4 +179,19 @@ func (s *Source) SimulateTransaction(
 		return nil, fmt.Errorf("no simulation is canned for that envelope")
 	}
 	return resp, nil
+}
+
+// Events implements capture.EventSource.
+func (s *Source) Events(ctx context.Context, filter protocol.EventFilter, startLedger, endLedger uint32) ([]capture.EventRecord, error) {
+	s.mu.Lock()
+	s.Calls++
+	s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.Err != nil {
+		return nil, s.Err
+	}
+	// return empty by default; tests can populate by overriding via embedding not needed.
+	return nil, nil
 }

@@ -37,9 +37,55 @@ type config struct {
 	// label names the step or scenario an assertion belongs to. When set, it
 	// is shown beside the assertion name in every failure message.
 	label string
-	// networkPassphrase identifies the Stellar network for offline SAC
-	// contract ID derivation in CAP-67 asset event assertions.
+	// networkPassphrase identifies the Stellar network for offline contract
+	// ID derivation: SACs in CAP-67 asset events, and deployed contracts.
 	networkPassphrase string
+	// durability is the storage a contract data assertion reads; nil means
+	// persistent. See WithDurability.
+	durability *xdr.ContractDataDurability
+	// instanceStorage makes a contract data assertion read the contract
+	// instance's storage map. See InInstanceStorage.
+	instanceStorage bool
+	// spec is a contract's specification, used to name the fields of stored
+	// values. See WithSpec.
+	spec []xdr.ScSpecEntry
+	// skipSorobanAuthExpiration, when set, tells
+	// AssertSorobanAuthSignaturesValid not to fail an entry whose
+	// SignatureExpirationLedger has already passed.
+	skipSorobanAuthExpiration bool
+	// includeFees overrides whether fee-phase ledger changes are counted for a
+	// TransactionResultMeta input. Nil means the default, which is to include
+	// them.
+	includeFees *bool
+}
+
+// feesIncluded reports whether fee-phase changes should be read from a meta.
+func (c *config) feesIncluded(resultMeta bool) bool {
+	if !resultMeta {
+		return false
+	}
+	if c.includeFees == nil {
+		return true
+	}
+	return *c.includeFees
+}
+
+// IncludeFees includes the fee-phase ledger changes a TransactionResultMeta
+// records.
+func IncludeFees() Option {
+	return func(c *config) {
+		include := true
+		c.includeFees = &include
+	}
+}
+
+// ExcludeFees ignores the fee-phase ledger changes a TransactionResultMeta
+// records, leaving only the apply phase.
+func ExcludeFees() Option {
+	return func(c *config) {
+		include := false
+		c.includeFees = &include
+	}
 }
 
 type normalizer struct {
@@ -169,6 +215,19 @@ func IgnoreSorobanAuth() Option {
 	)
 }
 
+// WithIgnoreSorobanAuthExpiration tells AssertSorobanAuthSignaturesValid to
+// skip the SignatureExpirationLedger check on every entry, while still
+// verifying the cryptographic signature and its network binding.
+//
+// A fixture captured against a live network records the ledger the
+// authorization was valid through at capture time. Replayed later, that
+// ledger has typically long since passed, which is expected for an offline
+// capture and not a sign that the signature itself is wrong. Pass this
+// option when asserting on such a capture.
+func WithIgnoreSorobanAuthExpiration() Option {
+	return func(c *config) { c.skipSorobanAuthExpiration = true }
+}
+
 // WithLabel names the step or scenario an assertion belongs to, so a failure
 // inside a loop, a sub-test or a multi-step integration flow says which one
 // failed:
@@ -184,7 +243,8 @@ func WithLabel(label string) Option {
 // WithNetworkPassphrase supplies the Stellar network passphrase so assertions
 // that need offline contract ID resolution (such as CAP-67 asset event SAC
 // checks) can derive the expected Stellar Asset Contract ID without network
-// access.
+// access. AssertContractCreatedAt needs it for the same reason: the address an
+// envelope deploys to depends on the network.
 func WithNetworkPassphrase(passphrase string) Option {
 	return func(c *config) { c.networkPassphrase = passphrase }
 }
@@ -295,6 +355,10 @@ func NormalizeAddress(mapping map[string]string) Option {
 			"**.Account",
 			"**.AccountId",
 			"**.ContractID",
+			// An ScAddress is rendered as its strkey where it stands, so a
+			// contract address is matched at the field that holds it.
+			"**.ContractAddress",
+			"**.Address",
 		} {
 			NormalizePath(pattern, normalize)(c)
 		}
@@ -860,8 +924,8 @@ func (c *config) unusedIgnores(changes []lens.Change) []string {
 // is violated or thresholds mismatch, it fails with a detailed diff showing
 // expected vs actual thresholds.
 func AssertAccountThresholds(
-	t TestingT,
-	opOrEntry any,
+	t TB,
+	opOrEntry Value,
 	wantMasterWeight, wantLow, wantMed, wantHigh uint32,
 	opts ...Option,
 ) bool {

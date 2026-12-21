@@ -35,7 +35,7 @@ func wasmWithSpec(t *testing.T, entries []xdr.ScSpecEntry) []byte {
 		payload = append(payload, raw...)
 	}
 
-	name := []byte("contractspec")
+	name := []byte("contractspecv0")
 	content := append([]byte{byte(len(name))}, name...)
 	content = append(content, payload...)
 

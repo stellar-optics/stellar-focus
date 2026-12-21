@@ -47,6 +47,7 @@ func AssertAs(t focus.TB, typeName, name string, actual focus.Value, opts ...gol
 // the same comparison; the difference is that a failure ends the test
 // rather than being reported and stepped over.
 type Golden struct {
+	t focus.TB
 	g *golden.Golden
 }
 
@@ -58,7 +59,7 @@ type Golden struct {
 // The options are the ones from pkg/golden, and the diagnostic is the one
 // golden.Golden.Assert reports.
 func New(t focus.TB, opts ...golden.Opt) *Golden {
-	return &Golden{g: golden.New(t, opts...)}
+	return &Golden{t: t, g: golden.New(t, opts...)}
 }
 
 // Assert is golden.Golden.Assert, stopping the test on failure.
@@ -67,6 +68,34 @@ func New(t focus.TB, opts ...golden.Opt) *Golden {
 // know can ask; the test has already been told.
 func (g *Golden) Assert(name string, actual focus.Value) bool {
 	return g.g.Require(name, actual)
+}
+
+// AssertAll is golden.Golden.AssertAll, stopping the test when any case
+// failed.
+//
+// Every case is still compared and reported — the table summary and each
+// case's diff, exactly as AssertAll gives them — before the test stops, so
+// one run shows every fixture that drifted.
+func (g *Golden) AssertAll(cases []golden.Case) bool {
+	g.t.Helper()
+	return g.stopUnless(g.g.AssertAll(cases))
+}
+
+// AssertAllParallel is golden.Golden.AssertAllParallel, stopping the test
+// when any case failed, after every case has been compared and reported.
+func (g *Golden) AssertAllParallel(cases []golden.Case) bool {
+	g.t.Helper()
+	return g.stopUnless(g.g.AssertAllParallel(cases))
+}
+
+// stopUnless ends the test when ok is false. The failures themselves have
+// already been reported, so the fatal message only says why the test stops.
+func (g *Golden) stopUnless(ok bool) bool {
+	g.t.Helper()
+	if !ok {
+		g.t.Fatalf("golden: stopping the test because the table above has failures")
+	}
+	return ok
 }
 
 // Path returns the file a given name maps to, as golden.Golden.Path does.

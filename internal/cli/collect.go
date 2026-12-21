@@ -29,12 +29,14 @@ import (
 // The library can store a fixture in three formats, so all three are
 // recognised here: a verify run should not skip a fixture because it was
 // written in YAML rather than JSON. The .yml spelling is accepted too,
-// because the package reads it as YAML.
+// because the package reads it as YAML. A gzipped or zstd-compressed fixture
+// is recognised by the name beneath its .gz or .zst, as golden.Load reads it.
 var fixtureSuffixes = []string{
 	golden.JSON.DefaultSuffix(),
 	golden.YAML.DefaultSuffix(),
 	golden.Text.DefaultSuffix(),
 	".golden.yml",
+	"simulation.json",
 }
 
 // collectFixtures expands files, directories and patterns into the list of
@@ -114,8 +116,13 @@ func walkFixtures(dir string) ([]string, error) {
 // directories as well as the ones directly below. Any other pattern is
 // matched one directory at a time, which is what filepath.Glob does.
 func globFixtures(pattern string) ([]string, error) {
+	// Patterns are matched against slash-separated paths, so a pattern written
+	// with Windows separators means the same thing on every platform.
+	pattern = strings.ReplaceAll(pattern, "\\", "/")
 	if !strings.Contains(pattern, "**") {
-		matches, err := filepath.Glob(pattern)
+		// filepath.Glob works in the host's separator, so the normalized
+		// pattern goes back to it here.
+		matches, err := filepath.Glob(filepath.FromSlash(pattern))
 		if err != nil {
 			return nil, fmt.Errorf("scanning %s: %w", pattern, err)
 		}
@@ -181,6 +188,7 @@ func fixtureFiles(paths []string) []string {
 
 // isFixtureName reports whether a file name is one of the fixture names.
 func isFixtureName(name string) bool {
+	name = golden.TrimCompressionSuffix(name)
 	for _, suffix := range fixtureSuffixes {
 		if strings.HasSuffix(name, suffix) {
 			return true

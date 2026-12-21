@@ -40,7 +40,7 @@ func Pretty(v Value) string {
 	if err != nil {
 		return fmt.Sprintf("(invalid: %v)", err)
 	}
-	return formatNode(decoded.Node, 0, true, decoded.Type)
+	return withArchivedIndices(formatNode(decoded.Node, 0, true, decoded.Type), decoded)
 }
 
 // PrettyAs formats an XDR value decoded as the named type.
@@ -54,7 +54,7 @@ func PrettyAs(typeName string, v Value) string {
 	if err != nil {
 		return fmt.Sprintf("(invalid: %v)", err)
 	}
-	return formatNode(decoded.Node, 0, true, decoded.Type)
+	return withArchivedIndices(formatNode(decoded.Node, 0, true, decoded.Type), decoded)
 }
 
 // formatNode recursively formats a lens Node tree.

@@ -273,7 +273,7 @@ func AssertClaimableBalanceRevoked(t TB, meta Value, balanceID Value) bool {
 // If the clawback reduced the balance to zero and removed the trustline, it confirms the
 // trustline entry transition was deleted (StateDeleted).
 // Amounts are provided and reported in stroops and formatted units.
-func AssertClawbackRevocation(t TestingT, metaInput any, fromAccount, asset string, wantClawbackAmount int64, opts ...Option) bool {
+func AssertClawbackRevocation(t TB, metaInput Value, fromAccount, asset string, wantClawbackAmount int64, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertClawbackRevocation"
 	_ = newConfig(opts...)

@@ -269,7 +269,7 @@ func describeEntryChanges(changes []ledgerChange, keyID string) string {
 //
 // An empty string or "none" for wantPrevSponsor asserts that the entry was previously unsponsored.
 // An empty string or "none" for wantNewSponsor asserts that the entry's sponsorship was revoked (now unsponsored).
-func AssertSponsorshipTransition(t TestingT, metaInput any, targetKey string, wantPrevSponsor, wantNewSponsor string, opts ...Option) bool {
+func AssertSponsorshipTransition(t TB, metaInput Value, targetKey string, wantPrevSponsor, wantNewSponsor string, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertSponsorshipTransition"
 	_ = newConfig(opts...)
@@ -387,19 +387,23 @@ func AssertSponsorshipTransition(t TestingT, metaInput any, targetKey string, wa
 // AssertRevokeSponsorship checks the type and target of a revoke-sponsorship
 // operation. A nil matcher checks only the operation type.
 func AssertRevokeSponsorship(
-	t TestingT, op xdr.Operation, wantType xdr.RevokeSponsorshipType,
+	t TB, op Value, wantType xdr.RevokeSponsorshipType,
 	matcher func(xdr.RevokeSponsorshipOp) bool, opts ...Option,
 ) bool {
 	t.Helper()
 	const assertion = "AssertRevokeSponsorship"
-	_ = newConfig(opts...)
-
-	if op.Body.Type != xdr.OperationTypeRevokeSponsorship || op.Body.RevokeSponsorshipOp == nil {
-		t.Errorf("%s: expected sponsorship type %s, got operation %s (sponsorship type unavailable)",
-			assertion, revokeSponsorshipTypeName(wantType), operationTypeName(op.Body.Type))
+	operation, decoded := operationFrom(t, assertion, op)
+	if !decoded {
 		return false
 	}
-	actual := *op.Body.RevokeSponsorshipOp
+	_ = newConfig(opts...)
+
+	if operation.Body.Type != xdr.OperationTypeRevokeSponsorship || operation.Body.RevokeSponsorshipOp == nil {
+		t.Errorf("%s: expected sponsorship type %s, got operation %s (sponsorship type unavailable)",
+			assertion, revokeSponsorshipTypeName(wantType), operationTypeName(operation.Body.Type))
+		return false
+	}
+	actual := *operation.Body.RevokeSponsorshipOp
 	if actual.Type != wantType {
 		t.Errorf("%s: sponsorship type is %s, want %s",
 			assertion, revokeSponsorshipTypeName(actual.Type), revokeSponsorshipTypeName(wantType))
@@ -415,7 +419,7 @@ func AssertRevokeSponsorship(
 
 // AssertRevokeAccountSponsorship checks that an operation revokes sponsorship
 // for accountID.
-func AssertRevokeAccountSponsorship(t TestingT, op xdr.Operation, accountID string, opts ...Option) bool {
+func AssertRevokeAccountSponsorship(t TB, op Value, accountID string, opts ...Option) bool {
 	t.Helper()
 	account, err := xdr.AddressToAccountId(accountID)
 	if err != nil {
@@ -436,7 +440,7 @@ func AssertRevokeAccountSponsorship(t TestingT, op xdr.Operation, accountID stri
 // AssertRevokeSignerSponsorship checks that an operation revokes sponsorship
 // for the account's signer key.
 func AssertRevokeSignerSponsorship(
-	t TestingT, op xdr.Operation, accountID string, signerKey xdr.SignerKey, opts ...Option,
+	t TB, op Value, accountID string, signerKey xdr.SignerKey, opts ...Option,
 ) bool {
 	t.Helper()
 	account, err := xdr.AddressToAccountId(accountID)

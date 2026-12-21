@@ -8,6 +8,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,9 +22,11 @@ import (
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 	lensformat "github.com/stellar-optics/stellar-xdr-lens/pkg/lens/format"
+	protocol "github.com/stellar/go-stellar-sdk/protocols/rpc"
 
 	"github.com/stellar-optics/stellar-focus/pkg/capture"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
+	"github.com/stellar-optics/stellar-focus/pkg/simulate"
 )
 
 // defaultVerifyDir is what `focus verify` checks when given no paths.
@@ -82,6 +85,9 @@ type VerifyReport struct {
 	// out. A narrowed run reports them so that a run which checked nothing
 	// cannot be read as a run that found nothing wrong.
 	Filtered int `json:"filtered"`
+	// Updated is the number of drifted fixtures --update re-captured and
+	// rewrote — or, with --dry-run, would rewrite.
+	Updated int `json:"updated,omitempty"`
 	// Error explains why the run did not succeed: at least one fixture
 	// drifted, or the check could not be completed. It is empty when every
 	// fixture that could be checked still matches.
@@ -106,6 +112,11 @@ type VerifyItemResult struct {
 	// DiffPaths names the fields that changed, in the order lens reports
 	// them.
 	DiffPaths []string `json:"diff_paths,omitempty"`
+	// Updated reports that --update re-captured and rewrote this fixture,
+	// or with --dry-run would have.
+	Updated bool `json:"updated,omitempty"`
+	// UpdateError explains why --update could not rewrite this fixture.
+	UpdateError string `json:"update_error,omitempty"`
 	// Diffs describes each of those differences: the field, the kind of
 	// change, and the value on each side. It is the machine-readable form
 	// of the lines the terminal diff prints, so a pipeline can quote what
@@ -141,8 +152,8 @@ func newVerifyCmd(cfg *config, stdout, stderr io.Writer) *cobra.Command {
 		Long: `Re-fetch each fixture from the network and report any that no longer match.
 
 Only fixtures carrying capture provenance can be checked; hand-written ones,
-and ones captured with --sanitize are skipped and reported as such rather
-than silently passing. Fixtures must have valid provenance (network, ledger, and transaction hash) to be re-fetched from the archive or history.
+ones captured with --sanitize, and negative fixtures written by focus mutate
+are skipped and reported as such rather than silently passing. Fixtures must have valid provenance (network, ledger, and transaction hash) to be re-fetched from the archive or history.
 
 Paths may be files, directories or patterns. A directory is searched all the
 way down, so fixtures kept in subdirectories are checked too; a pattern is
@@ -157,7 +168,9 @@ every commit, so a run can be narrowed:
 
   --since <duration|RFC3339>   only check fixtures captured after a threshold
   --filter <pattern>           only check fixtures matching a glob or a
-                               metadata selector such as network:testnet
+                               metadata selector such as network:testnet.
+                               A glob may use / or \ as its separator on any
+                               platform, and ** reaches across directories
   --drifted-only               only re-check fixtures that previously drifted
                                or could not be checked
   --include-local              also verify fixtures captured from a local
@@ -191,9 +204,22 @@ Actions workflow commands (::error file=...::message) so they annotate the
 pull request. When GITHUB_STEP_SUMMARY is set, a Markdown summary table is
 appended to it in every format unless --no-summary is given.
 
+When a drift is legitimate, --update re-captures each drifted fixture from
+its provenance and rewrites it in place. The rewrite keeps the fixture's
+file format and compression, its description and its network, and masks it
+the way the original capture did: an anonymized fixture stays anonymized and
+a sanitized one stays sanitized. Under --update, anonymized and sanitized
+fixtures are compared with a re-capture masked the same way instead of being
+skipped. A fixture with no provenance, or bound to a different network
+passphrase from the source, is refused and listed. Each rewrite prints a
+unified diff of the fixture's decoded section. --update --dry-run prints the
+same and writes nothing. --since, --filter and --drifted-only narrow what
+--update touches exactly as they narrow the check.
+
 Exit status is 0 when every checked fixture still matches, 2 when at least one
 has drifted, and 1 when a fixture could not be checked at all. The exit
-status is the same in every format.`,
+status is the same in every format. A fixture --update rewrote no longer
+counts as drifted; under --dry-run it still does.`,
 		Example: `  focus verify
   focus verify testdata/ --network mainnet
   focus verify 'testdata/**/*.golden.json'
@@ -207,7 +233,9 @@ status is the same in every format.`,
   focus verify testdata/ --format junit --output focus-junit.xml
   focus verify testdata/ --format tap --output focus.tap
   focus verify testdata/ --format github
-  focus verify testdata/ --no-summary`,
+  focus verify testdata/ --no-summary
+  focus verify testdata/ --update --dry-run
+  focus verify testdata/ --update --filter 'envelope*'`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validVerifyFormat(format); err != nil {
 				return err
@@ -215,43 +243,13 @@ status is the same in every format.`,
 			if output != "" && format == formatText {
 				return usageErrorf("--output needs --format json, junit or tap")
 			}
+			if cfg.updateDryRun() && !cfg.update() {
+				return usageErrorf("--dry-run only applies with --update")
+			}
 
 			machine := format != formatText
 			report, runErr := verifyFixtures(cmd, cfg, stdout, stderr, args, machine)
-
-			w := stdout
-			if output != "" {
-				file, err := os.Create(output)
-				if err != nil {
-					return failureErrorf("writing %s: %v", output, err)
-				}
-				defer file.Close()
-				w = file
-			}
-
-			var writeErr error
-			switch format {
-			case formatJSON:
-				if runErr != nil {
-					report.Error = runErr.Error()
-				}
-				writeErr = writeVerifyReport(w, report)
-			case formatJUnit:
-				writeErr = writeJUnit(w, report)
-			case formatTAP:
-				writeErr = writeTAP(w, report)
-			case formatGitHub:
-				writeErr = writeGitHub(w, report)
-			}
-			if writeErr != nil {
-				return writeErr
-			}
-			if !noSummary {
-				if summaryErr := appendStepSummary(report); summaryErr != nil {
-					return failureErrorf("writing the step summary: %v", summaryErr)
-				}
-			}
-			return runErr
+			return emitVerifyReport(format, output, noSummary, stdout, report, runErr)
 		},
 	}
 
@@ -264,6 +262,55 @@ status is the same in every format.`,
 		"do not append a Markdown summary to GITHUB_STEP_SUMMARY")
 
 	return cmd
+}
+
+// emitVerifyReport renders a report in a machine format, to stdout or to
+// output, appends the GitHub step summary unless noSummary is set, and
+// returns the run's own error so the exit status is the same in every
+// format. The text format was printed as the run went, so it writes no
+// report here.
+func emitVerifyReport(
+	format, output string,
+	noSummary bool,
+	stdout io.Writer,
+	report *VerifyReport,
+	runErr error,
+) error {
+	if format != formatText {
+		w := stdout
+		if output != "" {
+			file, err := os.Create(output)
+			if err != nil {
+				return failureErrorf("writing %s: %v", output, err)
+			}
+			defer file.Close()
+			w = file
+		}
+
+		var writeErr error
+		switch format {
+		case formatJSON:
+			if runErr != nil {
+				report.Error = runErr.Error()
+			}
+			writeErr = writeVerifyReport(w, report)
+		case formatJUnit:
+			writeErr = writeJUnit(w, report)
+		case formatTAP:
+			writeErr = writeTAP(w, report)
+		case formatGitHub:
+			writeErr = writeGitHub(w, report)
+		}
+		if writeErr != nil {
+			return writeErr
+		}
+	}
+	if !noSummary {
+		if summaryErr := appendStepSummary(report); summaryErr != nil {
+			return failureErrorf("writing the step summary: %v", summaryErr)
+		}
+	}
+	return runErr
 }
 
 // validVerifyFormat rejects an output format the command does not have.
@@ -293,6 +340,9 @@ type fixtureCheck struct {
 	// fixtures and ones skipped because their last check matched are not
 	// counted, everything else is.
 	counted bool
+	// recaptured is, under --update, the faithful re-capture of a drifted
+	// fixture, ready to be written in its place.
+	recaptured *capture.Record
 }
 
 // verifyFixtures checks every fixture and reports what it found.
@@ -342,14 +392,57 @@ func verifyFixtures(
 
 	checks := make([]fixtureCheck, len(paths))
 	verifyFixtureSet(cmd, cfg, src, cache, filter, since, stdout, stderr, paths, checks, cfg.concurrency())
+	checks = append(checks, bundleGaps(args, stderr)...)
 
-	var checked, matched, drifted, skipped, errored, filtered int
-	for _, ch := range checks {
+	return reportChecks(cfg, src, cache, checks, machine, stdout, stderr, report)
+}
+
+// reportChecks prints the checks in order, applies --update, counts the
+// outcomes into report, saves the cache and returns the run's error: a
+// failure when any fixture could not be checked, drift when any drifted.
+func reportChecks(
+	cfg *config,
+	src capture.Source,
+	cache *verifyCache,
+	checks []fixtureCheck,
+	machine bool,
+	stdout, stderr io.Writer,
+	report *VerifyReport,
+) (*VerifyReport, error) {
+	var checked, matched, drifted, skipped, errored, filtered, updated int
+	var refused []string
+	for i := range checks {
+		ch := &checks[i]
 		if !machine {
 			fmt.Fprint(ch.target, ch.line)
 			if ch.diff != "" {
 				fmt.Fprint(stderr, ch.diff)
 			}
+		}
+
+		var rewritten *golden.Fixture
+		if cfg.update() && ch.recaptured != nil {
+			fixture, diff, err := updateFixture(src, ch.item.Path, ch.fixture, *ch.recaptured, cfg.updateDryRun())
+			switch {
+			case err != nil:
+				ch.item.UpdateError = err.Error()
+			default:
+				ch.item.Updated = true
+				ch.item.UpdateError = ""
+				updated++
+				rewritten = fixture
+				if !machine {
+					verb := "updated"
+					if cfg.updateDryRun() {
+						verb = "would update"
+					}
+					fmt.Fprintf(stdout, "%-40s %s from %s\n", ch.item.Path, verb, ch.fixture.Captured.TxHash)
+					fmt.Fprint(stdout, diff)
+				}
+			}
+		}
+		if cfg.update() && ch.item.UpdateError != "" {
+			refused = append(refused, fmt.Sprintf("%s: %s", ch.item.Path, ch.item.UpdateError))
 		}
 
 		switch ch.item.Status {
@@ -358,7 +451,11 @@ func verifyFixtures(
 			cache.record(ch.item.Path, ch.fixture, outcomeOK)
 		case statusDrifted:
 			drifted++
-			cache.record(ch.item.Path, ch.fixture, outcomeDrifted)
+			if rewritten != nil && !cfg.updateDryRun() {
+				cache.record(ch.item.Path, rewritten, outcomeOK)
+			} else {
+				cache.record(ch.item.Path, ch.fixture, outcomeDrifted)
+			}
 		case statusErrored:
 			errored++
 			cache.record(ch.item.Path, ch.fixture, outcomeErrored)
@@ -388,6 +485,7 @@ func verifyFixtures(
 	report.Skipped = skipped
 	report.Errored = errored
 	report.Filtered = filtered
+	report.Updated = updated
 
 	if !machine {
 		fmt.Fprintf(stdout, "\n%d checked: %d ok, %d drifted, %d skipped",
@@ -398,14 +496,33 @@ func verifyFixtures(
 		if filtered > 0 {
 			fmt.Fprintf(stdout, ", %d filtered", filtered)
 		}
+		if cfg.update() {
+			if cfg.updateDryRun() {
+				fmt.Fprintf(stdout, ", %d would be updated", updated)
+			} else {
+				fmt.Fprintf(stdout, ", %d updated", updated)
+			}
+		}
 		fmt.Fprintln(stdout)
+		if len(refused) > 0 {
+			fmt.Fprintf(stdout, "\nnot updated:\n")
+			for _, line := range refused {
+				fmt.Fprintf(stdout, "  %s\n", line)
+			}
+		}
 	}
 
 	if errored > 0 {
 		return report, failureErrorf("%d fixture(s) could not be checked", errored)
 	}
-	if drifted > 0 {
-		return report, driftErrorf("%d fixture(s) no longer match the chain", drifted)
+	// A drifted fixture --update rewrote no longer drifts; a dry run leaves
+	// every one of them as it was.
+	remaining := drifted
+	if cfg.update() && !cfg.updateDryRun() {
+		remaining -= updated
+	}
+	if remaining > 0 {
+		return report, driftErrorf("%d fixture(s) no longer match the chain", remaining)
 	}
 	return report, nil
 }
@@ -413,6 +530,115 @@ func verifyFixtures(
 // checkFixture checks one fixture and buffers its rendering, without writing
 // to the terminal. Fixtures checked concurrently only touch their own
 // fixtureCheck, so nothing here needs a lock.
+func isSimulationCapturePath(path string) bool {
+	return strings.HasSuffix(path, "simulation.json")
+}
+
+func checkSimulationCapture(cmd *cobra.Command, cfg *config, src capture.Source, stdout, stderr io.Writer, path string) fixtureCheck {
+	ch := fixtureCheck{item: VerifyItemResult{Path: path, Type: "Simulation"}}
+	simCap, err := capture.LoadCaptureSimulation(path)
+	if err != nil {
+		ch.item.Status = statusErrored
+		ch.item.Error = err.Error()
+		ch.line = fmt.Sprintf("%-40s ERROR   %v\n", path, err)
+		ch.target = stderr
+		ch.counted = true
+		return ch
+	}
+	simSrc, ok := src.(simulate.Source)
+	if !ok || simCap.Request == nil {
+		ch.item.Status = statusSkipped
+		ch.item.Error = "source cannot re-simulate this fixture"
+		ch.line = fmt.Sprintf("%-40s SKIP    source cannot re-simulate this fixture\n", path)
+		ch.target = stdout
+		ch.counted = true
+		return ch
+	}
+	// baseline from captured response
+	baseline, err := simulate.Simulate(cmd.Context(), &fixedSimulationSource{resp: simCap.Resp}, simCap.Request.Transaction)
+	// fixed source returns rejection as result; Simulate only errors on decode/network issues
+	if err != nil {
+		ch.item.Status = statusErrored
+		ch.item.Error = err.Error()
+		ch.line = fmt.Sprintf("%-40s ERROR   %v\n", path, err)
+		ch.target = stderr
+		ch.counted = true
+		return ch
+	}
+	current, err := simulate.Simulate(cmd.Context(), simSrc, simCap.Request.Transaction)
+	if err != nil {
+		ch.item.Status = statusErrored
+		ch.item.Error = err.Error()
+		ch.line = fmt.Sprintf("%-40s ERROR   %v\n", path, err)
+		ch.target = stderr
+		ch.counted = true
+		return ch
+	}
+	tol := cfg.simTolerance() / 100.0
+	budget := simulate.Budget{
+		Instructions: simulate.BudgetLimit{Relative: tol},
+		ReadBytes:    simulate.BudgetLimit{Relative: tol},
+		WriteBytes:   simulate.BudgetLimit{Relative: tol},
+		MinFee:       simulate.BudgetLimit{Relative: tol},
+		Footprint:    simulate.BudgetLimit{Relative: tol},
+	}
+	report := simulate.Compare(*baseline, *current, budget)
+	ch.item.DiffCount = 0
+	for _, d := range report.Deltas {
+		ch.item.Diffs = append(ch.item.Diffs, VerifyDiff{Path: d.Name, Op: d.Status, Before: d.Baseline, After: d.Current})
+		if d.Status == "regressed" || d.Status == "improved" {
+			ch.item.DiffCount++
+			ch.item.DiffPaths = append(ch.item.DiffPaths, fmt.Sprintf("%s(%+.2f%%)", d.Name, d.Percent))
+		}
+	}
+	if report.Regressed {
+		ch.item.Status = statusDrifted
+		ch.line = fmt.Sprintf("%-40s DRIFTED simulation resource regression\n", path)
+		ch.target = stderr
+		ch.counted = true
+		var b strings.Builder
+		for _, d := range report.Deltas {
+			fmt.Fprintf(&b, "  %s: %d -> %d (%+.2f%%) %s\n", d.Name, d.Baseline, d.Current, d.Percent, d.Status)
+		}
+		ch.diff = b.String()
+		return ch
+	}
+	if cfg.updateBaseline() && (report.Improved || report.Regressed) {
+		// Re-run to obtain raw response and rewrite baseline.
+		if rawSrc, ok := src.(capture.SimulationSource); ok {
+			fresh, simErr := capture.Simulate(cmd.Context(), rawSrc, *simCap.Request)
+			if fresh != nil {
+				fresh.Format = simCap.Format
+				_ = simErr
+				if err := fresh.Save(path); err == nil {
+					ch.line = fmt.Sprintf("%-40s UPDATED baseline\n", path)
+					ch.target = stdout
+					ch.counted = true
+					ch.item.Status = statusMatched
+					return ch
+				}
+			}
+		}
+	}
+	ch.item.Status = statusMatched
+	if report.Improved {
+		ch.line = fmt.Sprintf("%-40s ok (improved)\n", path)
+	} else {
+		ch.line = fmt.Sprintf("%-40s ok\n", path)
+	}
+	ch.target = stdout
+	ch.counted = true
+	return ch
+}
+
+type fixedSimulationSource struct {
+	resp *protocol.SimulateTransactionResponse
+}
+
+func (f *fixedSimulationSource) SimulateTransaction(ctx context.Context, req protocol.SimulateTransactionRequest) (*protocol.SimulateTransactionResponse, error) {
+	return f.resp, nil
+}
+
 func checkFixture(
 	cmd *cobra.Command,
 	cfg *config,
@@ -423,6 +649,9 @@ func checkFixture(
 	stdout, stderr io.Writer,
 	path string,
 ) fixtureCheck {
+	if isSimulationCapturePath(path) {
+		return checkSimulationCapture(cmd, cfg, src, stdout, stderr, path)
+	}
 	ch := fixtureCheck{item: VerifyItemResult{Path: path}}
 
 	f, loadErr := golden.Load(path)
@@ -473,7 +702,34 @@ func checkFixture(
 		}
 	}
 
-	res := capture.Verify(cmd.Context(), src, path, f)
+	var res capture.VerifyResult
+	if cfg.update() && maskedFixture(f) {
+		// Masked fixtures cannot be compared with the chain directly; under
+		// --update they are compared with a re-capture masked the same way,
+		// so a legitimately drifted one can be rewritten without unmasking.
+		var rec *capture.Record
+		res, rec = verifyByRecapture(cmd.Context(), src, path, f)
+		ch.recaptured = rec
+	} else {
+		res = capture.Verify(cmd.Context(), src, path, f)
+	}
+	classifyResult(cmd.Context(), cfg, src, &ch, f, res, stdout, stderr)
+	return ch
+}
+
+// classifyResult turns a fixture's verification result into its status,
+// its line and, for drift, its rendered diff. Under --update it also
+// prepares the re-capture of a drifted fixture.
+func classifyResult(
+	ctx context.Context,
+	cfg *config,
+	src capture.Source,
+	ch *fixtureCheck,
+	f *golden.Fixture,
+	res capture.VerifyResult,
+	stdout, stderr io.Writer,
+) {
+	path := ch.item.Path
 	switch {
 	case res.Err != nil && errors.Is(res.Err, capture.ErrNotFound):
 		// The transaction is gone from the network, so the fixture can no
@@ -483,8 +739,7 @@ func checkFixture(
 		ch.line = fmt.Sprintf("%-40s GONE    %v\n", path, res.Err)
 		ch.target = stderr
 		ch.counted = true
-	case res.Err != nil && (f.Captured == nil || (f.Captured.TxHash == "" && !capture.IsLedgerEntryType(f.Type)) ||
-		f.Captured.Sanitized || f.Captured.Anonymized):
+	case res.Err != nil && uncheckable(f):
 		// No capture provenance: there is nothing to re-fetch, so the
 		// fixture is skipped but it was still looked at.
 		ch.item.Status = statusSkipped
@@ -514,7 +769,7 @@ func checkFixture(
 		}
 		if f.Captured != nil && f.Captured.Protocol != 0 {
 			if ps, ok := src.(capture.ProtocolSource); ok && f.Captured.Ledger > 0 {
-				if current, perr := ps.Protocol(cmd.Context(), f.Captured.Ledger); perr == nil && current != 0 && current != f.Captured.Protocol {
+				if current, perr := ps.Protocol(ctx, f.Captured.Ledger); perr == nil && current != 0 && current != f.Captured.Protocol {
 					note := fmt.Sprintf("protocol changed %d -> %d since capture", f.Captured.Protocol, current)
 					if ch.item.TTLChange != "" {
 						ch.line = fmt.Sprintf("%-40s DRIFTED %s; %s\n", path, ch.item.TTLChange, note)
@@ -540,8 +795,37 @@ func checkFixture(
 			ch.item.DiffCount = len(res.Diff.Changes)
 			ch.item.DiffPaths, ch.item.Diffs = diffDetails(res.Diff)
 		}
+		if cfg.update() && ch.recaptured == nil {
+			rec, err := capture.Recapture(ctx, src, f)
+			if err != nil {
+				ch.item.UpdateError = err.Error()
+			} else {
+				ch.recaptured = &rec
+			}
+		}
 	}
-	return ch
+	if cfg.update() && ch.item.Status != statusDrifted {
+		ch.recaptured = nil
+	}
+	if cfg.update() && ch.item.UpdateError == "" {
+		ch.item.UpdateError = updateRefusal(f, res.Err)
+	}
+}
+
+// uncheckable reports whether a fixture has nothing on the network to be
+// checked against: written by hand, captured with --sanitize, or a negative
+// fixture from focus mutate. Such a fixture is skipped, never counted as
+// drift.
+func uncheckable(f *golden.Fixture) bool {
+	switch {
+	case f.Captured == nil:
+		return true
+	case f.Captured.Sanitized, f.Captured.Mutated, f.Captured.Anonymized:
+		return true
+	case f.Captured.TxHash == "":
+		return !capture.IsLedgerHeaderFixture(f)
+	}
+	return false
 }
 
 // verifyFixtureSet checks every fixture with a bounded pool of workers.
