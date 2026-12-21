@@ -105,17 +105,6 @@ var (
 	resolvedKeyCache = newBoundedKeyCache[ledgerKey](ledgerKeyCacheCapacity)
 )
 
-// ClearLedgerKeyCache empties the ledger key memoization caches.
-func ClearLedgerKeyCache() {
-	ledgerKeyCache.clear()
-	resolvedKeyCache.clear()
-}
-
-// LedgerKeyCacheLen reports the number of entries currently cached in the ledger key cache.
-func LedgerKeyCacheLen() int {
-	return ledgerKeyCache.length()
-}
-
 // Ledger entry assertions read the ledger changes a transaction carries in its
 // meta: the entries it created, modified and deleted. An envelope assertion
 // checks what the transaction was asked to do; these check what it did to the
