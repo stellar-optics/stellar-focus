@@ -49,6 +49,10 @@ type config struct {
 	// spec is a contract's specification, used to name the fields of stored
 	// values. See WithSpec.
 	spec []xdr.ScSpecEntry
+	// skipSorobanAuthExpiration, when set, tells
+	// AssertSorobanAuthSignaturesValid not to fail an entry whose
+	// SignatureExpirationLedger has already passed.
+	skipSorobanAuthExpiration bool
 }
 
 type normalizer struct {
@@ -176,6 +180,19 @@ func IgnoreSorobanAuth() Option {
 		"**.Auth[*].Credentials.**",
 		"**.Credentials.**",
 	)
+}
+
+// WithIgnoreSorobanAuthExpiration tells AssertSorobanAuthSignaturesValid to
+// skip the SignatureExpirationLedger check on every entry, while still
+// verifying the cryptographic signature and its network binding.
+//
+// A fixture captured against a live network records the ledger the
+// authorization was valid through at capture time. Replayed later, that
+// ledger has typically long since passed, which is expected for an offline
+// capture and not a sign that the signature itself is wrong. Pass this
+// option when asserting on such a capture.
+func WithIgnoreSorobanAuthExpiration() Option {
+	return func(c *config) { c.skipSorobanAuthExpiration = true }
 }
 
 // WithLabel names the step or scenario an assertion belongs to, so a failure

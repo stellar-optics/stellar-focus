@@ -118,6 +118,38 @@ func (r *SimulateResult) LedgerEntries() (read, write int) {
 	return len(r.Footprint.ReadOnly), len(r.Footprint.ReadWrite)
 }
 
+// Option configures a Simulate request.
+type Option func(*protocol.SimulateTransactionRequest)
+
+// WithAuthMode sets the authMode field of the simulateTransaction request,
+// one of "enforce", "record" or "record_allow_nonroot". It is omitted from
+// the request when Simulate is called without it, which keeps the default
+// RPC behavior unchanged.
+func WithAuthMode(mode string) Option {
+	return func(req *protocol.SimulateTransactionRequest) {
+		req.AuthMode = mode
+	}
+}
+
+// WithInstructionLeeway sets the resourceConfig.instructionLeeway field of
+// the simulateTransaction request: extra instructions the host may use
+// beyond what the invocation itself needs, which gives a resource-limited
+// simulation room to report a realistic footprint. It is omitted from the
+// request when Simulate is called without it.
+func WithInstructionLeeway(leeway uint64) Option {
+	return func(req *protocol.SimulateTransactionRequest) {
+		req.ResourceConfig = &protocol.ResourceConfig{InstructionLeeway: leeway}
+	}
+}
+
+// validAuthModes are the values the RPC accepts for authMode.
+var validAuthModes = map[string]bool{
+	"":                     true,
+	"enforce":              true,
+	"record":               true,
+	"record_allow_nonroot": true,
+}
+
 // Simulate runs one preflight simulation of an envelope.
 //
 // envelopeXDR is the base64 XDR of the transaction envelope to simulate.
@@ -130,7 +162,11 @@ func (r *SimulateResult) LedgerEntries() (read, write int) {
 //
 // The result is a statement about the ledger as it is now, not a fixture:
 // the same envelope simulated twice can report different resources.
-func Simulate(ctx context.Context, src Source, envelopeXDR string) (*SimulateResult, error) {
+//
+// opts configures the request, such as WithAuthMode or
+// WithInstructionLeeway, to test or enforce an authorization mode or to
+// give the host leeway on the instruction budget it reports.
+func Simulate(ctx context.Context, src Source, envelopeXDR string, opts ...Option) (*SimulateResult, error) {
 	if src == nil {
 		return nil, errors.New("simulate: no source to simulate against")
 	}
@@ -140,9 +176,15 @@ func Simulate(ctx context.Context, src Source, envelopeXDR string) (*SimulateRes
 		return nil, errors.New("simulate: no envelope to simulate")
 	}
 
-	resp, err := src.SimulateTransaction(ctx, protocol.SimulateTransactionRequest{
-		Transaction: envelopeXDR,
-	})
+	req := protocol.SimulateTransactionRequest{Transaction: envelopeXDR}
+	for _, opt := range opts {
+		opt(&req)
+	}
+	if !validAuthModes[req.AuthMode] {
+		return nil, fmt.Errorf("simulate: invalid authMode %q, want one of enforce, record, record_allow_nonroot", req.AuthMode)
+	}
+
+	resp, err := src.SimulateTransaction(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("simulate: %w", err)
 	}

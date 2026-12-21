@@ -108,6 +108,45 @@ func TestCaptureSimulateWritesTheResponse(t *testing.T) {
 	}
 }
 
+func TestCaptureSimulateSendsAuthModeAndInstructionLeeway(t *testing.T) {
+	src := fakesource.New(capture.NetworkTestnet, "https://fake.example")
+	src.Simulations["envelopeXDR"] = &protocol.SimulateTransactionResponse{LatestLedger: 777}
+	withFake(t, src)
+	dir := t.TempDir()
+
+	_, _, err := run(t, "capture", "simulate", "envelopeXDR",
+		"--out", dir, "--auth-mode", "record", "--instruction-leeway", "1000000")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+
+	loaded, err := capture.LoadCaptureSimulation(filepath.Join(dir, "simulation.json"))
+	if err != nil {
+		t.Fatalf("LoadCaptureSimulation: %v", err)
+	}
+	if loaded.Request == nil || loaded.Request.AuthMode != "record" {
+		t.Errorf("recorded request authMode is wrong: %+v", loaded.Request)
+	}
+	if loaded.Request.ResourceConfig == nil || loaded.Request.ResourceConfig.InstructionLeeway != 1_000_000 {
+		t.Errorf("recorded request resourceConfig is wrong: %+v", loaded.Request.ResourceConfig)
+	}
+}
+
+func TestCaptureSimulateRejectsInvalidAuthMode(t *testing.T) {
+	src := fakesource.New(capture.NetworkTestnet, "https://fake.example")
+	src.Simulations["envelopeXDR"] = &protocol.SimulateTransactionResponse{LatestLedger: 777}
+	withFake(t, src)
+	dir := t.TempDir()
+
+	_, stderr, err := run(t, "capture", "simulate", "envelopeXDR", "--out", dir, "--auth-mode", "bogus")
+	if err == nil {
+		t.Fatal("Execute() accepted an invalid --auth-mode")
+	}
+	if !strings.Contains(stderr, "auth-mode") && !strings.Contains(err.Error(), "auth-mode") {
+		t.Errorf("the error does not mention --auth-mode: stderr=%q err=%v", stderr, err)
+	}
+}
+
 func TestCaptureWASMWritesBinaryAndMetadata(t *testing.T) {
 	const contractID = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
 	wasm := []byte{0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00}

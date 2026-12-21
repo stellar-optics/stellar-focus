@@ -132,6 +132,70 @@ func TestSimulateStaysOffline(t *testing.T) {
 	}
 }
 
+// TestSimulateSendsAuthModeAndInstructionLeeway checks that the options set
+// the corresponding request fields, and that they are left zero-valued when
+// no option is given.
+func TestSimulateSendsAuthModeAndInstructionLeeway(t *testing.T) {
+	t.Parallel()
+
+	src := fakesource.New("testnet", "https://fake.example")
+	src.Simulations[testEnvelope] = &protocol.SimulateTransactionResponse{LatestLedger: 1}
+
+	if _, err := simulate.Simulate(context.Background(), src, testEnvelope,
+		simulate.WithAuthMode("record"), simulate.WithInstructionLeeway(1_000_000)); err != nil {
+		t.Fatalf("Simulate() error = %v", err)
+	}
+
+	got := src.LastSimulateRequest
+	if got.AuthMode != "record" {
+		t.Errorf("AuthMode = %q, want %q", got.AuthMode, "record")
+	}
+	if got.ResourceConfig == nil || got.ResourceConfig.InstructionLeeway != 1_000_000 {
+		t.Errorf("ResourceConfig = %+v, want InstructionLeeway 1000000", got.ResourceConfig)
+	}
+}
+
+// TestSimulateOmitsAuthModeByDefault checks that calling Simulate without
+// options sends neither field, so existing callers see no behavior change.
+func TestSimulateOmitsAuthModeByDefault(t *testing.T) {
+	t.Parallel()
+
+	src := fakesource.New("testnet", "https://fake.example")
+	src.Simulations[testEnvelope] = &protocol.SimulateTransactionResponse{LatestLedger: 1}
+
+	if _, err := simulate.Simulate(context.Background(), src, testEnvelope); err != nil {
+		t.Fatalf("Simulate() error = %v", err)
+	}
+
+	got := src.LastSimulateRequest
+	if got.AuthMode != "" {
+		t.Errorf("AuthMode = %q, want empty", got.AuthMode)
+	}
+	if got.ResourceConfig != nil {
+		t.Errorf("ResourceConfig = %+v, want nil", got.ResourceConfig)
+	}
+}
+
+// TestSimulateRejectsInvalidAuthMode checks that an unrecognized authMode is
+// rejected before the source is ever called.
+func TestSimulateRejectsInvalidAuthMode(t *testing.T) {
+	t.Parallel()
+
+	src := fakesource.New("testnet", "https://fake.example")
+	src.Simulations[testEnvelope] = &protocol.SimulateTransactionResponse{LatestLedger: 1}
+
+	_, err := simulate.Simulate(context.Background(), src, testEnvelope, simulate.WithAuthMode("bogus"))
+	if err == nil {
+		t.Fatal("Simulate() accepted an invalid authMode")
+	}
+	if !strings.Contains(err.Error(), "authMode") {
+		t.Errorf("the error does not mention authMode: %v", err)
+	}
+	if src.Calls != 0 {
+		t.Errorf("the endpoint was contacted %d time(s) for an invalid authMode", src.Calls)
+	}
+}
+
 // transactionData encodes the transaction data the host returns: the
 // footprint plus the resources the simulation would consume.
 func transactionData(t *testing.T, instructions, readBytes, writeBytes uint32) string {
