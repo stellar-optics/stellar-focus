@@ -30,6 +30,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1133,6 +1134,9 @@ func Load(path string) (*Fixture, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
+	if err := checkLoadedFormatVersion(path, f); err != nil {
+		return nil, err
+	}
 	return f, nil
 }
 
@@ -1153,7 +1157,27 @@ func LoadAs(path string, format Format) (*Fixture, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
+	if err := checkLoadedFormatVersion(path, f); err != nil {
+		return nil, err
+	}
 	return f, nil
+}
+
+// checkLoadedFormatVersion enforces the format versioning policy for a
+// freshly-loaded fixture: reject a format too old to read, and log a warning
+// for one accepted only because it falls in the N-1 compatibility window. See
+// versioning.go for the policy itself.
+func checkLoadedFormatVersion(path string, f *Fixture) error {
+	if f == nil {
+		return nil
+	}
+	if err := CheckFormatVersion(f.Format); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if warning := FormatVersionWarning(f.Format); warning != "" {
+		log.Printf("golden: %s: %s", path, warning)
+	}
+	return nil
 }
 
 // LoadAll reads every document in a fixture file. A single-document file
