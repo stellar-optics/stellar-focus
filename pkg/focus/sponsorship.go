@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/stellar/go-stellar-sdk/xdr"
+
+	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 )
 
 // Sponsorship assertions identify *who* pays the reserve for a ledger entry.
@@ -40,6 +42,11 @@ import (
 // A failure names the sponsorship transition the transaction made — for
 // example "sponsorship transferred from GA… to GB…" — so "wrong sponsor" and
 // "no sponsor at all" never read the same.
+//
+// meta may also be a captured LedgerEntry rather than a transaction meta —
+// the xdr type, its base64, or a decoded *lens.Value, as a `focus capture
+// ledger-entry` fixture holds — and then the entry itself is checked: it must
+// be the entry targetEntry names, sponsored by sponsorAccount.
 func AssertEntrySponsoredBy(t TB, meta Value, targetEntry, sponsorAccount Value) bool {
 	t.Helper()
 	const assertion = "AssertEntrySponsoredBy"
@@ -51,6 +58,9 @@ func AssertEntrySponsoredBy(t TB, meta Value, targetEntry, sponsorAccount Value)
 	key, ok := resolveLedgerKey(t, assertion, targetEntry)
 	if !ok {
 		return false
+	}
+	if captured, isEntry := capturedEntry(meta); isEntry {
+		return assertCapturedSponsor(t, assertion, captured, key, want)
 	}
 	changes, ok := ledgerChanges(t, assertion, meta)
 	if !ok {
@@ -110,6 +120,75 @@ func AssertEntrySponsoredBy(t TB, meta Value, targetEntry, sponsorAccount Value)
 		assertion, key.label, after.describe(), shorten(want),
 		describeSponsorshipTransition(before, after),
 		indent(describeEntryChanges(changes, key.keyID)))
+	return false
+}
+
+// capturedEntry reports whether v is a LedgerEntry rather than a transaction
+// meta, and returns it. Text and bytes are only read as an entry when they do
+// not decode as a meta, so a meta is never mistaken for one.
+func capturedEntry(v Value) (*xdr.LedgerEntry, bool) {
+	switch val := v.(type) {
+	case xdr.LedgerEntry:
+		return &val, true
+	case *xdr.LedgerEntry:
+		return val, val != nil
+	case *lens.Value, lens.Value:
+		decoded, err := coerce(v, "LedgerEntry")
+		if err != nil {
+			return nil, false
+		}
+		entry, ok := decoded.Raw.(*xdr.LedgerEntry)
+		return entry, ok
+	case string, []byte:
+		if _, err := coerce(v, "TransactionMeta"); err == nil {
+			return nil, false
+		}
+		decoded, err := coerce(v, "LedgerEntry")
+		if err != nil {
+			return nil, false
+		}
+		entry, ok := decoded.Raw.(*xdr.LedgerEntry)
+		return entry, ok
+	default:
+		return nil, false
+	}
+}
+
+// assertCapturedSponsor checks the sponsor recorded in a captured entry.
+func assertCapturedSponsor(t TB, assertion string, entry *xdr.LedgerEntry, key ledgerKey, want string) bool {
+	t.Helper()
+
+	var (
+		state   sponsorshipState
+		entryID string
+		label   string
+		err     error
+	)
+	if !guard(t, assertion, func() {
+		var lk xdr.LedgerKey
+		if lk, err = entry.LedgerKey(); err != nil {
+			return
+		}
+		if entryID, err = ledgerKeyID(lk); err != nil {
+			return
+		}
+		label = describeLedgerKey(lk)
+		state, _ = entrySponsorship(entry)
+	}) {
+		return false
+	}
+	if err != nil {
+		t.Errorf("%s: the captured entry's key could not be read: %v", assertion, err)
+		return false
+	}
+	if entryID != key.keyID {
+		t.Errorf("%s: the captured entry is %s, not %s", assertion, label, key.label)
+		return false
+	}
+	if state.sponsored && state.sponsor == want {
+		return true
+	}
+	t.Errorf("%s: captured %s is %s, want sponsored by %s", assertion, key.label, state.describe(), shorten(want))
 	return false
 }
 

@@ -129,7 +129,7 @@ ledger-<seq>.header.xdr in that directory instead of the network, and
 			}
 
 			return writeFixtures(ctx, src, []capture.Record{record},
-				cfg.outDir(), cfg.prefix(), cfg.force(), false, capture.Sanitizer{}, cfg.keepEndpoint(), stdout)
+				cfg.outDir(), cfg.prefix(), cfg.force(), nil, capture.Sanitizer{}, cfg.keepEndpoint(), stdout)
 		},
 	}
 }
@@ -226,7 +226,7 @@ can re-check large fixtures against local dumps instead of a public RPC.`,
 				}
 			}
 			if err := writeFixtures(ctx, src, records,
-				cfg.outDir(), cfg.prefix(), cfg.force(), false, capture.Sanitizer{}, cfg.keepEndpoint(), stdout); err != nil {
+				cfg.outDir(), cfg.prefix(), cfg.force(), nil, capture.Sanitizer{}, cfg.keepEndpoint(), stdout); err != nil {
 				return err
 			}
 

@@ -348,6 +348,12 @@ committed. --sanitize masks text memos, data entry values and anything shaped
 like a secret key; --mask-memo, --scrub-data and --scrub-keys pick one each.
 A sanitized fixture no longer matches the chain, so verify skips it.
 
+--mask-addresses replaces every account with a deterministic mock account,
+rewrites signature hints to match, replaces signatures with filler
+(--mask-signatures=false keeps them) and leaves the transaction hash, ledger
+and endpoint out of the provenance (--keep-provenance keeps them). Amounts,
+assets, contract data and timing are not masked. verify skips the result.
+
 RPC keeps only recent history. With --archive-url, a transaction RPC no
 longer has is read from a Stellar history archive instead; an archive is
 not indexed by hash, so give the ledger it closed in with --ledger. An
@@ -400,7 +406,7 @@ archive holds envelopes and results but not transaction meta.`,
 			}
 
 			if err := writeFixtures(cmd.Context(), src, records,
-				cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), cfg.keepEndpoint(), stdout); err != nil {
+				cfg.outDir(), cfg.prefix(), cfg.force(), cfg.anonymize(), cfg.sanitizer(), cfg.keepEndpoint(), stdout); err != nil {
 				return err
 			}
 
@@ -433,7 +439,12 @@ archive holds envelopes and results but not transaction meta.`,
 	entryCmd := &cobra.Command{
 		Use:   "ledger-entry <base64-ledger-key>",
 		Short: "Record a ledger entry",
-		Args:  cobra.ExactArgs(1),
+		Long: `Record a ledger entry as a whole LedgerEntry: its data, the ledger it was
+last modified in, and the extension that names its sponsor. The key it was
+fetched by and, for contract data and code, its TTL (the last ledger it is
+live in) go into the provenance, so verify can fetch it again and report a
+TTL change as drift.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return captureLedgerEntry(cmd.Context(), cfg, args[0], stdout)
 		},
@@ -551,7 +562,7 @@ interesting part; the command then exits non-zero so a pipeline notices.`,
 					}
 				}
 			}
-			return writeFixtures(cmd.Context(), src, records, cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), cfg.keepEndpoint(), stdout)
+			return writeFixtures(cmd.Context(), src, records, cfg.outDir(), cfg.prefix(), cfg.force(), cfg.anonymize(), cfg.sanitizer(), cfg.keepEndpoint(), stdout)
 		},
 	}
 	eventsCmd.Flags().StringVar(&evContract, "contract", "", "contract ID to filter")
@@ -629,7 +640,7 @@ func captureLedgerEntry(ctx context.Context, cfg *config, key string, stdout io.
 	// Ledger entries are not transactions, so the capture filters do
 	// not apply to them.
 	return writeFixtures(ctx, src, records,
-		cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), cfg.keepEndpoint(), stdout)
+		cfg.outDir(), cfg.prefix(), cfg.force(), cfg.anonymize(), cfg.sanitizer(), cfg.keepEndpoint(), stdout)
 }
 
 // writeFixtures captures records and writes them, refusing to clobber
@@ -639,12 +650,13 @@ func writeFixtures(
 	src capture.Source,
 	records []capture.Record,
 	outDir, prefix string,
-	force, maskAddresses bool,
+	force bool,
+	anonymize *capture.AnonymizeOptions,
 	sanitizer capture.Sanitizer,
 	keepEndpoint bool,
 	stdout io.Writer,
 ) error {
-	written, err := writeRecords(ctx, src, records, outDir, prefix, force, maskAddresses, sanitizer, keepEndpoint)
+	written, err := writeRecords(ctx, src, records, outDir, prefix, force, anonymize, sanitizer, keepEndpoint)
 	if err != nil {
 		return err
 	}
@@ -692,17 +704,15 @@ func writeRecords(
 	src capture.Source,
 	records []capture.Record,
 	outDir, prefix string,
-	force, maskAddresses bool,
+	force bool,
+	anonymize *capture.AnonymizeOptions,
 	sanitizer capture.Sanitizer,
 	keepEndpoint bool,
 ) ([]writtenFixture, error) {
-	if maskAddresses {
-		masked, err := capture.Anonymize(records)
+	if anonymize != nil {
+		masked, err := capture.AnonymizeWithOptions(records, *anonymize)
 		if err != nil {
 			return nil, err
-		}
-		for i := range masked {
-			masked[i].Anonymized = true
 		}
 		records = masked
 	}

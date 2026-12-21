@@ -1,11 +1,14 @@
 package golden
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/klauspost/compress/zstd"
@@ -13,9 +16,8 @@ import (
 	"github.com/stellar-optics/stellar-focus/internal/atomicwrite"
 )
 
-// MaxDecompressedFixtureBytes bounds how large a compressed fixture may expand
-// to. ReadFile refuses anything larger, so a crafted gzip or zstd frame cannot
-// turn a load into an unbounded allocation.
+// MaxDecompressedFixtureBytes is the default for MaxFixtureBytes, the most a
+// compressed fixture may expand to.
 const MaxDecompressedFixtureBytes = 64 << 20 // 64 MiB
 
 // GzipSuffix marks a gzipped golden file, e.g. envelope.golden.json.gz.
@@ -34,6 +36,136 @@ var (
 	// little-endian byte order it is stored in.
 	zstdMagic = []byte{0x28, 0xb5, 0x2f, 0xfd}
 )
+
+// compression is how a fixture's bytes are stored, as told by its content.
+type compression int
+
+const (
+	compressionNone compression = iota
+	compressionGzip
+	compressionZstd
+)
+
+// String names the storage form in lint messages.
+func (c compression) String() string {
+	switch c {
+	case compressionGzip:
+		return "gzip"
+	case compressionZstd:
+		return "zstd"
+	default:
+		return "uncompressed"
+	}
+}
+
+// detectCompression reports how head, the first bytes of a fixture, is
+// stored. It is the one place compression is decided, so ReadFile, the
+// streaming diff reader and lint always agree, whatever the file is called.
+func detectCompression(head []byte) compression {
+	switch {
+	case bytes.HasPrefix(head, gzipMagic):
+		return compressionGzip
+	case bytes.HasPrefix(head, zstdMagic):
+		return compressionZstd
+	default:
+		return compressionNone
+	}
+}
+
+// suffixCompression reports the storage form path's name promises.
+func suffixCompression(path string) compression {
+	switch {
+	case strings.HasSuffix(path, GzipSuffix):
+		return compressionGzip
+	case strings.HasSuffix(path, ZstdSuffix):
+		return compressionZstd
+	default:
+		return compressionNone
+	}
+}
+
+// MaxFixtureBytes is the most a compressed fixture may expand to. Fixtures
+// arrive in outside pull requests, and a few kilobytes of gzip or zstd can
+// expand to gigabytes, so decompression stops here instead of exhausting the
+// memory of whatever runs lint or verify. The FOCUS_MAX_FIXTURE_BYTES
+// environment variable overrides it.
+var MaxFixtureBytes int64 = MaxDecompressedFixtureBytes
+
+// MaxFixtureBytesEnv names the environment variable that overrides
+// MaxFixtureBytes, in bytes.
+const MaxFixtureBytesEnv = "FOCUS_MAX_FIXTURE_BYTES"
+
+// maxZstdWindow caps the window a zstd frame may ask the decoder to allocate.
+// WriteFile's frames use a few megabytes; the format allows far more.
+const maxZstdWindow = 64 << 20
+
+// ErrFixtureTooLarge is matched by errors.Is when a fixture expands past the
+// limit.
+var ErrFixtureTooLarge = errors.New("fixture is larger than the decompression limit")
+
+// FixtureTooLargeError reports a compressed fixture that expands past Limit
+// bytes. errors.Is(err, ErrFixtureTooLarge) matches it.
+type FixtureTooLargeError struct {
+	Path  string
+	Limit int64
+}
+
+func (e *FixtureTooLargeError) Error() string {
+	return fmt.Sprintf("decompressing %s: expands past %d bytes; raise %s if the fixture is genuine",
+		e.Path, e.Limit, MaxFixtureBytesEnv)
+}
+
+// Is makes errors.Is(err, ErrFixtureTooLarge) match.
+func (e *FixtureTooLargeError) Is(target error) bool { return target == ErrFixtureTooLarge }
+
+// fixtureLimit is MaxFixtureBytes, or the environment's override when it is
+// a positive number.
+func fixtureLimit() int64 {
+	if v, err := strconv.ParseInt(os.Getenv(MaxFixtureBytesEnv), 10, 64); err == nil && v > 0 {
+		return v
+	}
+	return MaxFixtureBytes
+}
+
+// limitedReader reads r until limit bytes, then fails with
+// FixtureTooLargeError instead of returning more.
+type limitedReader struct {
+	r     io.Reader
+	n     int64
+	path  string
+	limit int64
+}
+
+func newLimitedReader(path string, r io.Reader) *limitedReader {
+	limit := fixtureLimit()
+	// One byte past the limit tells a fixture of exactly the limit from a larger one.
+	return &limitedReader{r: io.LimitReader(r, limit+1), path: path, limit: limit}
+}
+
+func (l *limitedReader) Read(p []byte) (int, error) {
+	n, err := l.r.Read(p)
+	l.n += int64(n)
+	if l.n > l.limit {
+		return n - int(l.n-l.limit), &FixtureTooLargeError{Path: l.path, Limit: l.limit}
+	}
+	// A zstd frame that asks for a window or memory past the bound is the
+	// same refusal, reported before any of it is allocated.
+	if errors.Is(err, zstd.ErrWindowSizeExceeded) || errors.Is(err, zstd.ErrDecoderSizeExceeded) {
+		return n, &FixtureTooLargeError{Path: l.path, Limit: l.limit}
+	}
+	return n, err
+}
+
+// newZstdReader opens a zstd decoder whose memory and window are bounded, so
+// a hostile frame cannot make it allocate more than the fixture limit.
+func newZstdReader(r io.Reader) (*zstd.Decoder, error) {
+	limit := uint64(fixtureLimit())
+	return zstd.NewReader(r,
+		zstd.WithDecoderConcurrency(1),
+		zstd.WithDecoderMaxMemory(limit),
+		zstd.WithDecoderMaxWindow(min(limit, maxZstdWindow)),
+	)
+}
 
 // IsCompressed reports whether path names a compressed file. It decides how
 // WriteFile stores content, which is the one place the name matters.
@@ -59,10 +191,10 @@ func ReadFile(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case bytes.HasPrefix(raw, gzipMagic):
+	switch detectCompression(raw) {
+	case compressionGzip:
 		return gunzip(path, raw)
-	case bytes.HasPrefix(raw, zstdMagic):
+	case compressionZstd:
 		return gunzstd(path, raw)
 	default:
 		return NormalizeLineEndings(raw), nil
@@ -77,62 +209,71 @@ func gunzip(path string, raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decompressing %s: %w", path, err)
 	}
-	out, readErr := readDecompressed(path, zr)
+	out, readErr := io.ReadAll(newLimitedReader(path, zr))
 	closeErr := zr.Close()
-	if readErr != nil {
+	var tooLarge *FixtureTooLargeError
+	if errors.As(readErr, &tooLarge) {
 		return nil, readErr
+	}
+	if readErr != nil {
+		return nil, fmt.Errorf("decompressing %s: %w", path, readErr)
 	}
 	if closeErr != nil {
 		return nil, fmt.Errorf("decompressing %s: %w", path, closeErr)
 	}
-	return out, nil
+	return NormalizeLineEndings(out), nil
 }
 
 // gunzstd decompresses raw, which the caller has already identified as a
 // Zstandard frame, and normalizes the result like gunzip does.
 func gunzstd(path string, raw []byte) ([]byte, error) {
-	zr, err := zstd.NewReader(bytes.NewReader(raw))
+	zr, err := newZstdReader(bytes.NewReader(raw))
 	if err != nil {
 		return nil, fmt.Errorf("decompressing %s: %w", path, err)
 	}
 	defer zr.Close()
 
-	return readDecompressed(path, zr)
-}
-
-// readDecompressed reads a decompressor's output up to the size limit, so a
-// decompression bomb is an error rather than an out-of-memory crash. One byte
-// beyond the limit is read to tell "exactly at the limit" from "over it".
-func readDecompressed(path string, r io.Reader) ([]byte, error) {
-	out, err := io.ReadAll(io.LimitReader(r, MaxDecompressedFixtureBytes+1))
+	out, err := io.ReadAll(newLimitedReader(path, zr))
+	var tooLarge *FixtureTooLargeError
+	if errors.As(err, &tooLarge) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("decompressing %s: %w", path, err)
-	}
-	if int64(len(out)) > MaxDecompressedFixtureBytes {
-		return nil, fmt.Errorf("decompressing %s: fixture exceeds the %d byte limit", path, MaxDecompressedFixtureBytes)
 	}
 	return NormalizeLineEndings(out), nil
 }
 
 // decompressingReader wraps r for a fixture that is stored compressed, so a
 // streaming diff can read it without holding the whole fixture in memory. The
-// returned close function releases the decompressor and always safe to call.
+// returned close function releases the decompressor and is always safe to
+// call.
+//
+// Like ReadFile, it decides by the content's magic bytes, not by the name, so
+// a gzipped fixture without a .gz suffix and a plain one with it read the same
+// on both paths.
 func decompressingReader(path string, r io.Reader) (io.Reader, func(), error) {
-	switch {
-	case strings.HasSuffix(path, GzipSuffix):
-		zr, err := gzip.NewReader(r)
+	br := bufio.NewReader(r)
+	// A file shorter than the longest magic still peeks what it has.
+	head, err := br.Peek(len(zstdMagic))
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	switch detectCompression(head) {
+	case compressionGzip:
+		zr, err := gzip.NewReader(br)
 		if err != nil {
 			return nil, nil, fmt.Errorf("decompressing %s: %w", path, err)
 		}
-		return zr, func() { _ = zr.Close() }, nil
-	case strings.HasSuffix(path, ZstdSuffix):
-		zr, err := zstd.NewReader(r)
+		return newLimitedReader(path, zr), func() { _ = zr.Close() }, nil
+	case compressionZstd:
+		zr, err := newZstdReader(br)
 		if err != nil {
 			return nil, nil, fmt.Errorf("decompressing %s: %w", path, err)
 		}
-		return zr, zr.Close, nil
+		return newLimitedReader(path, zr), zr.Close, nil
 	default:
-		return r, func() {}, nil
+		return br, func() {}, nil
 	}
 }
 

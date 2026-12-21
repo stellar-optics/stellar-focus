@@ -122,6 +122,9 @@ type VerifyItemResult struct {
 	// of the lines the terminal diff prints, so a pipeline can quote what
 	// changed without parsing coloured text.
 	Diffs []VerifyDiff `json:"diffs,omitempty"`
+	// TTLChange says how a ledger entry's live-until ledger moved, as
+	// "ttl changed: 1234 -> 5678", when it did. It is drift on its own.
+	TTLChange string `json:"ttl_change,omitempty"`
 }
 
 // VerifyDiff is one path-level difference inside a drifted fixture.
@@ -791,11 +794,19 @@ func classifyResult(
 	default:
 		ch.item.Status = statusDrifted
 		ch.line = fmt.Sprintf("%-40s DRIFTED\n", path)
+		if res.TTLChange != nil {
+			ch.item.TTLChange = res.TTLChange.String()
+			ch.line = fmt.Sprintf("%-40s DRIFTED %s\n", path, ch.item.TTLChange)
+		}
 		if f.Captured != nil && f.Captured.Protocol != 0 {
 			if ps, ok := src.(capture.ProtocolSource); ok && f.Captured.Ledger > 0 {
 				if current, perr := ps.Protocol(ctx, f.Captured.Ledger); perr == nil && current != 0 && current != f.Captured.Protocol {
 					note := fmt.Sprintf("protocol changed %d -> %d since capture", f.Captured.Protocol, current)
-					ch.line = fmt.Sprintf("%-40s DRIFTED %s\n", path, note)
+					if ch.item.TTLChange != "" {
+						ch.line = fmt.Sprintf("%-40s DRIFTED %s; %s\n", path, ch.item.TTLChange, note)
+					} else {
+						ch.line = fmt.Sprintf("%-40s DRIFTED %s\n", path, note)
+					}
 					ch.item.Error = note
 				}
 			}
@@ -840,7 +851,7 @@ func uncheckable(f *golden.Fixture) bool {
 	switch {
 	case f.Captured == nil:
 		return true
-	case f.Captured.Sanitized, f.Captured.Mutated:
+	case f.Captured.Sanitized, f.Captured.Mutated, f.Captured.Anonymized:
 		return true
 	case f.Captured.TxHash == "":
 		return !capture.IsLedgerHeaderFixture(f)

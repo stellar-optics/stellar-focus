@@ -7,8 +7,10 @@ import (
 	"encoding"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"reflect"
+	"strings"
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 	"github.com/stellar/go-stellar-sdk/strkey"
@@ -68,10 +70,59 @@ func AnonymizeWithSeed(records []Record, seed int64) ([]Record, error) {
 // one under a different key while staying stable within one key. The key
 // should be generated with a cryptographically secure random source (e.g.
 // crypto/rand) and kept secret: anyone holding it can recompute the mapping
-// for any known address and de-anonymize fixtures produced with it.
+// for any known address and de-anonymize fixtures produced with it. It is
+// AnonymizeWithOptions with only the key set.
 func AnonymizeWithKey(records []Record, key []byte) ([]Record, error) {
+	return AnonymizeWithOptions(records, AnonymizeOptions{Key: key})
+}
+
+// AnonymizeOptions tunes AnonymizeWithOptions. The zero value hides
+// everything anonymization can hide; each field gives one thing back.
+type AnonymizeOptions struct {
+	// Key is the secret mixed into every pseudonym and filler, so the same
+	// real account maps to a different fake one under a different key. Nil
+	// means a fresh random key for the call, as Anonymize does.
+	Key []byte
+	// KeepSignatures leaves signature bytes as captured. They still verify
+	// against the real signers' keys, so a reader can test which accounts
+	// signed; the hints are rewritten either way.
+	KeepSignatures bool
+	// KeepProvenance keeps the transaction hash, the ledger and the ledger
+	// key, which point straight at the original on a public explorer.
+	KeepProvenance bool
+}
+
+// AnonymizeWithOptions returns a copy of records with every account address
+// replaced by a valid mock account, deterministic under opts.Key. Equal
+// addresses map to the same mock account across all records.
+//
+// An address is not the only thing that identifies an account, so it also:
+//
+//   - rewrites each DecoratedSignature hint, the last four bytes of the
+//     signer's public key, to the hint of the pseudonym that replaced that
+//     signer, or to deterministic filler when the signer appears nowhere
+//     else in the records (a co-signer, a pre-auth or hash-x signer);
+//   - replaces signature bytes with deterministic filler, unless
+//     KeepSignatures, because real signatures verify against the real keys;
+//   - drops the transaction hash and ledger from each record and from its
+//     description, unless KeepProvenance, because they locate the original.
+//
+// Amounts, assets, contract IDs, memos and timing are not touched: they can
+// still narrow an anonymized fixture down to its source. The records are
+// marked Anonymized, and SignaturesMasked when signatures were replaced.
+func AnonymizeWithOptions(records []Record, opts AnonymizeOptions) ([]Record, error) {
+	key := opts.Key
+	if key == nil {
+		key = make([]byte, keySize)
+		if _, err := rand.Read(key); err != nil {
+			return nil, fmt.Errorf("generating anonymization key: %w", err)
+		}
+	}
 	out := append([]Record(nil), records...)
 	mappings := make(map[string]string)
+	values := make([]any, len(out))
+	// Every address is mapped before any hint is rewritten, so a signature
+	// in one record can follow a signer first seen in a later one.
 	for i := range out {
 		value, err := lens.DecodeAs(out[i].XDR, out[i].Type)
 		if err != nil {
@@ -80,7 +131,12 @@ func AnonymizeWithKey(records []Record, key []byte) ([]Record, error) {
 		if err := anonymizeValue(reflect.ValueOf(value.Raw), mappings, key); err != nil {
 			return nil, fmt.Errorf("masking addresses in %s: %w", out[i].Type, err)
 		}
-		marshaler, ok := value.Raw.(encoding.BinaryMarshaler)
+		values[i] = value.Raw
+	}
+	hints := pseudonymHints(mappings)
+	for i := range out {
+		maskSignatures(reflect.ValueOf(values[i]), hints, !opts.KeepSignatures, key)
+		marshaler, ok := values[i].(encoding.BinaryMarshaler)
 		if !ok {
 			return nil, fmt.Errorf("XDR value %s cannot be encoded", out[i].Type)
 		}
@@ -89,6 +145,13 @@ func AnonymizeWithKey(records []Record, key []byte) ([]Record, error) {
 			return nil, fmt.Errorf("encoding anonymized %s: %w", out[i].Type, err)
 		}
 		out[i].XDR = base64.StdEncoding.EncodeToString(encoded)
+		out[i].Anonymized = true
+		out[i].SignaturesMasked = !opts.KeepSignatures
+		if opts.KeepProvenance {
+			out[i].ProvenanceKept = true
+		} else {
+			out[i] = dropProvenance(out[i])
+		}
 	}
 	return out, nil
 }
@@ -105,6 +168,112 @@ func keyFromSeed(seed int64) []byte {
 	mac := hmac.New(sha256.New, []byte("stellar-focus-legacy-seed-key"))
 	mac.Write(seedBytes[:])
 	return mac.Sum(nil)
+}
+
+// dropProvenance removes what locates r on the chain: the hash, the ledger,
+// the ledger key, and their mentions in the description.
+func dropProvenance(r Record) Record {
+	for _, located := range []string{r.TxHash, r.LedgerKey} {
+		if located != "" {
+			r.Description = strings.ReplaceAll(r.Description, located, "(removed by anonymization)")
+		}
+	}
+	r.TxHash, r.LedgerKey, r.Ledger = "", "", 0
+	r.ProvenanceKept = false
+	return r
+}
+
+// pseudonymHints maps the signature hint of every replaced account to the
+// hint of its pseudonym. A hint is the last four bytes of an Ed25519 key.
+func pseudonymHints(mappings map[string]string) map[xdr.SignatureHint]xdr.SignatureHint {
+	hints := make(map[xdr.SignatureHint]xdr.SignatureHint, len(mappings))
+	for real, mock := range mappings {
+		realKey, ok := ed25519Key(real)
+		if !ok {
+			continue
+		}
+		mockKey, ok := ed25519Key(mock)
+		if !ok {
+			continue
+		}
+		hints[hintOf(realKey)] = hintOf(mockKey)
+	}
+	return hints
+}
+
+// ed25519Key returns the public key inside an account (G) or muxed (M)
+// address.
+func ed25519Key(address string) ([]byte, bool) {
+	version, err := strkey.Version(address)
+	if err != nil || (version != strkey.VersionByteAccountID && version != strkey.VersionByteMuxedAccount) {
+		return nil, false
+	}
+	raw, err := strkey.Decode(version, address)
+	if err != nil || len(raw) < 32 {
+		return nil, false
+	}
+	return raw[:32], true
+}
+
+func hintOf(key []byte) xdr.SignatureHint {
+	var hint xdr.SignatureHint
+	copy(hint[:], key[len(key)-4:])
+	return hint
+}
+
+// maskSignatures rewrites every DecoratedSignature under value: the hint to
+// its pseudonym's (or filler), and, when replace is set, the signature bytes
+// to filler of the same length.
+func maskSignatures(value reflect.Value, hints map[xdr.SignatureHint]xdr.SignatureHint, replace bool, key []byte) {
+	if !value.IsValid() {
+		return
+	}
+	switch value.Kind() {
+	case reflect.Interface, reflect.Pointer:
+		if !value.IsNil() {
+			maskSignatures(value.Elem(), hints, replace, key)
+		}
+	case reflect.Struct:
+		if !value.CanAddr() {
+			return
+		}
+		if sig, ok := value.Addr().Interface().(*xdr.DecoratedSignature); ok {
+			maskSignature(sig, hints, replace, key)
+			return
+		}
+		for i := 0; i < value.NumField(); i++ {
+			maskSignatures(value.Field(i), hints, replace, key)
+		}
+	case reflect.Array, reflect.Slice:
+		for i := 0; i < value.Len(); i++ {
+			maskSignatures(value.Index(i), hints, replace, key)
+		}
+	}
+}
+
+func maskSignature(sig *xdr.DecoratedSignature, hints map[xdr.SignatureHint]xdr.SignatureHint, replace bool, key []byte) {
+	if mock, ok := hints[sig.Hint]; ok {
+		sig.Hint = mock
+	} else {
+		// No pseudonym to follow, so the hint becomes filler: left as it
+		// was, it narrows the signer to a handful of real accounts.
+		copy(sig.Hint[:], filler(key, "stellar-focus-masked-hint:"+hex.EncodeToString(sig.Hint[:]), 4))
+	}
+	if replace && len(sig.Signature) > 0 {
+		sig.Signature = filler(key, "stellar-focus-masked-signature:"+hex.EncodeToString(sig.Signature), len(sig.Signature))
+	}
+}
+
+// filler derives n deterministic bytes from label, keyed by key like the
+// pseudonyms are.
+func filler(key []byte, label string, n int) []byte {
+	out := make([]byte, 0, n+sha256.Size)
+	for counter := 0; len(out) < n; counter++ {
+		mac := hmac.New(sha256.New, key)
+		fmt.Fprintf(mac, "%s:%d", label, counter)
+		out = mac.Sum(out)
+	}
+	return out[:n]
 }
 
 // AnonymizeEnvelope replaces every account address in env with a
