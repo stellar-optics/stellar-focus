@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // TestPrettyFormatsEnvelope tests that Pretty produces readable output for a TransactionEnvelope.
@@ -495,7 +495,7 @@ func TestPrettyUsedInAssertion(t *testing.T) {
 	want := buildEnvelope(t, paymentOp(t, 100_0000000))
 	got := buildEnvelope(t, paymentOp(t, 200_0000000))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	focus.AssertEnvelopeEqual(tb, want, got)
 	msg, err := tb.Message()
 	if err != nil {

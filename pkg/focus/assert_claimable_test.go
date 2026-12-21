@@ -6,9 +6,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func claimableBalanceSuccessResult(hash xdr.Hash) xdr.OperationResult {
@@ -57,7 +57,7 @@ func TestAssertClaimableBalanceID(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertClaimableBalanceID(tb, result, tc.wantID) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -66,7 +66,7 @@ func TestAssertClaimableBalanceID(t *testing.T) {
 
 	t.Run("require mirror stops the test on failure", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		require.ClaimableBalanceID(tb, result, strings.Repeat("00", 32))
 		if !tb.FatalfCalled() {
 			t.Errorf("require.ClaimableBalanceID did not stop the test on a mismatch:\n%s", tb.Output())
@@ -84,7 +84,7 @@ func TestAssertClaimableBalanceIDMismatch(t *testing.T) {
 	}
 	got[3] = 0xff
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertClaimableBalanceID(tb, claimableBalanceSuccessResult(got), want) {
 		t.Fatal("assertion unexpectedly passed")
 	}
@@ -103,7 +103,7 @@ func TestAssertClaimableBalanceIDMismatch(t *testing.T) {
 func TestAssertClaimableBalanceIDWrongOperation(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	result := xdr.OperationResult{
 		Code: xdr.OperationResultCodeOpInner,
 		Tr: &xdr.OperationResultTr{

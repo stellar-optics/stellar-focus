@@ -12,7 +12,7 @@ import (
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // Real mainnet addresses (the same pair pkg/focus uses), so lens's strkey
@@ -688,7 +688,7 @@ func TestBuildCandidatesOffersOnlyCarriedFields(t *testing.T) {
 }
 
 // TestGeneratedAssertionsHoldAndFailDescriptively is the proof the issue
-// asks for, via internal/faketb: every generated assertion passes against
+// asks for, via pkg/focustest: every generated assertion passes against
 // the transaction it was generated from, and against a different
 // transaction it fails with a message that names the assertion and shows
 // the wanted value — a descriptive diff, not a bare false.
@@ -707,7 +707,7 @@ func TestGeneratedAssertionsHoldAndFailDescriptively(t *testing.T) {
 		t.Run(c.title, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !c.check(tb, original) {
 				t.Errorf("generated assertion does not hold for its own transaction:\n%s",
 					tb.Output())

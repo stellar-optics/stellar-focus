@@ -6,8 +6,8 @@ import (
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/ledgerkey"
 )
 
@@ -334,7 +334,7 @@ func TestConstructorsProduceComparableCanonicalXDR(t *testing.T) {
 		t.Fatalf("building expected key: %v", err)
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertLedgerKeyEqual(tb, expected, encoded) {
 		t.Errorf("built key does not equal the direct SDK key:\n%s", tb.Output())
 	}

@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // headerWithFields builds a ledger header carrying the network parameters the
@@ -38,7 +38,7 @@ func TestAssertLedgerHeaderPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertLedgerHeader(tb, tc.value, 8100, 100, 5000) {
 				t.Fatalf("AssertLedgerHeader reported a mismatch:\n%s", tb.Output())
 			}
@@ -52,7 +52,7 @@ func TestAssertLedgerHeaderPasses(t *testing.T) {
 func TestAssertLedgerHeaderReportsEveryMismatch(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertLedgerHeader(tb, headerWithFields(8100, 100, 5000), 8101, 200, 10000) {
 		t.Fatal("AssertLedgerHeader passed for three wrong values")
 	}
@@ -75,7 +75,7 @@ func TestAssertLedgerHeaderReportsEveryMismatch(t *testing.T) {
 func TestAssertLedgerHeaderRejectsOtherValues(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertLedgerHeader(tb, "not xdr", 1, 100, 5000) {
 		t.Fatal("AssertLedgerHeader passed for an unreadable value")
 	}

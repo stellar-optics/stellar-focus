@@ -8,6 +8,7 @@ import (
 	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // TestRequireParity enforces that this package mirrors every focus.Assert*
@@ -54,20 +55,20 @@ func TestNewMirrorsReportFatally(t *testing.T) {
 
 	tests := []struct {
 		name string
-		call func(tb *faketb.TB)
+		call func(tb *focustest.TB)
 	}{
-		{"FailedOperations", func(tb *faketb.TB) { require.FailedOperations(tb, result, 99) }},
-		{"FeeBump", func(tb *faketb.TB) { require.FeeBump(tb, env, true) }},
-		{"NoEvents", func(tb *faketb.TB) { require.NoEvents(tb, "bad") }},
-		{"OperationType", func(tb *faketb.TB) { require.OperationType(tb, env, 0, "change_trust") }},
+		{"FailedOperations", func(tb *focustest.TB) { require.FailedOperations(tb, result, 99) }},
+		{"FeeBump", func(tb *focustest.TB) { require.FeeBump(tb, env, true) }},
+		{"NoEvents", func(tb *focustest.TB) { require.NoEvents(tb, "bad") }},
+		{"OperationType", func(tb *focustest.TB) { require.OperationType(tb, env, 0, "change_trust") }},
 		// Sanity: a failing established mirror still fails, proving the fake works.
-		{"EnvelopeEqual", func(tb *faketb.TB) { require.EnvelopeEqual(tb, env, other) }},
+		{"EnvelopeEqual", func(tb *focustest.TB) { require.EnvelopeEqual(tb, env, other) }},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			tb := faketb.New()
+			tb := focustest.New()
 			tc.call(tb)
 			if len(tb.Fatals) == 0 {
 				t.Errorf("%s did not report fatally", tc.name)
@@ -87,7 +88,7 @@ func TestNewMirrorsStaySilentOnSuccess(t *testing.T) {
 
 	env := envelope(t, 100)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.FeeBump(tb, env, false)
 	require.OperationType(tb, env, 0, "payment")
 	if tb.Failed() {
@@ -100,10 +101,10 @@ func TestNewMirrorMessagesMatchFocus(t *testing.T) {
 
 	env := envelope(t, 100)
 
-	focusTB := faketb.New()
+	focusTB := focustest.New()
 	focus.AssertOperationType(focusTB, env, 0, "change_trust")
 
-	requireTB := faketb.New()
+	requireTB := focustest.New()
 	require.OperationType(requireTB, env, 0, "change_trust")
 
 	if focusTB.Output() != requireTB.Output() && !strings.Contains(requireTB.Output(), "AssertOperationType") {
@@ -112,7 +113,7 @@ func TestNewMirrorMessagesMatchFocus(t *testing.T) {
 	}
 
 	// FailedOperations failure names the mismatch, like its focus counterpart.
-	tb := faketb.New()
+	tb := focustest.New()
 	result := fixture(t, "tx_failed.res.txt")
 	require.FailedOperations(tb, result, 99)
 	if !strings.Contains(tb.Output(), "AssertFailedOperations") {

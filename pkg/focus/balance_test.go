@@ -7,8 +7,8 @@ import (
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 const (
@@ -96,7 +96,7 @@ func TestAssertBalanceChangedNative(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertBalanceChanged(tb, tc.meta, tc.account, "native", tc.delta) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -130,7 +130,7 @@ func TestAssertBalanceChangedCredit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertBalanceChanged(tb, meta, testDest, tc.asset, 50) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -141,7 +141,7 @@ func TestAssertBalanceChangedCredit(t *testing.T) {
 		t.Parallel()
 
 		created := trustlineEntryValue(t, 5_0000000, 1000)
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertBalanceChanged(tb, metaV2(t, []xdr.LedgerEntryChange{createdChange(created)}),
 			testDest, usdcAsset, 5_0000000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
@@ -151,7 +151,7 @@ func TestAssertBalanceChangedCredit(t *testing.T) {
 	t.Run("removed trustline subtracts its balance", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		removed := metaV2(t, []xdr.LedgerEntryChange{
 			stateChange(before),
 			removedChange(ledgerKeyOf(t, before)),
@@ -175,7 +175,7 @@ func TestAssertBalanceChangedFailureMessage(t *testing.T) {
 		t.Parallel()
 
 		meta := metaV2(t, []xdr.LedgerEntryChange{stateChange(before), updatedChange(after)})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertBalanceChanged(tb, meta, testSource, "native", 0) {
 			t.Fatal("assertion passed with the wrong delta")
 		}
@@ -208,7 +208,7 @@ func TestAssertBalanceChangedFailureMessage(t *testing.T) {
 			[]xdr.LedgerEntryChange{stateChange(afterFee), updatedChange(afterPayment)},
 		)
 
-		tb := faketb.New()
+		tb := focustest.New()
 		// Without the fee the delta would be -50000000; it is -50000100.
 		if focus.AssertBalanceChanged(tb, meta, testSource, "native", -50_000000) {
 			t.Fatal("assertion passed without accounting for the fee")
@@ -232,7 +232,7 @@ func TestAssertBalanceChangedFailureMessage(t *testing.T) {
 			updatedChange(trustlineAfter),
 		})
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertBalanceChanged(tb, meta, testDest, eurAsset, 50) {
 			t.Fatal("assertion passed for an unrelated asset")
 		}
@@ -324,7 +324,7 @@ func TestAssertBalanceChangedInputErrors(t *testing.T) {
 				metaValue = buildEnvelope(t, paymentOp(t, 100))
 			}
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertBalanceChanged(tb, metaValue, tc.account, tc.asset, 0) {
 				t.Fatal("assertion passed with invalid input")
 			}
@@ -412,7 +412,7 @@ func TestAssertBalanceChangeRange(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertBalanceChangeRange(tb, tc.meta, tc.account, tc.asset, tc.minDelta, tc.maxDelta) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -422,7 +422,7 @@ func TestAssertBalanceChangeRange(t *testing.T) {
 	t.Run("no change is a delta of zero", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		untouched := metaV2(t, []xdr.LedgerEntryChange{stateChange(before), updatedChange(before)})
 		if !focus.AssertBalanceChangeRange(tb, untouched, testDest, "native", -100, 100) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
@@ -474,7 +474,7 @@ func TestAssertBalanceChangeRangeRejectsOutOfBoundsDelta(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertBalanceChangeRange(tb, meta, testSource, "native", tc.minDelta, tc.maxDelta) {
 				t.Fatal("assertion passed with a delta outside the range")
 			}
@@ -541,7 +541,7 @@ func TestAssertBalanceChangeRangeInputErrors(t *testing.T) {
 				metaValue = buildEnvelope(t, paymentOp(t, 100))
 			}
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertBalanceChangeRange(tb, metaValue, tc.account, tc.asset, 0, 0) {
 				t.Fatal("assertion passed with invalid input")
 			}

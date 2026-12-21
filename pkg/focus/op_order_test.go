@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func TestAssertOperationSequencePasses(t *testing.T) {
@@ -57,7 +57,7 @@ func TestAssertOperationSequencePasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertOperationSequence(tb, tc.envelope, tc.want) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -138,7 +138,7 @@ func TestAssertOperationSequenceMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertOperationSequence(tb, tc.envelope, tc.want) {
 				t.Fatal("assertion passed when it should have failed")
 			}
@@ -179,7 +179,7 @@ func TestOperationSequenceNames(t *testing.T) {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertOperationSequence(tb, envelopeValue(t, paymentOp(t, 100)), []xdr.OperationType{tc.opType}) {
 				t.Fatal("assertion passed with the wrong operation type")
 			}
@@ -211,13 +211,13 @@ func TestOperationSequenceNamesMatchLens(t *testing.T) {
 	for i, op := range ops {
 		env := envelopeValue(t, op)
 
-		lensSummary := focus.Summarize(faketb.New(), env)
+		lensSummary := focus.Summarize(focustest.New(), env)
 		if lensSummary == nil || len(lensSummary.Operations) != 1 {
 			t.Fatalf("operation %d: lens did not summarise the operation", i)
 		}
 		lensName := lensSummary.Operations[0].Type
 
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertOperationSequence(tb, env, nil)
 		msg, err := tb.Message()
 		if err != nil {

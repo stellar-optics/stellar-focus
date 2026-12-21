@@ -7,9 +7,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func TestAssertTrustlineModified(t *testing.T) {
@@ -34,7 +34,7 @@ func TestAssertTrustlineModified(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertTrustlineModified(tb, meta, tc.account, tc.asset, 2000) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -46,7 +46,7 @@ func TestAssertTrustlineModified(t *testing.T) {
 
 		drained := trustlineEntryValue(t, 0, 1000)
 		paid := trustlineEntryValue(t, 100, 1000)
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTrustlineModified(tb,
 			metaV2(t, []xdr.LedgerEntryChange{stateChange(drained), updatedChange(paid)}),
 			testDest, usdcAsset, 1000) {
@@ -58,7 +58,7 @@ func TestAssertTrustlineModified(t *testing.T) {
 		t.Parallel()
 
 		created := trustlineEntryValue(t, 0, 5000)
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTrustlineModified(tb,
 			metaV2(t, []xdr.LedgerEntryChange{createdChange(created)}),
 			testDest, usdcAsset, 5000) {
@@ -71,7 +71,7 @@ func TestAssertTrustlineModified(t *testing.T) {
 
 		raised := trustlineEntryValue(t, 100, 2000)
 		final := trustlineEntryValue(t, 100, 3000)
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTrustlineModified(tb, metaV2(t,
 			[]xdr.LedgerEntryChange{stateChange(before), updatedChange(raised)},
 			[]xdr.LedgerEntryChange{updatedChange(final)}),
@@ -83,7 +83,7 @@ func TestAssertTrustlineModified(t *testing.T) {
 	t.Run("wrong limit", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTrustlineModified(tb, meta, testDest, usdcAsset, 3000) {
 			t.Fatal("assertion passed with the wrong limit")
 		}
@@ -112,7 +112,7 @@ func TestAssertTrustlineModifiedFailures(t *testing.T) {
 	t.Run("untouched trustline names what did happen", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTrustlineModified(tb,
 			metaV2(t, []xdr.LedgerEntryChange{stateChange(before), updatedChange(after)}),
 			testDest, eurAsset, 1000) {
@@ -135,7 +135,7 @@ func TestAssertTrustlineModifiedFailures(t *testing.T) {
 	t.Run("native asset is rejected with an alternative", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTrustlineModified(tb,
 			metaV2(t, []xdr.LedgerEntryChange{updatedChange(after)}),
 			testDest, "native", 1000) {
@@ -154,7 +154,7 @@ func TestAssertTrustlineModifiedFailures(t *testing.T) {
 	t.Run("invalid account", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTrustlineModified(tb, metaV2(t), "nope", usdcAsset, 1000) {
 			t.Fatal("assertion passed with an invalid account")
 		}
@@ -200,7 +200,7 @@ func TestAssertTrustlineModifiedPoolShare(t *testing.T) {
 	t.Run("by pool id string", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTrustlineModified(tb, meta, testDest, address, 2000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -209,7 +209,7 @@ func TestAssertTrustlineModifiedPoolShare(t *testing.T) {
 	t.Run("by xdr trustline asset", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		asset := xdr.TrustLineAsset{Type: xdr.AssetTypeAssetTypePoolShare, LiquidityPoolId: &poolID}
 		if !focus.AssertTrustlineModified(tb, meta, testDest, asset, 2000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
@@ -221,7 +221,7 @@ func TestAssertTrustlineModifiedPoolShare(t *testing.T) {
 
 		var other xdr.PoolId
 		copy(other[:], "other-pool")
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTrustlineModified(tb, meta, testDest, "pool:"+hex.EncodeToString(other[:]), 2000) {
 			t.Fatal("assertion matched the wrong pool")
 		}
@@ -252,7 +252,7 @@ func TestAssertTrustlineFlags(t *testing.T) {
 
 	t.Run("asserts AUTHORIZED flag on created trustline", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTrustlineFlags(tb, metaAuth, testDest, usdcAsset, uint32(xdr.TrustLineFlagsAuthorizedFlag)) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -262,7 +262,7 @@ func TestAssertTrustlineFlags(t *testing.T) {
 	t.Run("asserts AUTHORIZED and CLAWBACK_ENABLED flags on updated trustline", func(t *testing.T) {
 		t.Parallel()
 		wantFlags := uint32(xdr.TrustLineFlagsAuthorizedFlag) | uint32(xdr.TrustLineFlagsTrustlineClawbackEnabledFlag)
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTrustlineFlags(tb, metaAuthClawback, testDest, usdcAsset, wantFlags) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -270,11 +270,11 @@ func TestAssertTrustlineFlags(t *testing.T) {
 
 	t.Run("asserts direct TrustLineEntry and LedgerEntry", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTrustlineFlags(tb, entryLiabilities.Data.TrustLine, testDest, usdcAsset, uint32(xdr.TrustLineFlagsAuthorizedToMaintainLiabilitiesFlag)) {
 			t.Errorf("assertion failed on direct TrustLineEntry: %s", tb.Output())
 		}
-		tb2 := faketb.New()
+		tb2 := focustest.New()
 		if !focus.AssertTrustlineFlags(tb2, &entryLiabilities, testDest, usdcAsset, uint32(xdr.TrustLineFlagsAuthorizedToMaintainLiabilitiesFlag)) {
 			t.Errorf("assertion failed on direct LedgerEntry: %s", tb2.Output())
 		}
@@ -282,7 +282,7 @@ func TestAssertTrustlineFlags(t *testing.T) {
 
 	t.Run("failure message prints human-readable active flags vs wanted flags", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		wantFlags := uint32(xdr.TrustLineFlagsAuthorizedFlag) | uint32(xdr.TrustLineFlagsTrustlineClawbackEnabledFlag)
 		if focus.AssertTrustlineFlags(tb, metaAuth, testDest, usdcAsset, wantFlags) {
 			t.Fatal("assertion unexpectedly passed when flags differed")
@@ -301,7 +301,7 @@ func TestAssertTrustlineFlags(t *testing.T) {
 
 	t.Run("untouched trustline fails", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTrustlineFlags(tb, metaAuth, testDest, eurAsset, uint32(xdr.TrustLineFlagsAuthorizedFlag)) {
 			t.Fatal("assertion unexpectedly passed for untouched trustline")
 		}
@@ -312,7 +312,7 @@ func TestAssertTrustlineFlags(t *testing.T) {
 
 	t.Run("native asset is rejected", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTrustlineFlags(tb, metaAuth, testDest, "native", uint32(xdr.TrustLineFlagsAuthorizedFlag)) {
 			t.Fatal("assertion unexpectedly passed for native asset")
 		}
@@ -340,7 +340,7 @@ func TestAssertSetTrustLineFlags(t *testing.T) {
 
 	t.Run("matches trustor, asset, and masks", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSetTrustLineFlags(tb, op, testDest, asset, set, clear) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -349,7 +349,7 @@ func TestAssertSetTrustLineFlags(t *testing.T) {
 
 	t.Run("reports human-readable set and clear differences", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		wantSet := uint32(xdr.TrustLineFlagsAuthorizedFlag)
 		wantClear := uint32(xdr.TrustLineFlagsAuthorizedFlag)
 		if focus.AssertSetTrustLineFlags(tb, op, testDest, asset, wantSet, wantClear) {

@@ -6,9 +6,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func TestAssertClaimableBalanceCreated(t *testing.T) {
@@ -32,7 +32,7 @@ func TestAssertClaimableBalanceCreated(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertClaimableBalanceCreated(tb, meta, tc.claimant, 5_000_000) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -47,7 +47,7 @@ func TestAssertClaimableBalanceCreated(t *testing.T) {
 			beforeTimeClaimant(t, testDest, 1_700_000_000))
 
 		for _, who := range []string{testSource, testDest} {
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertClaimableBalanceCreated(tb,
 				metaV2(t, []xdr.LedgerEntryChange{createdChange(shared)}), who, 100) {
 				t.Errorf("assertion failed for claimant %s:\n%s", who, tb.Output())
@@ -60,7 +60,7 @@ func TestAssertClaimableBalanceCreated(t *testing.T) {
 
 		credit := claimableBalanceEntryWith(claimableBalanceIDValue(0x11),
 			mustCreditAsset(t, "USDC"), 250, unconditionalClaimant(t, testDest))
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertClaimableBalanceCreated(tb,
 			metaV2(t, []xdr.LedgerEntryChange{createdChange(credit)}), testDest, 250) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
@@ -70,7 +70,7 @@ func TestAssertClaimableBalanceCreated(t *testing.T) {
 	t.Run("a restored balance counts as created", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertClaimableBalanceCreated(tb,
 			metaV2(t, []xdr.LedgerEntryChange{restoredChange(entry)}), testDest, 5_000_000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
@@ -86,7 +86,7 @@ func TestAssertClaimableBalanceCreated(t *testing.T) {
 			"v1": metaV1(t, nil, changes),
 			"v3": metaV3WithTx(t, changes),
 		} {
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertClaimableBalanceCreated(tb, m, testDest, 5_000_000) {
 				t.Errorf("%s meta: assertion failed unexpectedly:\n%s", name, tb.Output())
 			}
@@ -106,7 +106,7 @@ func TestAssertClaimableBalanceCreatedFailureMessages(t *testing.T) {
 		t.Parallel()
 
 		account := accountEntryValue(t, testSource, 100, xdr.Thresholds{1, 1, 1, 1})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClaimableBalanceCreated(tb,
 			metaV2(t, []xdr.LedgerEntryChange{updatedChange(account)}), testDest, 1) {
 			t.Fatal("assertion passed with no claimable balance in the meta")
@@ -130,7 +130,7 @@ func TestAssertClaimableBalanceCreatedFailureMessages(t *testing.T) {
 	t.Run("wrong claimant lists the balances and their predicates", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClaimableBalanceCreated(tb, meta, testSource, 5_000_000) {
 			t.Fatal("assertion passed for an account that cannot claim")
 		}
@@ -153,7 +153,7 @@ func TestAssertClaimableBalanceCreatedFailureMessages(t *testing.T) {
 	t.Run("wrong amount names the balance and both amounts", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClaimableBalanceCreated(tb, meta, testDest, 4_000_000) {
 			t.Fatal("assertion passed with the wrong amount")
 		}
@@ -176,7 +176,7 @@ func TestAssertClaimableBalanceCreatedFailureMessages(t *testing.T) {
 
 		second := claimableBalanceEntryWith(claimableBalanceIDValue(0xcd),
 			nativeAsset(), 7_000_000, unconditionalClaimant(t, testDest))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClaimableBalanceCreated(tb, metaV2(t,
 			[]xdr.LedgerEntryChange{createdChange(entry), createdChange(second)}),
 			testDest, 6_000_000) {
@@ -200,7 +200,7 @@ func TestAssertClaimableBalanceCreatedFailureMessages(t *testing.T) {
 	t.Run("a bad claimant is an input error", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClaimableBalanceCreated(tb, meta, "not-an-account", 1) {
 			t.Fatal("assertion passed with an unreadable claimant")
 		}
@@ -216,7 +216,7 @@ func TestAssertClaimableBalanceCreatedFailureMessages(t *testing.T) {
 	t.Run("a non-meta value is reported as such", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClaimableBalanceCreated(tb, buildEnvelope(t, paymentOp(t, 1)), testDest, 1) {
 			t.Fatal("assertion passed with an envelope")
 		}
@@ -280,7 +280,7 @@ func TestClaimPredicateRendering(t *testing.T) {
 				})
 
 			// A wrong amount is the shortest route to the listing.
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertClaimableBalanceCreated(tb,
 				metaV2(t, []xdr.LedgerEntryChange{createdChange(entry)}), testDest, 1) {
 				t.Fatal("assertion passed with the wrong amount")
@@ -302,7 +302,7 @@ func TestClaimableBalanceEdgeCases(t *testing.T) {
 		t.Parallel()
 
 		entry := claimableBalanceEntryWith(claimableBalanceIDValue(0x01), nativeAsset(), 100)
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClaimableBalanceCreated(tb,
 			metaV2(t, []xdr.LedgerEntryChange{createdChange(entry)}), testDest, 100) {
 			t.Fatal("assertion passed for a balance nobody can claim")
@@ -317,7 +317,7 @@ func TestClaimableBalanceEdgeCases(t *testing.T) {
 
 		entry := claimableBalanceEntryWith(claimableBalanceIDValue(0x02), nativeAsset(), 100,
 			xdr.Claimant{Type: xdr.ClaimantType(99)})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClaimableBalanceCreated(tb,
 			decodedMeta([]xdr.LedgerEntryChange{createdChange(entry)}), testDest, 100) {
 			t.Fatal("assertion passed for a claimant that cannot be read")
@@ -341,7 +341,7 @@ func TestClaimableBalanceEdgeCases(t *testing.T) {
 					Predicate:   xdr.ClaimPredicate{Type: xdr.ClaimPredicateType(99)},
 				},
 			})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClaimableBalanceCreated(tb,
 			decodedMeta([]xdr.LedgerEntryChange{createdChange(entry)}), testDest, 1) {
 			t.Fatal("assertion passed with the wrong amount")
@@ -356,7 +356,7 @@ func TestClaimableBalanceEdgeCases(t *testing.T) {
 
 		entry := claimableBalanceEntryWith(claimableBalanceIDValue(0x04),
 			mustCreditAsset(t, "USDC"), 100, unconditionalClaimant(t, testDest))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClaimableBalanceCreated(tb,
 			metaV2(t, []xdr.LedgerEntryChange{restoredChange(entry)}), testDest, 1) {
 			t.Fatal("assertion passed with the wrong amount")
@@ -425,11 +425,11 @@ func TestAssertClaimPredicateTree(t *testing.T) {
 
 	t.Run("matches complex nested predicate on entry and operation", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertClaimPredicateTree(tb, entry, 0, andPred) {
 			t.Errorf("assertion failed for entry: %s", tb.Output())
 		}
-		tb2 := faketb.New()
+		tb2 := focustest.New()
 		if !focus.AssertClaimPredicateTree(tb2, op, 0, andPred) {
 			t.Errorf("assertion failed for op: %s", tb2.Output())
 		}
@@ -453,7 +453,7 @@ func TestAssertClaimPredicateTree(t *testing.T) {
 			AndPredicates: &[]xdr.ClaimPredicate{deviatingNot, orPred},
 		}
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClaimPredicateTree(tb, entry, 0, deviatingAnd) {
 			t.Fatal("assertion unexpectedly passed for deviating predicate")
 		}
@@ -473,7 +473,7 @@ func TestAssertClaimPredicateTree(t *testing.T) {
 
 	t.Run("claimantIndex out of bounds reports informative error", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClaimPredicateTree(tb, entry, 5, andPred) {
 			t.Fatal("assertion unexpectedly passed for out of bounds index")
 		}

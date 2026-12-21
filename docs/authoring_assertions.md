@@ -185,9 +185,9 @@ require parity audit failed:
 Every new assertion requires unit tests in `pkg/focus/*_test.go`:
 
 1. **Passing Cases**: Test valid matches with various input shapes (envelopes, operations, ledger entries, metadata changes).
-2. **Failure Cases with Message Verification**: Use `internal/faketb` to assert on failure message content:
+2. **Failure Cases with Message Verification**: Use `pkg/focustest` to assert on failure message content:
    ```go
-   tb := faketb.New()
+   tb := focustest.New()
    if focus.AssertSignerWeight(tb, op, "GA...", 20) {
        t.Fatal("assertion passed with mismatched weight")
    }
@@ -213,7 +213,7 @@ Before submitting a pull request adding an assertion:
 - [ ] Code touches generated XDR accessors within `SafeExec` or `guard`.
 - [ ] Failure message provides readable, formatted diffs and shortens long addresses.
 - [ ] Matching mirror created in `pkg/focus/require/require.go` taking `focus.TestingT` and returning void.
-- [ ] Unit tests added verifying passing conditions, failure diffs (via `faketb`), and invalid inputs.
+- [ ] Unit tests added verifying passing conditions, failure diffs (via `focustest`), and invalid inputs.
 - [ ] `go test -v ./pkg/focus/require/ -run TestAudit` passes with zero drift.
 - [ ] All package tests pass (`go test ./...`) with race detector (`-race`).
 

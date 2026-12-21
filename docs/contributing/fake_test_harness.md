@@ -1,4 +1,4 @@
-# Author Guide: Writing Fake Testing Harnesses with faketb and fakesource
+# Author Guide: Writing Fake Testing Harnesses with focustest and fakesource
 
 This guide explains how `stellar-focus` tests its own assertion failure messages using zero-dependency fakes, and how downstream developers can adopt the same patterns.
 
@@ -8,16 +8,16 @@ This guide explains how `stellar-focus` tests its own assertion failure messages
 
 To test assertion failure messages without importing a testing framework into `pkg/focus`, the library uses two in-memory fakes:
 
-1. **`internal/faketb.TB`** — a recording implementation of `focus.TB` that captures every `Errorf`/`Fatalf` call instead of aborting the test.
+1. **`pkg/focustest.TB`** — a recording implementation of `focus.TB` that captures every `Errorf`/`Fatalf` call instead of aborting the test.
 2. **`internal/fakesource.Source`** — an in-memory `capture.Source` that simulates RPC/Horizon responses without network calls.
 
 These fakes allow the assertion code to remain pure Go (no `t.Error`, no `t.Fatalf`) while still being fully testable.
 
 ---
 
-## The faketb.TB Harness
+## The focustest.TB Harness
 
-`faketb` records assertion output so tests can assert on the text actually produced.
+`focustest` records assertion output so tests can assert on the text actually produced.
 
 ### Structure
 
@@ -61,7 +61,7 @@ type TB struct {
 | `AssertNoFatals() error` | Fails if any `Fatalf` messages were recorded |
 | `AssertNoFailures() error` | Fails if any errors or fatals were recorded |
 
-### Testing Assertion Messages with faketb
+### Testing Assertion Messages with focustest
 
 The primary pattern for testing failure messages:
 
@@ -73,11 +73,11 @@ import (
     "strings"
 
     "github.com/stellar-optics/stellar-focus/pkg/focus"
-    "github.com/stellar-optics/stellar-focus/pkg/faketb"
+    "github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func TestAssertEnvelopeEqualMessage(t *testing.T) {
-    tb := faketb.New()
+    tb := focustest.New()
     focus.AssertEnvelopeEqual(tb, want, got)
 
     msg, err := tb.Message()
@@ -92,19 +92,19 @@ func TestAssertEnvelopeEqualMessage(t *testing.T) {
 
 **Why this pattern?** The assertion code calls `t.Errorf`/`t.Fatalf` through the `focus.TB` interface. The fake records the messages instead of aborting. The test then inspects what was recorded, checking for specific field paths, error codes, or user-facing text.
 
-### faketb in focus's Own Tests
+### focustest in focus's Own Tests
 
-`stellar-focus` tests its own assertion messages using this pattern. Example from `internal/faketb/mock_test.go`:
+`stellar-focus` tests its own assertion messages using this pattern. Example from `pkg/focustest/focustest_test.go`:
 
 ```go
 // Example pattern used in focus's test suite
-tb := faketb.New()
+tb := focustest.New()
 focus.AssertEnvelopeEqual(tb, want, got)
 msg, _ := tb.Message()
 // assert on msg content
 ```
 
-The `faketb` package has 100% test coverage, and every new assertion should have a corresponding test asserting on its failure message text.
+The `focustest` package has 100% test coverage, and every new assertion should have a corresponding test asserting on its failure message text.
 
 ---
 
@@ -187,7 +187,7 @@ func TestCaptureWithFakeSource(t *testing.T) {
 
 Developers building custom assertion libraries can adopt the same pattern:
 
-1. Create a `TB` fake that records `Errorf`/`Fatalf` calls (see `internal/faketb`).
+1. Create a `TB` fake that records `Errorf`/`Fatalf` calls (see `pkg/focustest`).
 2. Create a `Source` fake that implements the required interfaces (see `internal/fakesource`).
 3. Wire the fake into your test setup instead of a real `*testing.T` or real endpoint.
 4. Assert on recorded messages rather than test outcomes.
@@ -198,18 +198,18 @@ This keeps your library dependency-light while still providing rich failure mess
 
 ## Usage in Downstream Testing
 
-When importing `stellar-focus` into a downstream project, the faketb and fakesource patterns let you:
+When importing `stellar-focus` into a downstream project, the focustest and fakesource patterns let you:
 
-1. **Test assertion messages without network**: Use `faketb.New()` to capture what your assertions report, and verify the text contains expected field paths, codes, or hints.
+1. **Test assertion messages without network**: Use `focustest.New()` to capture what your assertions report, and verify the text contains expected field paths, codes, or hints.
 
 2. **Test capture logic offline**: Use `fakesource.New(network, endpoint)` to simulate RPC responses, testing that your capture code handles canned data correctly.
 
-3. **Keep dependency graph clean**: Since the fakes live in `stellar-focus`'s own repository, you don't need to bring in a mocking framework. Just import `github.com/stellar-optics/stellar-focus/pkg/faketb` and/or `github.com/stellar-optics/stellar-focus/pkg/fakesource`.
+3. **Keep dependency graph clean**: Since the fakes live in `stellar-focus`'s own repository, you don't need to bring in a mocking framework. Just import `github.com/stellar-optics/stellar-focus/pkg/focustest`.
 
 4. **Example pattern** (from CONTRIBUTING.md):
 
 ```go
-tb := faketb.New()
+tb := focustest.New()
 focus.AssertEnvelopeEqual(tb, want, got)
 msg, err := tb.Message()
 if err != nil {
@@ -227,8 +227,8 @@ This is the pattern used throughout `stellar-focus`'s own test suite to ensure e
 When adding a new assertion to `pkg/focus`:
 
 1. **Write the assertion** following the library's patterns (see `Add an assertion` in CONTRIBUTING.md).
-2. **Test the failure message** using `faketb`:
-   - Call the assertion with `faketb.New()`.
+2. **Test the failure message** using `focustest`:
+   - Call the assertion with `focustest.New()`.
    - Call `tb.Message()` and assert on the returned text.
    - Ensure the message names the changed field path.
    - Ensure the message includes both stroops and XLM where relevant.

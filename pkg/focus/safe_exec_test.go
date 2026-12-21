@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func TestSafeExecPassThrough(t *testing.T) {
@@ -14,7 +14,7 @@ func TestSafeExecPassThrough(t *testing.T) {
 
 	t.Run("true is returned without a failure", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.SafeExec(tb, "AssertTest", func() bool { return true }) {
 			t.Error("SafeExec returned false for a non-panicking true")
 		}
@@ -28,7 +28,7 @@ func TestSafeExecPassThrough(t *testing.T) {
 
 	t.Run("false is returned without a panic message", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.SafeExec(tb, "AssertTest", func() bool { return false }) {
 			t.Error("SafeExec returned true for a function returning false")
 		}
@@ -82,7 +82,7 @@ func TestSafeExecRecoversPanics(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.SafeExec(tb, "AssertTest", tc.panicker) {
 				t.Error("SafeExec returned true despite a panic")
 			}
@@ -107,7 +107,7 @@ func TestSafeCall(t *testing.T) {
 
 	t.Run("completing call returns true silently", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		called := false
 		if !focus.SafeCall(tb, "AssertTest", func() { called = true }) {
 			t.Error("SafeCall returned false for a non-panicking function")
@@ -122,7 +122,7 @@ func TestSafeCall(t *testing.T) {
 
 	t.Run("panicking call returns false with a failure", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.SafeCall(tb, "AssertCall", func() { panic("call boom") }) {
 			t.Error("SafeCall returned true despite a panic")
 		}
@@ -142,7 +142,7 @@ func TestSafeExecErrorWrapping(t *testing.T) {
 	t.Parallel()
 
 	sentinel := errors.New("sentinel cause")
-	tb := faketb.New()
+	tb := focustest.New()
 	focus.SafeExec(tb, "AssertWrap", func() bool { panic(sentinel) })
 	msg, err := tb.Message()
 	if err != nil {
@@ -159,7 +159,7 @@ func TestSafeExecInsideAssertions(t *testing.T) {
 	// A hostile input that would panic without a guard must surface as a
 	// regular failure, whether driven directly or through the harness.
 	hostile := []byte{0x00}
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.SafeExec(tb, "AssertEnvelopeEqual", func() bool {
 		return focus.AssertEnvelopeEqual(tb, hostile, hostile)
 	}) {

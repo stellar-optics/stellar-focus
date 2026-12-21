@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // envelopeXDR is a real captured envelope, used where a test needs a payload
@@ -30,7 +30,7 @@ func TestAssertAllRecordsEachFixtureWithItsOwnDescription(t *testing.T) {
 	t.Cleanup(func() { *updateFlag = original })
 
 	dir := t.TempDir()
-	tb := faketb.New()
+	tb := focustest.New()
 	g := New(tb, WithDir(dir), WithDescription("the suite's description"))
 
 	cases := []Case{

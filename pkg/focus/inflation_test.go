@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // inflationResult builds a successful transaction result with one inflation
@@ -65,7 +65,7 @@ func TestAssertInflationPayouts(t *testing.T) {
 	t.Run("passes for the exact list", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertInflationPayouts(tb, result, []focus.InflationPayout{
 			{Destination: testSource, Amount: 1_0000000},
 			{Destination: testDest, Amount: 2_0000000},
@@ -77,7 +77,7 @@ func TestAssertInflationPayouts(t *testing.T) {
 	t.Run("passes for an empty want on not-time", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertInflationPayouts(tb, inflationNotTimeResult(t), nil) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -86,7 +86,7 @@ func TestAssertInflationPayouts(t *testing.T) {
 	t.Run("fails on not-time with payouts wanted", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertInflationPayouts(tb, inflationNotTimeResult(t), []focus.InflationPayout{
 			{Destination: testSource, Amount: 1},
 		}) {
@@ -100,7 +100,7 @@ func TestAssertInflationPayouts(t *testing.T) {
 	t.Run("fails on a wrong amount and shows both lists", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertInflationPayouts(tb, result, []focus.InflationPayout{
 			{Destination: testSource, Amount: 9_0000000},
 			{Destination: testDest, Amount: 2_0000000},
@@ -127,7 +127,7 @@ func TestAssertInflationPayouts(t *testing.T) {
 	t.Run("fails when no inflation operation ran", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		result := buildResult(t, xdr.TransactionResultCodeTxSuccess, paymentResult(xdr.PaymentResultCodePaymentSuccess))
 		if focus.AssertInflationPayouts(tb, result, nil) {
 			t.Fatal("assertion passed for a payment result")
@@ -140,7 +140,7 @@ func TestAssertInflationPayouts(t *testing.T) {
 	t.Run("fails when the transaction failed", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		result := buildResult(t, xdr.TransactionResultCodeTxFailed, paymentResult(xdr.PaymentResultCodePaymentUnderfunded))
 		if focus.AssertInflationPayouts(tb, result, nil) {
 			t.Fatal("assertion passed for a failed transaction")
@@ -163,7 +163,7 @@ func TestAssertInflationPaid(t *testing.T) {
 	t.Run("passes for a single payout", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertInflationPaid(tb, result, testDest, 2_0000000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -172,7 +172,7 @@ func TestAssertInflationPaid(t *testing.T) {
 	t.Run("passes for the sum of repeated payouts", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertInflationPaid(tb, result, testSource, 4_0000000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -181,7 +181,7 @@ func TestAssertInflationPaid(t *testing.T) {
 	t.Run("fails for an account with no payout", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertInflationPaid(tb, result, testIssuer, 1) {
 			t.Fatal("assertion passed for an account with no payout")
 		}
@@ -193,7 +193,7 @@ func TestAssertInflationPaid(t *testing.T) {
 	t.Run("fails for a wrong total", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertInflationPaid(tb, result, testSource, 1) {
 			t.Fatal("assertion passed for a wrong total")
 		}
@@ -205,7 +205,7 @@ func TestAssertInflationPaid(t *testing.T) {
 	t.Run("not-time result", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertInflationPaid(tb, inflationNotTimeResult(t), testSource, 1) {
 			t.Fatal("assertion passed for a not-time result")
 		}
@@ -223,7 +223,7 @@ func TestAssertFeePool(t *testing.T) {
 	t.Run("xdr header", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertFeePool(tb, header, 987_0000000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -232,7 +232,7 @@ func TestAssertFeePool(t *testing.T) {
 	t.Run("base64 header", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertFeePool(tb, mustMarshal(t, header), 987_0000000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -252,7 +252,7 @@ func TestAssertFeePool(t *testing.T) {
 	t.Run("failure names the ledger", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertFeePool(tb, header, 1) {
 			t.Fatal("assertion passed for a wrong fee pool")
 		}
@@ -280,7 +280,7 @@ func TestAssertFeePoolChanged(t *testing.T) {
 	t.Run("passes for a drawdown", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertFeePoolChanged(tb, before, after, -10_0000000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -289,7 +289,7 @@ func TestAssertFeePoolChanged(t *testing.T) {
 	t.Run("passes for fees collected", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertFeePoolChanged(tb, before, ledgerHeaderValue(101, 1001_0000000), 1_0000000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -298,7 +298,7 @@ func TestAssertFeePoolChanged(t *testing.T) {
 	t.Run("fails for a wrong delta", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertFeePoolChanged(tb, before, after, 10_0000000) {
 			t.Fatal("assertion passed for a wrong delta")
 		}
@@ -310,7 +310,7 @@ func TestAssertFeePoolChanged(t *testing.T) {
 	t.Run("fails for reversed headers", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertFeePoolChanged(tb, after, before, 10_0000000) {
 			t.Fatal("assertion passed for reversed headers")
 		}

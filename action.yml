@@ -1,0 +1,198 @@
+name: Focus
+description: Install the pinned focus CLI release, then run focus verify and focus lint
+author: stellar-optics
+
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  version:
+    description: Release tag of focus to install (for example v0.2.0). Use "latest" for the newest release; pin a tag for reproducible checks and cache hits.
+    required: false
+    default: latest
+  release-base-url:
+    description: Base URL of the release downloads. Override for mirrors or local self-tests.
+    required: false
+    default: https://github.com/stellar-optics/stellar-focus/releases/download
+  checksums-file:
+    description: Name of the release checksums file (sha256sum format) published beside the assets.
+    required: false
+    default: checksums.txt
+  paths:
+    description: Space-separated fixture files, directories or patterns passed to focus verify and focus lint.
+    required: false
+    default: testdata
+  verify:
+    description: Run focus verify.
+    required: false
+    default: "true"
+  verify-args:
+    description: Extra arguments for focus verify. The default "--format github" emits PR annotations and a step summary.
+    required: false
+    default: --format github
+  lint:
+    description: Run focus lint.
+    required: false
+    default: "true"
+  lint-args:
+    description: Extra arguments for focus lint.
+    required: false
+    default: ""
+  working-directory:
+    description: Directory to run focus verify and focus lint in.
+    required: false
+    default: .
+  cache:
+    description: Cache the installed focus binary between runs.
+    required: false
+    default: "true"
+
+outputs:
+  bin:
+    description: Absolute path of the installed focus binary.
+    value: ${{ steps.install.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Restore cached focus binary
+      id: cache
+      if: inputs.cache == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.tool_cache }}/focus/${{ inputs.version }}
+        key: focus-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}
+
+    - name: Install focus (checksum verified)
+      id: install
+      shell: bash
+      env:
+        FOCUS_VERSION: ${{ inputs.version }}
+        RELEASE_BASE_URL: ${{ inputs.release-base-url }}
+        CHECKSUMS_FILE: ${{ inputs.checksums-file }}
+        INSTALL_DIR: ${{ runner.tool_cache }}/focus/${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        BIN="$INSTALL_DIR/focus"
+        if [ -x "$BIN" ]; then
+          echo "focus $FOCUS_VERSION already installed at $BIN"
+          echo "path=$BIN" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        case "$(uname -s)" in
+          Linux)  os=Linux ;;
+          Darwin) os=Darwin ;;
+          *) echo "::error::focus action supports Linux and macOS runners, got $(uname -s)"; exit 1 ;;
+        esac
+        case "$(uname -m)" in
+          x86_64|amd64)  arch=x86_64 ;;
+          arm64|aarch64) arch=arm64 ;;
+          *) echo "::error::unsupported architecture $(uname -m)"; exit 1 ;;
+        esac
+
+        asset="focus_${FOCUS_VERSION}_${os}_${arch}.tar.gz"
+        base="${RELEASE_BASE_URL%/}"
+        if [ "$FOCUS_VERSION" = "latest" ]; then
+          if [ "$base" = "https://github.com/stellar-optics/stellar-focus/releases/download" ]; then
+            download_base="https://github.com/stellar-optics/stellar-focus/releases/latest/download"
+          else
+            download_base="${base%/download}/latest/download"
+          fi
+        else
+          download_base="${base}/${FOCUS_VERSION}"
+        fi
+
+        tmp="$(mktemp -d)"
+        trap 'rm -rf "$tmp"' EXIT
+        echo "Downloading $download_base/$asset"
+        curl -fsSL "$download_base/$asset" -o "$tmp/$asset"
+        curl -fsSL "$download_base/$CHECKSUMS_FILE" -o "$tmp/$CHECKSUMS_FILE"
+
+        expected="$(awk -v asset="$asset" '$2 == asset || $2 == "*" asset || $2 == "./" asset {print $1; exit}' "$tmp/$CHECKSUMS_FILE")"
+        if [ -z "$expected" ]; then
+          echo "::error::$CHECKSUMS_FILE has no entry for $asset"
+          exit 1
+        fi
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual="$(sha256sum "$tmp/$asset" | awk '{print $1}')"
+        else
+          actual="$(shasum -a 256 "$tmp/$asset" | awk '{print $1}')"
+        fi
+        expected_lc="$(printf '%s' "$expected" | tr '[:upper:]' '[:lower:]')"
+        actual_lc="$(printf '%s' "$actual" | tr '[:upper:]' '[:lower:]')"
+        if [ "$expected_lc" != "$actual_lc" ]; then
+          echo "::error::checksum mismatch for $asset: expected $expected, got $actual"
+          exit 1
+        fi
+        echo "Verified $asset checksum $actual"
+
+        mkdir -p "$INSTALL_DIR"
+        tar -xzf "$tmp/$asset" -C "$INSTALL_DIR"
+        if [ ! -x "$INSTALL_DIR/focus" ]; then
+          echo "::error::$asset did not contain a focus binary at its root"
+          exit 1
+        fi
+        echo "$INSTALL_DIR" >> "$GITHUB_PATH"
+        echo "path=$BIN" >> "$GITHUB_OUTPUT"
+        "$BIN" --version
+
+    - name: focus verify
+      if: inputs.verify == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        FOCUS_BIN: ${{ runner.tool_cache }}/focus/${{ inputs.version }}/focus
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_ARGS: ${{ inputs.verify-args }}
+      run: |
+        set -euo pipefail
+        paths=()
+        if [ -n "${INPUT_PATHS:-}" ]; then read -r -a paths <<< "$INPUT_PATHS"; fi
+        args=()
+        if [ -n "${INPUT_ARGS:-}" ]; then read -r -a args <<< "$INPUT_ARGS"; fi
+        "$FOCUS_BIN" verify "${paths[@]}" "${args[@]}"
+
+    - name: focus lint
+      if: inputs.lint == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        FOCUS_BIN: ${{ runner.tool_cache }}/focus/${{ inputs.version }}/focus
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_ARGS: ${{ inputs.lint-args }}
+      run: |
+        set -euo pipefail
+        paths=()
+        if [ -n "${INPUT_PATHS:-}" ]; then read -r -a paths <<< "$INPUT_PATHS"; fi
+        args=()
+        if [ -n "${INPUT_ARGS:-}" ]; then read -r -a args <<< "$INPUT_ARGS"; fi
+
+        set +e
+        output="$("$FOCUS_BIN" lint "${paths[@]}" "${args[@]}" 2>&1)"
+        status=$?
+        set -e
+        printf '%s\n' "$output"
+        if [ "$status" -eq 0 ]; then
+          exit 0
+        fi
+
+        # Annotate the pull request: focus lint prints "<path>  <problem>"
+        # for each problem, which maps to a GitHub workflow command.
+        while IFS= read -r line; do
+          if [[ "$line" =~ ^([^[:space:]]+)[[:space:]]{2,}(.+)$ ]]; then
+            file="${BASH_REMATCH[1]}"
+            msg="${BASH_REMATCH[2]}"
+            msg="${msg//%/%25}"
+            msg="${msg//$'\r'/ }"
+            msg="${msg//$'\n'/ }"
+            file="${file//%/%25}"
+            file="${file//$'\r'/%0D}"
+            file="${file//$'\n'/%0A}"
+            file="${file//:/%3A}"
+            file="${file//,/%2C}"
+            echo "::error file=${file}::${msg}"
+          fi
+        done <<< "$output"
+        exit "$status"

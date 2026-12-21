@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -346,7 +346,7 @@ func TestAssertFindsCompressedTwin(t *testing.T) {
 				t.Fatalf("Save() error = %v", err)
 			}
 
-			tb := faketb.New()
+			tb := focustest.New()
 			g := golden.New(tb, golden.WithDir(dir))
 			if !g.Assert("env", env) {
 				t.Errorf("Assert() did not find the compressed fixture:\n%s", tb.Output())
@@ -375,7 +375,7 @@ func TestAssertFailureOnCompressedFixtureShowsDiff(t *testing.T) {
 				t.Fatalf("Save() error = %v", err)
 			}
 
-			tb := faketb.New()
+			tb := focustest.New()
 			g := golden.New(tb, golden.WithDir(dir))
 			if g.Assert("env", buildEnvelope(t, 200)) {
 				t.Fatal("Assert() passed against a stale compressed golden file")

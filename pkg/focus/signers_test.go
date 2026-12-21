@@ -8,9 +8,9 @@ import (
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func TestAssertSignersEqual(t *testing.T) {
@@ -49,7 +49,7 @@ func TestAssertSignersEqual(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertSignersEqual(tb, tc.meta, tc.account, tc.want) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -68,7 +68,7 @@ func TestAssertSignersEqualFailures(t *testing.T) {
 	t.Run("wrong weight", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignersEqual(tb, meta, testSource, map[string]uint32{testDest: 3, testIssuer: 5}) {
 			t.Fatal("assertion passed with the wrong weight")
 		}
@@ -90,7 +90,7 @@ func TestAssertSignersEqualFailures(t *testing.T) {
 	t.Run("missing signer", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignersEqual(tb, meta, testSource, map[string]uint32{testIssuer: 5}) {
 			t.Fatal("assertion passed with a signer missing")
 		}
@@ -106,7 +106,7 @@ func TestAssertSignersEqualFailures(t *testing.T) {
 	t.Run("unexpected signer", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		want := map[string]uint32{testDest: 2, testIssuer: 5, testSource: 1}
 		if focus.AssertSignersEqual(tb, meta, testSource, want) {
 			t.Fatal("assertion passed with a signer missing")
@@ -126,7 +126,7 @@ func TestAssertSignersEqualFailures(t *testing.T) {
 		empty := metaV2(t, []xdr.LedgerEntryChange{
 			updatedChange(accountEntryValue(t, testSource, 100, thresholds)),
 		})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignersEqual(tb, empty, testSource, map[string]uint32{testDest: 2}) {
 			t.Fatal("assertion passed with a signer missing")
 		}
@@ -149,7 +149,7 @@ func TestAssertSignersEqualMissingEntry(t *testing.T) {
 	t.Run("meta has no changes at all", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignersEqual(tb, metaV2(t), testSource, nil) {
 			t.Fatal("assertion passed with no changes in the meta")
 		}
@@ -170,7 +170,7 @@ func TestAssertSignersEqualMissingEntry(t *testing.T) {
 	t.Run("meta only touches other accounts", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignersEqual(tb, metaV2(t, []xdr.LedgerEntryChange{updatedChange(other)}),
 			testSource, nil) {
 			t.Fatal("assertion passed for an untouched account")
@@ -187,7 +187,7 @@ func TestAssertSignersEqualMissingEntry(t *testing.T) {
 	t.Run("invalid account", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignersEqual(tb, metaV2(t), 42, nil) {
 			t.Fatal("assertion passed with an invalid account")
 		}
@@ -269,7 +269,7 @@ func TestAssertHashSigner(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertHashSigner(tb, tc.opOrEntry, hash, tc.wantWeight) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -302,7 +302,7 @@ func TestAssertPreAuthTxSigner(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertPreAuthTxSigner(tb, tc.opOrEntry, hash, 3) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -319,7 +319,7 @@ func TestAssertHashSignerFailures(t *testing.T) {
 	t.Run("wrong weight names the hex hash", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertHashSigner(tb, setOptionsSignerOp(hashXSigner(hash, 1)), hash, 2) {
 			t.Fatal("assertion passed with the wrong weight")
 		}
@@ -342,7 +342,7 @@ func TestAssertHashSignerFailures(t *testing.T) {
 	t.Run("missing hash names both hex hashes", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertHashSigner(tb, setOptionsSignerOp(hashXSigner(other, 2)), hash, 2) {
 			t.Fatal("assertion passed with a different hash")
 		}
@@ -363,7 +363,7 @@ func TestAssertHashSignerFailures(t *testing.T) {
 	t.Run("a pre-auth-tx signer is not a hash-x signer", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertHashSigner(tb, setOptionsSignerOp(preAuthTxSigner(hash, 2)), hash, 2) {
 			t.Fatal("assertion passed for the wrong signer kind")
 		}
@@ -379,7 +379,7 @@ func TestAssertHashSignerFailures(t *testing.T) {
 	t.Run("a set-options operation with no signer", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		op := xdr.SetOptionsOp{}
 		if focus.AssertHashSigner(tb, op, hash, 1) {
 			t.Fatal("assertion passed without a signer")
@@ -398,7 +398,7 @@ func TestAssertHashSignerFailures(t *testing.T) {
 	t.Run("the label is shown", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertHashSigner(tb, setOptionsSignerOp(hashXSigner(hash, 1)), hash, 2,
 			focus.WithLabel("swap leg 2")) {
 			t.Fatal("assertion passed with the wrong weight")
@@ -417,7 +417,7 @@ func TestAssertPreAuthTxSignerFailures(t *testing.T) {
 	t.Run("wrong weight names the hex hash", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPreAuthTxSigner(tb, setOptionsSignerOp(preAuthTxSigner(hash, 2)), hash, 1) {
 			t.Fatal("assertion passed with the wrong weight")
 		}
@@ -458,7 +458,7 @@ func TestAssertHashSignerRejectsNonSignerInputs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertHashSigner(tb, tc.opOrEntry, hash, 1) {
 				t.Fatal("assertion passed with an unsupported input")
 			}
@@ -492,7 +492,7 @@ func TestAssertThresholdsEqual(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertThresholdsEqual(tb, meta, testSource, tc.want) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -503,7 +503,7 @@ func TestAssertThresholdsEqual(t *testing.T) {
 		t.Parallel()
 
 		fresh := accountEntryValue(t, testDest, 0, xdr.NewThreshold(0, 0, 0, 0))
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertThresholdsEqual(tb,
 			metaV2(t, []xdr.LedgerEntryChange{createdChange(fresh)}),
 			testDest, focus.Thresholds{}) {
@@ -521,7 +521,7 @@ func TestAssertThresholdsEqualFailures(t *testing.T) {
 	t.Run("differing thresholds name each one", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertThresholdsEqual(tb, meta, testSource,
 			focus.Thresholds{Master: 1, Low: 0, Medium: 3, High: 5}) {
 			t.Fatal("assertion passed with differing thresholds")
@@ -546,7 +546,7 @@ func TestAssertThresholdsEqualFailures(t *testing.T) {
 	t.Run("want of an unsupported type", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertThresholdsEqual(tb, meta, testSource, 42) {
 			t.Fatal("assertion passed with an unsupported want")
 		}
@@ -562,7 +562,7 @@ func TestAssertThresholdsEqualFailures(t *testing.T) {
 	t.Run("missing account entry", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertThresholdsEqual(tb, metaV2(t), testSource, focus.Thresholds{}) {
 			t.Fatal("assertion passed with no changes in the meta")
 		}
@@ -606,19 +606,19 @@ func TestAssertSignerWeight(t *testing.T) {
 		opHashX := xdr.SetOptionsOp{Signer: &signerHashX}
 		opPreAuth := xdr.SetOptionsOp{Signer: &signerPreAuth}
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSignerWeight(tb, opEd, edKey, 20) {
 			t.Errorf("AssertSignerWeight failed for Ed25519:\n%s", tb.Output())
 		}
 		require.SignerWeight(t, opEd, edKey, 20)
 
-		tb = faketb.New()
+		tb = focustest.New()
 		if !focus.AssertSignerWeight(tb, opHashX, hashXKey, 15) {
 			t.Errorf("AssertSignerWeight failed for HashX:\n%s", tb.Output())
 		}
 		require.SignerWeight(t, opHashX, hashXKey, 15)
 
-		tb = faketb.New()
+		tb = focustest.New()
 		if !focus.AssertSignerWeight(tb, opPreAuth, preAuthKey, 10) {
 			t.Errorf("AssertSignerWeight failed for PreAuthTx:\n%s", tb.Output())
 		}
@@ -631,7 +631,7 @@ func TestAssertSignerWeight(t *testing.T) {
 		updatedSigner := signerValue(t, edKey, 50)
 		op := xdr.SetOptionsOp{Signer: &updatedSigner}
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSignerWeight(tb, op, edKey, 50) {
 			t.Errorf("AssertSignerWeight failed on updated weight:\n%s", tb.Output())
 		}
@@ -642,7 +642,7 @@ func TestAssertSignerWeight(t *testing.T) {
 
 		op := xdr.SetOptionsOp{Signer: &signerRemoved}
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSignerWeight(tb, op, edKey, 0) {
 			t.Errorf("AssertSignerWeight failed for removed signer in SetOptionsOp:\n%s", tb.Output())
 		}
@@ -655,15 +655,15 @@ func TestAssertSignerWeight(t *testing.T) {
 		thresholds := xdr.NewThreshold(1, 0, 0, 0)
 		entry := accountEntryValue(t, testSource, 100, thresholds, signerEd, signerHashX)
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSignerWeight(tb, entry, edKey, 20) {
 			t.Errorf("AssertSignerWeight failed for Ed25519 in AccountEntry:\n%s", tb.Output())
 		}
-		tb = faketb.New()
+		tb = focustest.New()
 		if !focus.AssertSignerWeight(tb, entry, hashXKey, 15) {
 			t.Errorf("AssertSignerWeight failed for HashX in AccountEntry:\n%s", tb.Output())
 		}
-		tb = faketb.New()
+		tb = focustest.New()
 		if !focus.AssertSignerWeight(tb, entry, preAuthKey, 0) {
 			t.Errorf("AssertSignerWeight failed for absent/removed signer in AccountEntry:\n%s", tb.Output())
 		}
@@ -680,7 +680,7 @@ func TestAssertSignerWeight(t *testing.T) {
 		}
 		env := envelopeValue(t, op)
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSignerWeight(tb, env, edKey, 20) {
 			t.Errorf("AssertSignerWeight failed for envelope:\n%s", tb.Output())
 		}
@@ -693,7 +693,7 @@ func TestAssertSignerWeight(t *testing.T) {
 		entry := accountEntryValue(t, testSource, 100, thresholds, signerEd)
 		meta := metaV2(t, []xdr.LedgerEntryChange{updatedChange(entry)})
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSignerWeight(tb, meta, edKey, 20) {
 			t.Errorf("AssertSignerWeight failed for meta:\n%s", tb.Output())
 		}
@@ -709,7 +709,7 @@ func TestAssertSignerWeightFailures(t *testing.T) {
 	t.Run("mismatched weight in SetOptionsOp", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignerWeight(tb, opEd, testDest, 10) {
 			t.Fatal("assertion passed with mismatched weight")
 		}
@@ -726,7 +726,7 @@ func TestAssertSignerWeightFailures(t *testing.T) {
 		t.Parallel()
 
 		emptyOp := xdr.SetOptionsOp{}
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignerWeight(tb, emptyOp, testDest, 20) {
 			t.Fatal("assertion passed with nil Signer in SetOptionsOp")
 		}
@@ -742,7 +742,7 @@ func TestAssertSignerWeightFailures(t *testing.T) {
 	t.Run("mismatched signer key in SetOptionsOp", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignerWeight(tb, opEd, testIssuer, 20) {
 			t.Fatal("assertion passed with mismatched signer key")
 		}
@@ -758,7 +758,7 @@ func TestAssertSignerWeightFailures(t *testing.T) {
 	t.Run("not removed when wantWeight is 0", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignerWeight(tb, opEd, testDest, 0) {
 			t.Fatal("assertion passed when signer was not removed")
 		}
@@ -777,7 +777,7 @@ func TestAssertSignerWeightFailures(t *testing.T) {
 		thresholds := xdr.NewThreshold(1, 0, 0, 0)
 		entry := accountEntryValue(t, testSource, 100, thresholds)
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignerWeight(tb, entry, testDest, 20) {
 			t.Fatal("assertion passed for missing signer in AccountEntry")
 		}
@@ -796,7 +796,7 @@ func TestAssertSignerWeightFailures(t *testing.T) {
 		thresholds := xdr.NewThreshold(1, 0, 0, 0)
 		entry := accountEntryValue(t, testSource, 100, thresholds, signerEd)
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignerWeight(tb, entry, testDest, 0) {
 			t.Fatal("assertion passed when signer still present in AccountEntry")
 		}
@@ -812,7 +812,7 @@ func TestAssertSignerWeightFailures(t *testing.T) {
 	t.Run("nil input handles gracefully", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSignerWeight(tb, nil, testDest, 20) {
 			t.Fatal("assertion passed with nil input")
 		}
