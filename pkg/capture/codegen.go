@@ -300,7 +300,7 @@ func GenerateTest(name string, f *golden.Fixture, opts CodegenOptions) ([]byte, 
 	fmt.Fprintf(&b, "//\n")
 	fmt.Fprintf(&b, "// Replay of the %s captured as %q", f.Type, name)
 	if f.Description != "" {
-		fmt.Fprintf(&b, ": %s", f.Description)
+		fmt.Fprintf(&b, ": %s", sanitizeComment(f.Description))
 	}
 	fmt.Fprintf(&b, ".\n\n")
 	fmt.Fprintf(&b, "package %s\n\n", pkg)
@@ -385,6 +385,23 @@ func exportIdent(name string) string {
 // quote renders s as a Go string literal.
 func quote(s string) string {
 	return strconv.Quote(s)
+}
+
+// sanitizeComment renders s safe to append, as free text, to a Go "//" line
+// comment: every line break and control character is replaced with a
+// space, collapsing s to one line.
+//
+// Without this, a fixture description containing a newline ends the
+// comment early and the remainder of the description is compiled as Go
+// source, letting a fixture from an untrusted bundle inject code into the
+// generated test.
+func sanitizeComment(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\r' || (unicode.IsControl(r) && r != '\t') {
+			return ' '
+		}
+		return r
+	}, s)
 }
 
 // stroopsAndXLM renders a header amount in both units a Stellar test can
