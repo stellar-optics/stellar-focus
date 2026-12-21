@@ -46,50 +46,52 @@ const (
 // The one exception is keyOutFile: encode writes one file where capture
 // writes a directory, so its --out is stored under a key of its own.
 const (
-	keyConfig       = "config"
-	keyNetwork      = "network"
-	keyRPCURL       = "rpc-url"
-	keySource       = "source"
-	keyTimeout      = "timeout"
-	keyColor        = "color"
-	keyOut          = "out"
-	keyPrefix       = "prefix"
-	keyForce        = "force"
-	keyMask         = "mask-addresses"
-	keyBatch        = "batch"
-	keyResume       = "resume"
-	keyConcurrency  = "concurrency"
-	keyRate         = "rate"
-	keyOutFile      = "out-file"
-	keyType         = "type"
-	keyDescription  = "description"
-	keyPass         = "passphrase"
-	keyFileSrc      = "file-source"
-	keySanit        = "sanitize"
-	keyMemo         = "mask-memo"
-	keyMemoAlias    = "sanitize-memos"
-	keyData         = "scrub-data"
-	keyKeys         = "scrub-keys"
-	keyScStrings    = "scrub-soroban-strings"
-	keyScBytes      = "scrub-soroban-bytes"
-	keyArchive      = "archive-url"
-	keyMetaRPC      = "meta-rpc-url"
-	keySince        = "since"
-	keyFilter       = "filter"
-	keyDriftedOnly  = "drifted-only"
-	keyIncludeLocal = "include-local"
-	keyUpdate       = "update"
-	keyUpdateDryRun = "update-dry-run"
-	keyVerifyCache  = "verify-cache"
-	keyMinOps       = "min-ops"
-	keyOnlySoroban  = "only-soroban"
-	keyFailedOnly   = "failed-only"
-	keyMaxRetries   = "max-retries"
-	keyRetryDelay   = "retry-delay"
-	keyExtractSpecs = "extract-specs"
-	keyKeepEndpoint = "keep-endpoint"
-	keyNoCache      = "no-cache"
-	keyCacheTTL     = "cache-ttl"
+	keyConfig         = "config"
+	keyNetwork        = "network"
+	keyRPCURL         = "rpc-url"
+	keySource         = "source"
+	keyTimeout        = "timeout"
+	keyColor          = "color"
+	keyOut            = "out"
+	keyPrefix         = "prefix"
+	keyForce          = "force"
+	keyMask           = "mask-addresses"
+	keyBatch          = "batch"
+	keyResume         = "resume"
+	keyConcurrency    = "concurrency"
+	keyRate           = "rate"
+	keyOutFile        = "out-file"
+	keyType           = "type"
+	keyDescription    = "description"
+	keyPass           = "passphrase"
+	keyFileSrc        = "file-source"
+	keySanit          = "sanitize"
+	keyMemo           = "mask-memo"
+	keyMemoAlias      = "sanitize-memos"
+	keyData           = "scrub-data"
+	keyKeys           = "scrub-keys"
+	keyScStrings      = "scrub-soroban-strings"
+	keyScBytes        = "scrub-soroban-bytes"
+	keyArchive        = "archive-url"
+	keyMetaRPC        = "meta-rpc-url"
+	keySince          = "since"
+	keyFilter         = "filter"
+	keyDriftedOnly    = "drifted-only"
+	keyIncludeLocal   = "include-local"
+	keyUpdate         = "update"
+	keyUpdateDryRun   = "update-dry-run"
+	keyVerifyCache    = "verify-cache"
+	keyMinOps         = "min-ops"
+	keyOnlySoroban    = "only-soroban"
+	keyFailedOnly     = "failed-only"
+	keyMaxRetries     = "max-retries"
+	keyRetryDelay     = "retry-delay"
+	keyExtractSpecs   = "extract-specs"
+	keyKeepEndpoint   = "keep-endpoint"
+	keyNoCache        = "no-cache"
+	keyCacheTTL       = "cache-ttl"
+	keySimTolerance   = "sim-tolerance"
+	keyUpdateBaseline = "update-baseline"
 )
 
 // The capture sources the command can talk to.
@@ -341,6 +343,11 @@ func (c *config) bindVerifyFlags(cmd *cobra.Command) {
 
 	c.bind(flags, keySince)
 	c.bind(flags, keyFilter)
+	flags.Float64(keySimTolerance, 10,
+		"allowed simulation resource regression percentage before failing")
+	flags.Bool(keyUpdateBaseline, false,
+		"rewrite simulation baseline fixtures after an intended change")
+
 	c.bind(flags, keyDriftedOnly)
 	c.bind(flags, keyIncludeLocal)
 
@@ -350,7 +357,12 @@ func (c *config) bindVerifyFlags(cmd *cobra.Command) {
 		"with --update, show what would be rewritten without writing anything")
 	c.bind(flags, keyUpdate)
 	c.bindAs(flags, keyUpdateDryRun, "dry-run")
+	c.bind(flags, keySimTolerance)
+	c.bind(flags, keyUpdateBaseline)
 }
+
+func (c *config) simTolerance() float64 { return c.v.GetFloat64(keySimTolerance) }
+func (c *config) updateBaseline() bool  { return c.v.GetBool(keyUpdateBaseline) }
 
 // bindBatchFlags declares the flags a batch capture accepts.
 //

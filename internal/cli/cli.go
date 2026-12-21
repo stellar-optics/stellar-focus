@@ -21,9 +21,9 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/stellar/go-stellar-sdk/xdr"
 
 	protocol "github.com/stellar/go-stellar-sdk/protocols/rpc"
-	"github.com/stellar/go-stellar-sdk/xdr"
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 
@@ -498,6 +498,69 @@ interesting part; the command then exits non-zero so a pipeline notices.`,
 		},
 	}
 
+	var evContract, evTopic string
+	var evFrom, evTo uint32
+	var evWithTx bool
+	eventsCmd := &cobra.Command{
+		Use:     "events",
+		Short:   "Record contract events over a ledger range",
+		Example: `  focus capture events --contract C... --topic 'transfer,*' --from-ledger 100 --to-ledger 200 --out testdata/`,
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			src, err := openSource(cfg)
+			if err != nil {
+				return err
+			}
+			es, ok := src.(capture.EventSource)
+			if !ok {
+				return usageErrorf("source %q cannot fetch events", src.Name())
+			}
+			filter := protocol.EventFilter{}
+			if evContract != "" {
+				filter.ContractIDs = []string{evContract}
+			}
+			if evTopic != "" {
+				parts := strings.Split(evTopic, ",")
+				seg := make([]protocol.SegmentFilter, 0, len(parts))
+				for _, p := range parts {
+					p = strings.TrimSpace(p)
+					switch p {
+					case "*", "":
+						w := "*"
+						seg = append(seg, protocol.SegmentFilter{Wildcard: &w})
+					default:
+						sym := xdr.ScSymbol(p)
+						val := xdr.ScVal{Type: xdr.ScValTypeScvSymbol, Sym: &sym}
+						seg = append(seg, protocol.SegmentFilter{ScVal: &val})
+					}
+				}
+				filter.Topics = []protocol.TopicFilter{seg}
+			}
+			events, err := es.Events(cmd.Context(), filter, evFrom, evTo)
+			if err != nil {
+				return err
+			}
+			records := make([]capture.Record, 0, len(events))
+			seen := map[string]bool{}
+			for _, ev := range events {
+				records = append(records, ev.Record())
+				if evWithTx && ev.TxHash != "" && !seen[ev.TxHash] {
+					seen[ev.TxHash] = true
+					txRecs, err := capture.FetchTransaction(cmd.Context(), src, ev.TxHash, ev.Ledger)
+					if err == nil {
+						records = append(records, txRecs...)
+					}
+				}
+			}
+			return writeFixtures(cmd.Context(), src, records, cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), stdout)
+		},
+	}
+	eventsCmd.Flags().StringVar(&evContract, "contract", "", "contract ID to filter")
+	eventsCmd.Flags().StringVar(&evTopic, "topic", "", "topic pattern, comma-separated (use * wildcard)")
+	eventsCmd.Flags().Uint32Var(&evFrom, "from-ledger", 0, "start ledger")
+	eventsCmd.Flags().Uint32Var(&evTo, "to-ledger", 0, "end ledger")
+	eventsCmd.Flags().BoolVar(&evWithTx, "with-tx", false, "also capture each event's transaction")
+
 	wasmCmd := &cobra.Command{
 		Use:   "wasm <contract-id>",
 		Short: "Record a deployed contract's WASM, hash and specification",
@@ -543,7 +606,7 @@ talking about.`,
 	cfg.bindCaptureFlags(cmd)
 	cfg.bindFilterFlags(txCmd)
 	cfg.bindBatchFlags(txCmd)
-	cmd.AddCommand(txCmd, entryCmd, simCmd, wasmCmd,
+	cmd.AddCommand(txCmd, entryCmd, simCmd, eventsCmd, wasmCmd,
 		newCaptureLedgerHeaderCmd(cfg, stdout), newCaptureLedgersCmd(cfg, stdout))
 	return cmd
 }
