@@ -8,6 +8,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,9 +22,11 @@ import (
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 	lensformat "github.com/stellar-optics/stellar-xdr-lens/pkg/lens/format"
+	protocol "github.com/stellar/go-stellar-sdk/protocols/rpc"
 
 	"github.com/stellar-optics/stellar-focus/pkg/capture"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
+	"github.com/stellar-optics/stellar-focus/pkg/simulate"
 )
 
 // defaultVerifyDir is what `focus verify` checks when given no paths.
@@ -410,6 +413,115 @@ func verifyFixtures(
 // checkFixture checks one fixture and buffers its rendering, without writing
 // to the terminal. Fixtures checked concurrently only touch their own
 // fixtureCheck, so nothing here needs a lock.
+func isSimulationCapturePath(path string) bool {
+	return strings.HasSuffix(path, "simulation.json")
+}
+
+func checkSimulationCapture(cmd *cobra.Command, cfg *config, src capture.Source, stdout, stderr io.Writer, path string) fixtureCheck {
+	ch := fixtureCheck{item: VerifyItemResult{Path: path, Type: "Simulation"}}
+	simCap, err := capture.LoadCaptureSimulation(path)
+	if err != nil {
+		ch.item.Status = statusErrored
+		ch.item.Error = err.Error()
+		ch.line = fmt.Sprintf("%-40s ERROR   %v\n", path, err)
+		ch.target = stderr
+		ch.counted = true
+		return ch
+	}
+	simSrc, ok := src.(simulate.Source)
+	if !ok || simCap.Request == nil {
+		ch.item.Status = statusSkipped
+		ch.item.Error = "source cannot re-simulate this fixture"
+		ch.line = fmt.Sprintf("%-40s SKIP    source cannot re-simulate this fixture\n", path)
+		ch.target = stdout
+		ch.counted = true
+		return ch
+	}
+	// baseline from captured response
+	baseline, err := simulate.Simulate(cmd.Context(), &fixedSimulationSource{resp: simCap.Resp}, simCap.Request.Transaction)
+	// fixed source returns rejection as result; Simulate only errors on decode/network issues
+	if err != nil {
+		ch.item.Status = statusErrored
+		ch.item.Error = err.Error()
+		ch.line = fmt.Sprintf("%-40s ERROR   %v\n", path, err)
+		ch.target = stderr
+		ch.counted = true
+		return ch
+	}
+	current, err := simulate.Simulate(cmd.Context(), simSrc, simCap.Request.Transaction)
+	if err != nil {
+		ch.item.Status = statusErrored
+		ch.item.Error = err.Error()
+		ch.line = fmt.Sprintf("%-40s ERROR   %v\n", path, err)
+		ch.target = stderr
+		ch.counted = true
+		return ch
+	}
+	tol := cfg.simTolerance() / 100.0
+	budget := simulate.Budget{
+		Instructions: simulate.BudgetLimit{Relative: tol},
+		ReadBytes:    simulate.BudgetLimit{Relative: tol},
+		WriteBytes:   simulate.BudgetLimit{Relative: tol},
+		MinFee:       simulate.BudgetLimit{Relative: tol},
+		Footprint:    simulate.BudgetLimit{Relative: tol},
+	}
+	report := simulate.Compare(*baseline, *current, budget)
+	ch.item.DiffCount = 0
+	for _, d := range report.Deltas {
+		ch.item.Diffs = append(ch.item.Diffs, VerifyDiff{Path: d.Name, Op: d.Status, Before: d.Baseline, After: d.Current})
+		if d.Status == "regressed" || d.Status == "improved" {
+			ch.item.DiffCount++
+			ch.item.DiffPaths = append(ch.item.DiffPaths, fmt.Sprintf("%s(%+.2f%%)", d.Name, d.Percent))
+		}
+	}
+	if report.Regressed {
+		ch.item.Status = statusDrifted
+		ch.line = fmt.Sprintf("%-40s DRIFTED simulation resource regression\n", path)
+		ch.target = stderr
+		ch.counted = true
+		var b strings.Builder
+		for _, d := range report.Deltas {
+			fmt.Fprintf(&b, "  %s: %d -> %d (%+.2f%%) %s\n", d.Name, d.Baseline, d.Current, d.Percent, d.Status)
+		}
+		ch.diff = b.String()
+		return ch
+	}
+	if cfg.updateBaseline() && (report.Improved || report.Regressed) {
+		// Re-run to obtain raw response and rewrite baseline.
+		if rawSrc, ok := src.(capture.SimulationSource); ok {
+			fresh, simErr := capture.Simulate(cmd.Context(), rawSrc, *simCap.Request)
+			if fresh != nil {
+				fresh.Format = simCap.Format
+				_ = simErr
+				if err := fresh.Save(path); err == nil {
+					ch.line = fmt.Sprintf("%-40s UPDATED baseline\n", path)
+					ch.target = stdout
+					ch.counted = true
+					ch.item.Status = statusMatched
+					return ch
+				}
+			}
+		}
+	}
+	ch.item.Status = statusMatched
+	if report.Improved {
+		ch.line = fmt.Sprintf("%-40s ok (improved)\n", path)
+	} else {
+		ch.line = fmt.Sprintf("%-40s ok\n", path)
+	}
+	ch.target = stdout
+	ch.counted = true
+	return ch
+}
+
+type fixedSimulationSource struct {
+	resp *protocol.SimulateTransactionResponse
+}
+
+func (f *fixedSimulationSource) SimulateTransaction(ctx context.Context, req protocol.SimulateTransactionRequest) (*protocol.SimulateTransactionResponse, error) {
+	return f.resp, nil
+}
+
 func checkFixture(
 	cmd *cobra.Command,
 	cfg *config,
@@ -420,6 +532,9 @@ func checkFixture(
 	stdout, stderr io.Writer,
 	path string,
 ) fixtureCheck {
+	if isSimulationCapturePath(path) {
+		return checkSimulationCapture(cmd, cfg, src, stdout, stderr, path)
+	}
 	ch := fixtureCheck{item: VerifyItemResult{Path: path}}
 
 	f, loadErr := golden.Load(path)

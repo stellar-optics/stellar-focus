@@ -284,7 +284,7 @@ rpc|horizon` chooses between the two in the CLI.
 
 ## Later, and less certain
 
-### More of the simulation response
+### More of the simulation response (done)
 
 Budget assertions cover CPU instructions and the ledger I/O bytes in the
 transaction's footprint. The rest of a simulate-transaction response — the
