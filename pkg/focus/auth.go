@@ -811,7 +811,7 @@ type ExpectedInvocation struct {
 
 // AssertAuthInvocationTree checks that the envelope's Soroban invocation
 // trees contain the expected root invocation and each expected sub-invocation.
-func AssertAuthInvocationTree(t TB, xdrInput any, rootContract string, rootFunction string, subInvocations ...ExpectedInvocation) bool {
+func AssertAuthInvocationTree(t TB, xdrInput Value, rootContract string, rootFunction string, subInvocations ...ExpectedInvocation) bool {
 	t.Helper()
 	const assertion = "AssertAuthInvocationTree"
 
