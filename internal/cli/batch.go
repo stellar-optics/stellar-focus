@@ -62,6 +62,7 @@ type batchReporter struct {
 	skipped  int
 	missing  int
 	failed   int
+	errors   []string
 }
 
 // report prints one entry's outcome and counts it.
@@ -89,6 +90,7 @@ func (r *batchReporter) report(outcome batchOutcome) {
 			entry.index, r.total, shortHash(entry.hash), outcome.err)
 	default:
 		r.failed++
+		r.errors = append(r.errors, outcome.err.Error())
 		fmt.Fprintf(r.stderr, "[%d/%d] failed tx %s: %v\n",
 			entry.index, r.total, shortHash(entry.hash), outcome.err)
 	}
@@ -102,6 +104,11 @@ func (r *batchReporter) summary(stdout io.Writer) {
 		fmt.Fprintf(stdout, ", %d skipped by the capture filters", r.skipped)
 	}
 	fmt.Fprintln(stdout)
+	if r.failed > 0 {
+		for _, e := range r.errors {
+			fmt.Fprintf(stdout, "  failed: %v\n", e)
+		}
+	}
 }
 
 // captureBatchCmd captures every transaction listed in a batch file.

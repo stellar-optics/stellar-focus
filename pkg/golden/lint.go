@@ -58,6 +58,7 @@ var fixtureFields = map[string]bool{
 	"description": true,
 	"xdr":         true,
 	"captured":    true,
+	"rendered":    true,
 	"decoded":     true,
 }
 
