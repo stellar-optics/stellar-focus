@@ -1,6 +1,7 @@
 package capture
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -52,12 +54,21 @@ func ParseRemoteURI(uri string) (scheme, bucket, key string, err error) {
 	}
 }
 
-// S3Provider implements RemoteStorageProvider for Amazon S3.
+// S3Provider implements RemoteStorageProvider for Amazon S3 and
+// S3-compatible stores.
+//
+// Requests are signed with AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and, if
+// set, AWS_SESSION_TOKEN. AWS_REGION (or AWS_DEFAULT_REGION) picks the region,
+// and AWS_ENDPOINT_URL a compatible store such as MinIO or R2.
 type S3Provider struct {
-	// BaseURL overrides the remote endpoint, primarily used for testing with httptest.Server.
+	// BaseURL overrides the endpoint, taking precedence over
+	// AWS_ENDPOINT_URL. Requests to it are signed only if credentials are set.
 	BaseURL string
 	// HTTPClient is the HTTP client used for requests.
 	HTTPClient *http.Client
+	// Anonymous reads public buckets without credentials. Setting
+	// FOCUS_REMOTE_ANONYMOUS=true does the same.
+	Anonymous bool
 }
 
 // NewS3Provider creates a new S3Provider.
@@ -88,63 +99,71 @@ func (p *S3Provider) ReadObjectConditional(ctx context.Context, uri, etag string
 		return nil, "", false, err
 	}
 
+	region := cmp.Or(os.Getenv("AWS_REGION"), os.Getenv("AWS_DEFAULT_REGION"), "us-east-1")
+	endpoint := cmp.Or(p.BaseURL, os.Getenv("AWS_ENDPOINT_URL"))
 	var reqURL string
-	if p.BaseURL != "" {
-		reqURL = fmt.Sprintf("%s/%s/%s", strings.TrimSuffix(p.BaseURL, "/"), bucket, key)
-	} else {
-		// Verify environment credentials for live calls.
-		accessKey := os.Getenv("AWS_ACCESS_KEY_ID")
-		if accessKey == "" {
-			return nil, "", false, fmt.Errorf("missing AWS credentials: AWS_ACCESS_KEY_ID is not set in environment (offline fallback)")
-		}
-		reqURL = fmt.Sprintf("https://%s.s3.amazonaws.com/%s", bucket, key)
-	}
-
-	client := p.HTTPClient
-	if client == nil {
-		client = http.DefaultClient
+	switch {
+	case endpoint != "":
+		reqURL = fmt.Sprintf("%s/%s/%s", strings.TrimSuffix(endpoint, "/"), bucket, escapeObjectKey(key))
+	case strings.Contains(bucket, "."):
+		// A dotted bucket name does not match S3's wildcard certificate.
+		reqURL = fmt.Sprintf("https://s3.%s.amazonaws.com/%s/%s", region, bucket, escapeObjectKey(key))
+	default:
+		reqURL = fmt.Sprintf("https://%s.s3.%s.amazonaws.com/%s", bucket, region, escapeObjectKey(key))
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
 		return nil, "", false, fmt.Errorf("creating S3 request for %s: %w", uri, err)
 	}
+	req.Header.Set("User-Agent", "stellar-focus")
+
+	credSource := "none (anonymous)"
+	if !remoteAnonymous(p.Anonymous) {
+		creds := awsCredentials{
+			accessKey:    os.Getenv("AWS_ACCESS_KEY_ID"),
+			secretKey:    os.Getenv("AWS_SECRET_ACCESS_KEY"),
+			sessionToken: os.Getenv("AWS_SESSION_TOKEN"),
+		}
+		switch {
+		case creds.accessKey != "" && creds.secretKey != "":
+			// User-Agent is left unsigned: proxies may rewrite it.
+			req.Header.Del("User-Agent")
+			req.Header.Set("X-Amz-Content-Sha256", emptyPayloadHash)
+			signV4(req, creds, region, "s3", time.Now())
+			req.Header.Set("User-Agent", "stellar-focus")
+			credSource = "the AWS_ACCESS_KEY_ID environment variables"
+		case p.BaseURL == "":
+			return nil, "", false, fmt.Errorf("missing AWS credentials: set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, "+
+				"or %s=true for a public bucket", remoteAnonymousEnv)
+		}
+	}
+
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
 	}
-	if p.BaseURL == "" {
-		req.Header.Set("User-Agent", "stellar-focus")
-	}
 
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, "", false, fmt.Errorf("fetching %s from S3: %w", uri, err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotModified {
-		return nil, etag, true, nil
-	}
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, "", false, fmt.Errorf("%s: %w", uri, ErrNotFound)
-	}
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		return nil, "", false, fmt.Errorf("S3 request for %s failed with status %d", uri, resp.StatusCode)
-	}
-
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, "", false, fmt.Errorf("reading %s from S3: %w", uri, err)
-	}
-	return data, resp.Header.Get("ETag"), false, nil
+	return fetchObject(p.HTTPClient, req, "S3", uri, credSource)
 }
 
 // GCSProvider implements RemoteStorageProvider for Google Cloud Storage.
+//
+// Requests carry an OAuth access token from GOOGLE_OAUTH_ACCESS_TOKEN, the
+// metadata server or gcloud, in that order.
 type GCSProvider struct {
-	// BaseURL overrides the remote endpoint, primarily used for testing with httptest.Server.
+	// BaseURL overrides the remote endpoint, primarily used for testing with
+	// httptest.Server. Only GOOGLE_OAUTH_ACCESS_TOKEN is sent to it.
 	BaseURL string
 	// HTTPClient is the HTTP client used for requests.
 	HTTPClient *http.Client
+	// Anonymous reads public buckets without credentials. Setting
+	// FOCUS_REMOTE_ANONYMOUS=true does the same.
+	Anonymous bool
+
+	mu          sync.Mutex
+	token       string
+	tokenSource string
+	tokenAt     time.Time
 }
 
 // NewGCSProvider creates a new GCSProvider.
@@ -175,55 +194,85 @@ func (p *GCSProvider) ReadObjectConditional(ctx context.Context, uri, etag strin
 		return nil, "", false, err
 	}
 
-	var reqURL string
-	if p.BaseURL != "" {
-		reqURL = fmt.Sprintf("%s/%s/%s", strings.TrimSuffix(p.BaseURL, "/"), bucket, key)
-	} else {
-		// Verify environment credentials for live calls.
-		credPath := os.Getenv("GOOGLE_APPLICATION_CREDENTIALS")
-		if credPath == "" {
-			return nil, "", false, fmt.Errorf("missing Google Cloud credentials: GOOGLE_APPLICATION_CREDENTIALS is not set in environment (offline fallback)")
-		}
-		reqURL = fmt.Sprintf("https://storage.googleapis.com/%s/%s", bucket, key)
-	}
-
-	client := p.HTTPClient
-	if client == nil {
-		client = http.DefaultClient
-	}
-
+	base := cmp.Or(p.BaseURL, "https://storage.googleapis.com")
+	reqURL := fmt.Sprintf("%s/%s/%s", strings.TrimSuffix(base, "/"), bucket, escapeObjectKey(key))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
 		return nil, "", false, fmt.Errorf("creating GCS request for %s: %w", uri, err)
 	}
+	req.Header.Set("User-Agent", "stellar-focus")
+
+	credSource := "none (anonymous)"
+	if !remoteAnonymous(p.Anonymous) {
+		token, source := os.Getenv("GOOGLE_OAUTH_ACCESS_TOKEN"), "GOOGLE_OAUTH_ACCESS_TOKEN"
+		if p.BaseURL == "" {
+			if token, source, err = p.accessToken(ctx); err != nil {
+				return nil, "", false, err
+			}
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+			credSource = source
+		}
+	}
+
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
 	}
-	if p.BaseURL == "" {
-		req.Header.Set("User-Agent", "stellar-focus")
+
+	return fetchObject(p.HTTPClient, req, "GCS", uri, credSource)
+}
+
+// accessToken reuses a token for a few minutes, so a batch does not run
+// gcloud once per object.
+func (p *GCSProvider) accessToken(ctx context.Context) (string, string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.token == "" || time.Since(p.tokenAt) > 5*time.Minute {
+		token, source, err := gcsToken(ctx)
+		if err != nil {
+			return "", "", err
+		}
+		p.token, p.tokenSource, p.tokenAt = token, source, time.Now()
+	}
+	return p.token, p.tokenSource, nil
+}
+
+// fetchObject sends req and maps the response status to an error.
+func fetchObject(client *http.Client, req *http.Request, store, uri, credSource string) ([]byte, string, bool, error) {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	if req.Header.Get("Authorization") != "" {
+		// A redirect would carry credentials elsewhere, and a SigV4
+		// signature does not survive one.
+		signed := *client
+		signed.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &signed
 	}
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, "", false, fmt.Errorf("fetching %s from GCS: %w", uri, err)
+		return nil, "", false, fmt.Errorf("fetching %s from %s: %w", uri, store, err)
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusNotModified {
-		return nil, etag, true, nil
-	}
-	if resp.StatusCode == http.StatusNotFound {
+	switch resp.StatusCode {
+	case http.StatusNotModified:
+		return nil, req.Header.Get("If-None-Match"), true, nil
+	case http.StatusOK, http.StatusPartialContent:
+		data, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return nil, "", false, fmt.Errorf("reading %s from %s: %w", uri, store, err)
+		}
+		return data, resp.Header.Get("ETag"), false, nil
+	case http.StatusNotFound:
 		return nil, "", false, fmt.Errorf("%s: %w", uri, ErrNotFound)
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return nil, "", false, fmt.Errorf("%s: %w (HTTP %d, credentials: %s)", uri, ErrAccessDenied, resp.StatusCode, credSource)
+	default:
+		return nil, "", false, fmt.Errorf("%s request for %s failed with status %d", store, uri, resp.StatusCode)
 	}
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		return nil, "", false, fmt.Errorf("GCS request for %s failed with status %d", uri, resp.StatusCode)
-	}
-
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, "", false, fmt.Errorf("reading %s from GCS: %w", uri, err)
-	}
-	return data, resp.Header.Get("ETag"), false, nil
 }
 
 // DispatchRemoteProvider returns the appropriate RemoteStorageProvider for uri.

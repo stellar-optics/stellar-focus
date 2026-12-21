@@ -52,11 +52,16 @@ type FileSource struct {
 // dumps were taken from.
 func NewFileSource(dir string) *FileSource {
 	if IsRemoteURI(dir) {
+		// One provider per source, so credentials are looked up once. The
+		// URI is already known to have a supported scheme.
+		//nolint:errcheck // see above.
+		provider, _ := DispatchRemoteProvider(dir)
 		return &FileSource{
-			dir:      strings.TrimSuffix(dir, "/"),
-			network:  NetworkCustom,
-			isRemote: true,
-			cacheDir: DefaultCacheDir,
+			dir:            strings.TrimSuffix(dir, "/"),
+			network:        NetworkCustom,
+			isRemote:       true,
+			remoteProvider: provider,
+			cacheDir:       DefaultCacheDir,
 		}
 	}
 	return &FileSource{dir: filepath.Clean(dir), network: NetworkCustom, cacheDir: DefaultCacheDir}
@@ -204,15 +209,7 @@ func (s *FileSource) LedgerEntry(ctx context.Context, key string) ([]Record, err
 }
 
 func (s *FileSource) readRemoteXDR(ctx context.Context, uri string) (string, error) {
-	provider := s.remoteProvider
-	if provider == nil {
-		var err error
-		provider, err = DispatchRemoteProvider(uri)
-		if err != nil {
-			return "", err
-		}
-	}
-	data, err := FetchRemoteWithCacheWithOptions(ctx, provider, uri, RemoteCacheOptions{
+	data, err := FetchRemoteWithCacheWithOptions(ctx, s.remoteProvider, uri, RemoteCacheOptions{
 		Dir:     s.cacheDir,
 		TTL:     s.cacheTTL,
 		NoCache: s.noCache,
