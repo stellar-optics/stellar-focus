@@ -589,7 +589,7 @@ func symbolMap(v xdr.ScVal) (map[string]xdr.ScVal, bool) {
 // stored value, matching on field names. A stored value carries no type, so
 // its field names are all there is to go on.
 func (s *specIndex) structFor(want Value, got xdr.ScVal) (specType, bool) {
-	if s == nil || len(s.structs) == 0 {
+	if s == nil || len(s.cs.Structs) == 0 {
 		return specType{}, false
 	}
 	var names []string
@@ -606,13 +606,13 @@ func (s *specIndex) structFor(want Value, got xdr.ScVal) (specType, bool) {
 	}
 	sort.Strings(names)
 
-	structNames := make([]string, 0, len(s.structs))
-	for n := range s.structs {
+	structNames := make([]string, 0, len(s.cs.Structs))
+	for n := range s.cs.Structs {
 		structNames = append(structNames, n)
 	}
 	sort.Strings(structNames)
 	for _, structName := range structNames {
-		st := s.structs[structName]
+		st := s.cs.Structs[structName]
 		if len(st.Fields) != len(names) {
 			continue
 		}

@@ -211,7 +211,9 @@ func (s *RPCSource) LedgerEntries(ctx context.Context, keys []string) (map[strin
 			end = len(keys)
 		}
 		chunk := keys[start:end]
-		resp, err := s.client.GetLedgerEntries(ctx, protocol.GetLedgerEntriesRequest{Keys: chunk})
+		resp, err := rpcDo(ctx, s, func(c *rpcclient.Client, ctx context.Context) (protocol.GetLedgerEntriesResponse, error) {
+			return c.GetLedgerEntries(ctx, protocol.GetLedgerEntriesRequest{Keys: chunk})
+		})
 		if err != nil {
 			return nil, fmt.Errorf("rpc getLedgerEntries: %w", err)
 		}

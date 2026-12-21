@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stellar/go-stellar-sdk/clients/rpcclient"
 	protocol "github.com/stellar/go-stellar-sdk/protocols/rpc"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
@@ -136,9 +137,11 @@ func verifyLedgerHeader(ctx context.Context, src Source, result VerifyResult, f 
 // LedgerCloseMetaAt implements LedgerMetaSource, asking RPC for the ledger at
 // sequence and keeping its close metadata.
 func (s *RPCSource) LedgerCloseMetaAt(ctx context.Context, sequence uint32) (Record, error) {
-	resp, err := s.client.GetLedgers(ctx, protocol.GetLedgersRequest{
-		StartLedger: sequence,
-		Pagination:  &protocol.LedgerPaginationOptions{Limit: 1},
+	resp, err := rpcDo(ctx, s, func(c *rpcclient.Client, ctx context.Context) (protocol.GetLedgersResponse, error) {
+		return c.GetLedgers(ctx, protocol.GetLedgersRequest{
+			StartLedger: sequence,
+			Pagination:  &protocol.LedgerPaginationOptions{Limit: 1},
+		})
 	})
 	if err != nil {
 		return Record{}, fmt.Errorf("rpc getLedgers(%d): %w", sequence, err)
@@ -163,7 +166,9 @@ func (s *RPCSource) LedgerCloseMetaAt(ctx context.Context, sequence uint32) (Rec
 
 // LedgerRetention implements LedgerRetentionSource from RPC's getHealth.
 func (s *RPCSource) LedgerRetention(ctx context.Context) (oldest, latest uint32, err error) {
-	health, err := s.client.GetHealth(ctx)
+	health, err := rpcDo(ctx, s, func(c *rpcclient.Client, ctx context.Context) (protocol.GetHealthResponse, error) {
+		return c.GetHealth(ctx)
+	})
 	if err != nil {
 		return 0, 0, fmt.Errorf("rpc getHealth: %w", err)
 	}

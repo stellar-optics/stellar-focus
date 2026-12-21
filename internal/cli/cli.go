@@ -543,7 +543,7 @@ interesting part; the command then exits non-zero so a pipeline notices.`,
 					}
 				}
 			}
-			return writeFixtures(cmd.Context(), src, records, cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), stdout)
+			return writeFixtures(cmd.Context(), src, records, cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), cfg.keepEndpoint(), stdout)
 		},
 	}
 	eventsCmd.Flags().StringVar(&evContract, "contract", "", "contract ID to filter")

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stellar/go-stellar-sdk/clients/rpcclient"
 	protocol "github.com/stellar/go-stellar-sdk/protocols/rpc"
 )
 
@@ -58,7 +59,9 @@ func (s *RPCSource) Events(ctx context.Context, filter protocol.EventFilter, sta
 	}
 	var out []EventRecord
 	for {
-		resp, err := s.client.GetEvents(ctx, req)
+		resp, err := rpcDo(ctx, s, func(c *rpcclient.Client, ctx context.Context) (protocol.GetEventsResponse, error) {
+			return c.GetEvents(ctx, req)
+		})
 		if err != nil {
 			return nil, fmt.Errorf("rpc getEvents: %w", err)
 		}
