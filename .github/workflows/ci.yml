@@ -395,6 +395,52 @@ jobs:
           grep -q '"decoded"' testdata/envelope.golden.json \
             || { echo "::error::the golden file has no decoded section"; exit 1; }
 
+  deps-bounds:
+    name: Dependency bounds (${{ matrix.bound }})
+    runs-on: ubuntu-latest
+    # A consumer's go-stellar-sdk or Go toolchain will not always match the
+    # module graph this repo tests against day to day. These jobs test the
+    # declared floor and the latest ceiling instead, so breakage against
+    # either is discovered here rather than by a downstream user. They do
+    # not yet block merges — see the issue this job was added for — so a
+    # failure here is a signal to investigate, not a required check.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        bound: [minimum, latest]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Downgrade go-stellar-sdk to its oldest listed version
+        if: matrix.bound == 'minimum'
+        run: |
+          oldest="$(go list -m -versions github.com/stellar/go-stellar-sdk | awk '{print $2}')"
+          if [ -z "$oldest" ]; then
+            echo "::error::could not list any version of go-stellar-sdk older than the one required"
+            exit 1
+          fi
+          echo "oldest listed version: $oldest"
+          go get github.com/stellar/go-stellar-sdk@"$oldest"
+          go mod tidy
+
+      - name: Upgrade every dependency to latest
+        if: matrix.bound == 'latest'
+        run: |
+          go get -u ./...
+          go mod tidy
+
+      - name: Build against the ${{ matrix.bound }} module graph
+        run: go build ./...
+
+      - name: Test against the ${{ matrix.bound }} module graph
+        run: go test ./...
+
   typescript-check:
     name: TypeScript type-check
     runs-on: ubuntu-latest

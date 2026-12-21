@@ -80,6 +80,7 @@ const (
 	keyIncludeLocal   = "include-local"
 	keyUpdate         = "update"
 	keyUpdateDryRun   = "update-dry-run"
+	keyChangedSince   = "changed-since"
 	keyVerifyCache    = "verify-cache"
 	keyMinOps         = "min-ops"
 	keyOnlySoroban    = "only-soroban"
@@ -341,6 +342,8 @@ func (c *config) bindVerifyFlags(cmd *cobra.Command) {
 		"only re-check fixtures that previously drifted or could not be checked")
 	flags.Bool(keyIncludeLocal, false,
 		"also verify fixtures captured from an ephemeral local network")
+	flags.String(keyChangedSince, "",
+		"only check fixtures that changed since this git ref (e.g. origin/main, HEAD~5); falls back to a full verify outside a git work tree")
 
 	c.bind(flags, keySince)
 	c.bind(flags, keyFilter)
@@ -360,6 +363,7 @@ func (c *config) bindVerifyFlags(cmd *cobra.Command) {
 	c.bindAs(flags, keyUpdateDryRun, "dry-run")
 	c.bind(flags, keySimTolerance)
 	c.bind(flags, keyUpdateBaseline)
+	c.bind(flags, keyChangedSince)
 }
 
 func (c *config) simTolerance() float64 { return c.v.GetFloat64(keySimTolerance) }
@@ -645,6 +649,12 @@ func (c *config) update() bool {
 // updateDryRun reports whether --update should only show what it would do.
 func (c *config) updateDryRun() bool {
 	return c.v.GetBool(keyUpdateDryRun)
+}
+
+// changedSince is the git ref --changed-since narrows a verify run to, or
+// the empty string when the flag was not given.
+func (c *config) changedSince() string {
+	return strings.TrimSpace(c.v.GetString(keyChangedSince))
 }
 
 // verifyCachePath is where the verify command keeps what its last run found.

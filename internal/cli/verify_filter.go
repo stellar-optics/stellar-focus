@@ -316,7 +316,7 @@ func matchGlob(pattern, name string) bool {
 //
 // The reason is reported rather than assumed, so a narrowed run says what it
 // left out and on what grounds.
-func excludedBy(filter *fixtureFilter, since time.Time, fixturePath string, f *golden.Fixture) (string, bool) {
+func excludedBy(filter *fixtureFilter, since time.Time, changed changedSinceSet, fixturePath string, f *golden.Fixture) (string, bool) {
 	if !since.IsZero() {
 		at, ok := capturedAt(f)
 		if !ok {
@@ -329,6 +329,9 @@ func excludedBy(filter *fixtureFilter, since time.Time, fixturePath string, f *g
 	}
 	if filter != nil && !filter.matches(fixturePath, f) {
 		return "excluded by --filter " + filter.pattern, true
+	}
+	if changed != nil && !changed.contains(fixturePath) {
+		return "not changed since the --changed-since ref", true
 	}
 	return "", false
 }

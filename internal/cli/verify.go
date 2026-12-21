@@ -172,10 +172,20 @@ every commit, so a run can be narrowed:
                                or could not be checked
   --include-local              also verify fixtures captured from a local
                                Quickstart network
+  --changed-since <ref>         only check fixtures that changed since this
+                               git ref (e.g. origin/main, HEAD~5)
   --concurrency <N>, -j <N>    check this many fixtures at once (default 4)
 
 What each run found is cached under .focus, so --drifted-only knows what to
 re-check. The cache is a speed-up, never a source of truth.
+
+--changed-since asks git which fixture files differ between the given ref
+and the working tree, and checks only those (a rename is checked at its new
+path; a deletion needs no check). Outside a git work tree it is not an
+error: the run falls back to checking everything --since/--filter would
+have checked anyway, with a warning to that effect. An unresolvable ref
+inside a git work tree is a usage error, since nothing else can be meant by
+it.
 
 With --archive-url, a fixture whose transaction RPC no longer keeps is
 checked against the history archive, using the ledger in its provenance.
@@ -224,6 +234,7 @@ counts as drifted; under --dry-run it still does.`,
   focus verify testdata/ --filter 'envelope*'
   focus verify testdata/ --filter network:testnet
   focus verify testdata/ --drifted-only
+  focus verify testdata/ --changed-since origin/main
   focus verify testdata/ --network mainnet \
     --archive-url https://history.stellar.org/prd/core-live/core_live_001
   focus verify testdata/ --format json
@@ -368,6 +379,25 @@ func verifyFixtures(
 		return report, usageErrorf("%v", err)
 	}
 
+	var changed changedSinceSet
+	if ref := cfg.changedSince(); ref != "" {
+		set, changedErr := resolveChangedSince(ref)
+		switch {
+		case errors.Is(changedErr, errGitUnavailable):
+			// Per --changed-since's own documentation: narrowing is a
+			// speed-up, not a correctness requirement, so a repository
+			// that is not under git at all still gets a full verify.
+			if !machine {
+				fmt.Fprintf(stderr,
+					"warning: --changed-since %s: %v; running a full verify instead\n", ref, changedErr)
+			}
+		case changedErr != nil:
+			return report, usageErrorf("%v", changedErr)
+		default:
+			changed = set
+		}
+	}
+
 	if len(args) == 0 {
 		args = []string{defaultVerifyDir}
 	}
@@ -388,7 +418,7 @@ func verifyFixtures(
 	cache := loadVerifyCache(cfg.verifyCachePath())
 
 	checks := make([]fixtureCheck, len(paths))
-	verifyFixtureSet(cmd, cfg, src, cache, filter, since, stdout, stderr, paths, checks, cfg.concurrency())
+	verifyFixtureSet(cmd, cfg, src, cache, filter, since, changed, stdout, stderr, paths, checks, cfg.concurrency())
 	checks = append(checks, bundleGaps(args, stderr)...)
 
 	return reportChecks(cfg, src, cache, checks, machine, stdout, stderr, report)
@@ -643,6 +673,7 @@ func checkFixture(
 	cache *verifyCache,
 	filter *fixtureFilter,
 	since time.Time,
+	changed changedSinceSet,
 	stdout, stderr io.Writer,
 	path string,
 ) fixtureCheck {
@@ -665,7 +696,7 @@ func checkFixture(
 
 	// A fixture the filters exclude is not checked at all, and is reported
 	// as filtered rather than quietly passing.
-	if reason, excluded := excludedBy(filter, since, path, f); excluded {
+	if reason, excluded := excludedBy(filter, since, changed, path, f); excluded {
 		ch.item.Status = statusFiltered
 		ch.item.Error = reason
 		ch.line = fmt.Sprintf("%-40s FILTERED %s\n", path, reason)
@@ -835,6 +866,7 @@ func verifyFixtureSet(
 	cache *verifyCache,
 	filter *fixtureFilter,
 	since time.Time,
+	changed changedSinceSet,
 	stdout, stderr io.Writer,
 	paths []string,
 	checks []fixtureCheck,
@@ -858,7 +890,7 @@ func verifyFixtureSet(
 		go func() {
 			defer wg.Done()
 			for i := range queue {
-				checks[i] = checkFixture(cmd, cfg, src, cache, filter, since, stdout, stderr, paths[i])
+				checks[i] = checkFixture(cmd, cfg, src, cache, filter, since, changed, stdout, stderr, paths[i])
 			}
 		}()
 	}
