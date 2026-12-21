@@ -490,6 +490,8 @@ interesting part; the command then exits non-zero so a pipeline notices.`,
 			return simErr
 		},
 	}
+	simCmd.Flags().StringVar(&authMode, "auth-mode", "", "authorization mode for simulation (e.g. record, enforce)")
+	simCmd.Flags().Uint64Var(&instructionLeeway, "instruction-leeway", 0, "additional instruction leeway for simulation resourceConfig")
 
 	var evContract, evTopic string
 	var evFrom, evTo uint32

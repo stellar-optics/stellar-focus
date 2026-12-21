@@ -142,6 +142,13 @@ func WithInstructionLeeway(leeway uint64) Option {
 	}
 }
 
+// SimulateOptions configures optional parameters on a simulateTransaction
+// request.
+type SimulateOptions struct {
+	AuthMode       string
+	ResourceConfig *protocol.ResourceConfig
+}
+
 // validAuthModes are the values the RPC accepts for authMode.
 var validAuthModes = map[string]bool{
 	"":                     true,
@@ -162,10 +169,6 @@ var validAuthModes = map[string]bool{
 //
 // The result is a statement about the ledger as it is now, not a fixture:
 // the same envelope simulated twice can report different resources.
-//
-// opts configures the request, such as WithAuthMode or
-// WithInstructionLeeway, to test or enforce an authorization mode or to
-// give the host leeway on the instruction budget it reports.
 func Simulate(ctx context.Context, src Source, envelopeXDR string, opts ...Option) (*SimulateResult, error) {
 	if src == nil {
 		return nil, errors.New("simulate: no source to simulate against")
@@ -222,6 +225,18 @@ func Simulate(ctx context.Context, src Source, envelopeXDR string, opts ...Optio
 		return nil, err
 	}
 	return result, nil
+}
+
+// SimulateWithOptions runs a simulation with explicit options.
+func SimulateWithOptions(ctx context.Context, src Source, envelopeXDR string, opts SimulateOptions) (*SimulateResult, error) {
+	var funcOpts []Option
+	if opts.AuthMode != "" {
+		funcOpts = append(funcOpts, WithAuthMode(opts.AuthMode))
+	}
+	if opts.ResourceConfig != nil {
+		funcOpts = append(funcOpts, WithInstructionLeeway(opts.ResourceConfig.InstructionLeeway))
+	}
+	return Simulate(ctx, src, envelopeXDR, funcOpts...)
 }
 
 // readTransactionData decodes the transaction data the host returned, which
