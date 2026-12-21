@@ -1,0 +1,178 @@
+{
+  "format": "focus/v1",
+  "type": "TransactionEnvelope",
+  "description": "a testnet invoke transaction",
+  "xdr": "AAAAAgAAAABNtka242SXIiyLB78TvaKxzs7SfVkAw/QsJpT5PtHRkgABqLMAYPDFAAAAAQAAAAEAAAAAAAAAAAAAAABrKBYDAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABfIIfqVgbLQcMcI5s3SnuGo5NDUaYmj80izhmg0Xu900AAAAEcGluZwAAAAIAAAASAAAAAAAAAABNtka242SXIiyLB78TvaKxzs7SfVkAw/QsJpT5PtHRkgAAAA8AAAAIVVNEQ19VU0QAAAABAAAAAAAAAAAAAAABfIIfqVgbLQcMcI5s3SnuGo5NDUaYmj80izhmg0Xu900AAAAEcGluZwAAAAIAAAASAAAAAAAAAABNtka242SXIiyLB78TvaKxzs7SfVkAw/QsJpT5PtHRkgAAAA8AAAAIVVNEQ19VU0QAAAAAAAAAAQAAAAAAAAABAAAABxnWdgl/2wcG6j/DiyS8NZLR7khu/XE75Lh33h27oMrGAAAAAQAAAAYAAAABfIIfqVgbLQcMcI5s3SnuGo5NDUaYmj80izhmg0Xu900AAAAUAAAAAQAITEMAAAAAAAABWAAAAAAAACITAAAAAT7R0ZIAAABAH2W+Rv5J5Tlm9V4gSAul6bZ0zyoE72rX4YZv0KZhRQZ8Nt4YYOqPuSRn11LVXGFVillfNX19ulYkIW2FS3qJCQ==",
+  "captured": {
+    "network": "testnet",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "ledger": 6353095,
+    "txHash": "0892f460bf522fde04e2b70043e4d913d95e14275c3e77e121dba61c9d51dab6",
+    "at": "2026-12-20T18:00:51Z"
+  },
+  "decoded": {
+    "type": "TransactionEnvelope",
+    "value": {
+      "Type": "EnvelopeTypeEnvelopeTypeTx",
+      "V1": {
+        "Signatures": [
+          {
+            "Hint": "3ed1d192",
+            "Signature": "H2W+Rv5J5Tlm9V4gSAul6bZ0zyoE72rX4YZv0KZhRQZ8Nt4YYOqPuSRn11LVXGFVillfNX19ulYkIW2FS3qJCQ=="
+          }
+        ],
+        "Tx": {
+          "Cond": {
+            "TimeBounds": {
+              "MaxTime": 1797789187,
+              "MinTime": 0
+            },
+            "Type": "PreconditionTypePrecondTime"
+          },
+          "Ext": {
+            "SorobanData": {
+              "Ext": {
+                "V": 0
+              },
+              "ResourceFee": 8723,
+              "Resources": {
+                "DiskReadBytes": 0,
+                "Footprint": {
+                  "ReadOnly": [
+                    {
+                      "ContractCode": {
+                        "Hash": [
+                          25,
+                          214,
+                          118,
+                          9,
+                          127,
+                          219,
+                          7,
+                          6,
+                          234,
+                          63,
+                          195,
+                          139,
+                          36,
+                          188,
+                          53,
+                          146,
+                          209,
+                          238,
+                          72,
+                          110,
+                          253,
+                          113,
+                          59,
+                          228,
+                          184,
+                          119,
+                          222,
+                          29,
+                          187,
+                          160,
+                          202,
+                          198
+                        ]
+                      },
+                      "Type": "LedgerEntryTypeContractCode"
+                    }
+                  ],
+                  "ReadWrite": [
+                    {
+                      "ContractData": {
+                        "Contract": {
+                          "ContractId": "7c821fa9581b2d070c708e6cdd29ee1a8e4d0d46989a3f348b38668345eef74d",
+                          "Type": "ScAddressTypeScAddressTypeContract"
+                        },
+                        "Durability": "ContractDataDurabilityPersistent",
+                        "Key": {
+                          "Type": "ScValTypeScvLedgerKeyContractInstance"
+                        }
+                      },
+                      "Type": "LedgerEntryTypeContractData"
+                    }
+                  ]
+                },
+                "Instructions": 543811,
+                "WriteBytes": 344
+              }
+            },
+            "V": 1
+          },
+          "Fee": 108723,
+          "Memo": {
+            "Type": "MemoTypeMemoNone"
+          },
+          "Operations": [
+            {
+              "Body": {
+                "InvokeHostFunctionOp": {
+                  "Auth": [
+                    {
+                      "Credentials": {
+                        "Type": "SorobanCredentialsTypeSorobanCredentialsSourceAccount"
+                      },
+                      "RootInvocation": {
+                        "Function": {
+                          "ContractFn": {
+                            "Args": [
+                              {
+                                "Address": {
+                                  "AccountId": "GBG3MRVW4NSJOIRMRMD36E55UKY45TWSPVMQBQ7UFQTJJ6J62HIZEBLV",
+                                  "Type": "ScAddressTypeScAddressTypeAccount"
+                                },
+                                "Type": "ScValTypeScvAddress"
+                              },
+                              {
+                                "Sym": "USDC_USD",
+                                "Type": "ScValTypeScvSymbol"
+                              }
+                            ],
+                            "ContractAddress": {
+                              "ContractId": "7c821fa9581b2d070c708e6cdd29ee1a8e4d0d46989a3f348b38668345eef74d",
+                              "Type": "ScAddressTypeScAddressTypeContract"
+                            },
+                            "FunctionName": "ping"
+                          },
+                          "Type": "SorobanAuthorizedFunctionTypeSorobanAuthorizedFunctionTypeContractFn"
+                        }
+                      }
+                    }
+                  ],
+                  "HostFunction": {
+                    "InvokeContract": {
+                      "Args": [
+                        {
+                          "Address": {
+                            "AccountId": "GBG3MRVW4NSJOIRMRMD36E55UKY45TWSPVMQBQ7UFQTJJ6J62HIZEBLV",
+                            "Type": "ScAddressTypeScAddressTypeAccount"
+                          },
+                          "Type": "ScValTypeScvAddress"
+                        },
+                        {
+                          "Sym": "USDC_USD",
+                          "Type": "ScValTypeScvSymbol"
+                        }
+                      ],
+                      "ContractAddress": {
+                        "ContractId": "7c821fa9581b2d070c708e6cdd29ee1a8e4d0d46989a3f348b38668345eef74d",
+                        "Type": "ScAddressTypeScAddressTypeContract"
+                      },
+                      "FunctionName": "ping"
+                    },
+                    "Type": "HostFunctionTypeHostFunctionTypeInvokeContract"
+                  }
+                },
+                "Type": "OperationTypeInvokeHostFunction"
+              }
+            }
+          ],
+          "SeqNum": 27286326663446529,
+          "SourceAccount": "GBG3MRVW4NSJOIRMRMD36E55UKY45TWSPVMQBQ7UFQTJJ6J62HIZEBLV"
+        }
+      }
+    }
+  }
+}

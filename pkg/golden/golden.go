@@ -123,6 +123,23 @@ type Provenance struct {
 	Sanitized         bool   `json:"sanitized,omitempty"`
 }
 
+// Passphrase returns the passphrase of the network the fixture was captured
+// from, ready for focus.WithNetworkPassphrase.
+//
+// A fixture recorded before passphrases were, or one whose source did not
+// report it, falls back to the passphrase of the network it names when that
+// is a known public one. The result is empty when neither says, as for a
+// hand-written fixture.
+func (f *Fixture) Passphrase() string {
+	if f == nil || f.Captured == nil {
+		return ""
+	}
+	if f.Captured.NetworkPassphrase != "" {
+		return f.Captured.NetworkPassphrase
+	}
+	return PassphraseFor(f.Captured.Network)
+}
+
 // Golden compares values against golden files on disk.
 type Golden struct {
 	t                focus.TB

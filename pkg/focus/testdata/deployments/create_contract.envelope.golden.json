@@ -1,0 +1,94 @@
+{
+  "format": "focus/v1",
+  "type": "TransactionEnvelope",
+  "description": "a testnet contract deployment",
+  "xdr": "AAAAAgAAAAA0EQM9ddbSgf1H5nP9bM3QxJSAUp7VwaHtmuviewSP8QAVtbQAYPCGAAAAAQAAAAEAAAAAAAAAAAAAAABrKBUGAAAAAAAAAAEAAAAAAAAAGAAAAAEAAAABAAAAAVVTREMAAAAAgqvJPi7j2Jf8eYbZRbYeQCFC1t3JfPiXxMogNq1OjCUAAAABAAAAAAAAAAEAAAAAAAAAAAAAAAEAAAAGAAAAAc2gwRdMKsNCIDSRNC/TltzpgoyX9xO8qqCVOl8+Z/mzAAAAFAAAAAEAAqieAAAAAAAAAdwAAAAAAAZzdAAAAAF7BI/xAAAAQMDeF2V9x9YJbUBdBlUUej3NfUg2r0p9UCva9Gbu2kutLYwT4h6JiRaPOy5J3YsZLGJNEb0YHcJXj5h7C5hPJwM=",
+  "captured": {
+    "network": "testnet",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "ledger": 6353032,
+    "txHash": "c240af11814e9cc1cbd41e99a6d0adbeda5289f138f519ebf85214007aa2d1c0",
+    "at": "2026-12-20T17:51:58Z"
+  },
+  "decoded": {
+    "type": "TransactionEnvelope",
+    "value": {
+      "Type": "EnvelopeTypeEnvelopeTypeTx",
+      "V1": {
+        "Signatures": [
+          {
+            "Hint": "7b048ff1",
+            "Signature": "wN4XZX3H1gltQF0GVRR6Pc19SDavSn1QK9r0Zu7aS60tjBPiHomJFo87LkndixksYk0RvRgdwlePmHsLmE8nAw=="
+          }
+        ],
+        "Tx": {
+          "Cond": {
+            "TimeBounds": {
+              "MaxTime": 1797788934,
+              "MinTime": 0
+            },
+            "Type": "PreconditionTypePrecondTime"
+          },
+          "Ext": {
+            "SorobanData": {
+              "Ext": {
+                "V": 0
+              },
+              "ResourceFee": 422772,
+              "Resources": {
+                "DiskReadBytes": 0,
+                "Footprint": {
+                  "ReadWrite": [
+                    {
+                      "ContractData": {
+                        "Contract": {
+                          "ContractId": "cda0c1174c2ac342203491342fd396dce9828c97f713bcaaa0953a5f3e67f9b3",
+                          "Type": "ScAddressTypeScAddressTypeContract"
+                        },
+                        "Durability": "ContractDataDurabilityPersistent",
+                        "Key": {
+                          "Type": "ScValTypeScvLedgerKeyContractInstance"
+                        }
+                      },
+                      "Type": "LedgerEntryTypeContractData"
+                    }
+                  ]
+                },
+                "Instructions": 174238,
+                "WriteBytes": 476
+              }
+            },
+            "V": 1
+          },
+          "Fee": 1422772,
+          "Memo": {
+            "Type": "MemoTypeMemoNone"
+          },
+          "Operations": [
+            {
+              "Body": {
+                "InvokeHostFunctionOp": {
+                  "HostFunction": {
+                    "CreateContract": {
+                      "ContractIdPreimage": {
+                        "FromAsset": "USDC:GCBKXSJ6F3R5RF74PGDNSRNWDZACCQWW3XEXZ6EXYTFCANVNJ2GCKXQS",
+                        "Type": "ContractIdPreimageTypeContractIdPreimageFromAsset"
+                      },
+                      "Executable": {
+                        "Type": "ContractExecutableTypeContractExecutableStellarAsset"
+                      }
+                    },
+                    "Type": "HostFunctionTypeHostFunctionTypeCreateContract"
+                  }
+                },
+                "Type": "OperationTypeInvokeHostFunction"
+              }
+            }
+          ],
+          "SeqNum": 27286056080506881,
+          "SourceAccount": "GA2BCAZ5OXLNFAP5I7THH7LMZXIMJFEAKKPNLQNB5WNOXYT3ASH7C3Y4"
+        }
+      }
+    }
+  }
+}

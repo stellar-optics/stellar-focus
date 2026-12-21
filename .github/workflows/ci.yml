@@ -75,6 +75,23 @@ jobs:
         with:
           version: v2.12.2
 
+  dependency-pins:
+    name: Sibling modules are tagged releases
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # focus's decoding and diffing live in stellar-xdr-lens, so main has to
+      # name a released version of it. A branch may need an unreleased commit
+      # while the two are developed together, so there it is only a warning.
+      - name: Check stellar-optics requirements in go.mod
+        run: |
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            bash scripts/check_pins.sh
+          else
+            bash scripts/check_pins.sh --warn
+          fi
+
   bench:
     name: Benchmark regression check
     runs-on: ubuntu-latest

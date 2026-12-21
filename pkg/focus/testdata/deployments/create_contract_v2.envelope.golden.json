@@ -1,0 +1,236 @@
+{
+  "format": "focus/v1",
+  "type": "TransactionEnvelope",
+  "description": "a testnet contract deployment",
+  "xdr": "AAAAAgAAAADt9GIbcMQYPy3Es5YIi7POcxQHbWwyDSBTPcIyYUGTPgAQyO8AYPBbAAAAAgAAAAEAAAAAAAAAAAAAAABrKBTjAAAAAAAAAAEAAAAAAAAAGAAAAAMAAAAAAAAAAAAAAADt9GIbcMQYPy3Es5YIi7POcxQHbWwyDSBTPcIyYUGTPpGBiwp9Ri9m/LpaVl07Gzcvp/l2sORwy3WKRUTh9NORAAAAAK/vg0q/g2Yp/6R6/HebHjPpNPpB/6FfPukVo1zUQ0u1AAAAAAAAAAEAAAAAAAAAAgAAAAAAAAAAAAAAAO30YhtwxBg/LcSzlgiLs85zFAdtbDINIFM9wjJhQZM+kYGLCn1GL2b8ulpWXTsbNy+n+Xaw5HDLdYpFROH005EAAAAAr++DSr+DZin/pHr8d5seM+k0+kH/oV8+6RWjXNRDS7UAAAAAAAAAAAAAAAEAAAAAAAAAAQAAAAev74NKv4NmKf+kevx3mx4z6TT6Qf+hXz7pFaNc1ENLtQAAAAEAAAAGAAAAAZFlwx+yhIGgPFZV6GMHKH8JSD284wqyDcRPx/3kJPUWAAAAFAAAAAEADN24AAAAAAAAAGgAAAAAAAGGrwAAAAFhQZM+AAAAQISI4at4gLybYwCEKG6SCgJ+A/aYJ6RYjvTW5aTV2TvPXSvjgrHfsq8L6wtCGQ/oR2cl4JNLnDoNmVaKtY1rRQw=",
+  "captured": {
+    "network": "testnet",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "ledger": 6352989,
+    "txHash": "80fff440f212c04c5a3ffc2299c9443f115c582c267dc945fd24acc766fb5a96",
+    "at": "2026-12-20T17:51:58Z"
+  },
+  "decoded": {
+    "type": "TransactionEnvelope",
+    "value": {
+      "Type": "EnvelopeTypeEnvelopeTypeTx",
+      "V1": {
+        "Signatures": [
+          {
+            "Hint": "6141933e",
+            "Signature": "hIjhq3iAvJtjAIQobpIKAn4D9pgnpFiO9NblpNXZO89dK+OCsd+yrwvrC0IZD+hHZyXgk0ucOg2ZVoq1jWtFDA=="
+          }
+        ],
+        "Tx": {
+          "Cond": {
+            "TimeBounds": {
+              "MaxTime": 1797788899,
+              "MinTime": 0
+            },
+            "Type": "PreconditionTypePrecondTime"
+          },
+          "Ext": {
+            "SorobanData": {
+              "Ext": {
+                "V": 0
+              },
+              "ResourceFee": 100015,
+              "Resources": {
+                "DiskReadBytes": 0,
+                "Footprint": {
+                  "ReadOnly": [
+                    {
+                      "ContractCode": {
+                        "Hash": [
+                          175,
+                          239,
+                          131,
+                          74,
+                          191,
+                          131,
+                          102,
+                          41,
+                          255,
+                          164,
+                          122,
+                          252,
+                          119,
+                          155,
+                          30,
+                          51,
+                          233,
+                          52,
+                          250,
+                          65,
+                          255,
+                          161,
+                          95,
+                          62,
+                          233,
+                          21,
+                          163,
+                          92,
+                          212,
+                          67,
+                          75,
+                          181
+                        ]
+                      },
+                      "Type": "LedgerEntryTypeContractCode"
+                    }
+                  ],
+                  "ReadWrite": [
+                    {
+                      "ContractData": {
+                        "Contract": {
+                          "ContractId": "9165c31fb28481a03c5655e86307287f09483dbce30ab20dc44fc7fde424f516",
+                          "Type": "ScAddressTypeScAddressTypeContract"
+                        },
+                        "Durability": "ContractDataDurabilityPersistent",
+                        "Key": {
+                          "Type": "ScValTypeScvLedgerKeyContractInstance"
+                        }
+                      },
+                      "Type": "LedgerEntryTypeContractData"
+                    }
+                  ]
+                },
+                "Instructions": 843192,
+                "WriteBytes": 104
+              }
+            },
+            "V": 1
+          },
+          "Fee": 1100015,
+          "Memo": {
+            "Type": "MemoTypeMemoNone"
+          },
+          "Operations": [
+            {
+              "Body": {
+                "InvokeHostFunctionOp": {
+                  "Auth": [
+                    {
+                      "Credentials": {
+                        "Type": "SorobanCredentialsTypeSorobanCredentialsSourceAccount"
+                      },
+                      "RootInvocation": {
+                        "Function": {
+                          "CreateContractV2HostFn": {
+                            "ContractIdPreimage": {
+                              "FromAddress": {
+                                "Address": {
+                                  "AccountId": "GDW7IYQ3ODCBQPZNYSZZMCELWPHHGFAHNVWDEDJAKM64EMTBIGJT4HEX",
+                                  "Type": "ScAddressTypeScAddressTypeAccount"
+                                },
+                                "Salt": "91818b0a7d462f66fcba5a565d3b1b372fa7f976b0e470cb758a4544e1f4d391"
+                              },
+                              "Type": "ContractIdPreimageTypeContractIdPreimageFromAddress"
+                            },
+                            "Executable": {
+                              "Type": "ContractExecutableTypeContractExecutableWasm",
+                              "WasmHash": [
+                                175,
+                                239,
+                                131,
+                                74,
+                                191,
+                                131,
+                                102,
+                                41,
+                                255,
+                                164,
+                                122,
+                                252,
+                                119,
+                                155,
+                                30,
+                                51,
+                                233,
+                                52,
+                                250,
+                                65,
+                                255,
+                                161,
+                                95,
+                                62,
+                                233,
+                                21,
+                                163,
+                                92,
+                                212,
+                                67,
+                                75,
+                                181
+                              ]
+                            }
+                          },
+                          "Type": "SorobanAuthorizedFunctionTypeSorobanAuthorizedFunctionTypeCreateContractV2HostFn"
+                        }
+                      }
+                    }
+                  ],
+                  "HostFunction": {
+                    "CreateContractV2": {
+                      "ContractIdPreimage": {
+                        "FromAddress": {
+                          "Address": {
+                            "AccountId": "GDW7IYQ3ODCBQPZNYSZZMCELWPHHGFAHNVWDEDJAKM64EMTBIGJT4HEX",
+                            "Type": "ScAddressTypeScAddressTypeAccount"
+                          },
+                          "Salt": "91818b0a7d462f66fcba5a565d3b1b372fa7f976b0e470cb758a4544e1f4d391"
+                        },
+                        "Type": "ContractIdPreimageTypeContractIdPreimageFromAddress"
+                      },
+                      "Executable": {
+                        "Type": "ContractExecutableTypeContractExecutableWasm",
+                        "WasmHash": [
+                          175,
+                          239,
+                          131,
+                          74,
+                          191,
+                          131,
+                          102,
+                          41,
+                          255,
+                          164,
+                          122,
+                          252,
+                          119,
+                          155,
+                          30,
+                          51,
+                          233,
+                          52,
+                          250,
+                          65,
+                          255,
+                          161,
+                          95,
+                          62,
+                          233,
+                          21,
+                          163,
+                          92,
+                          212,
+                          67,
+                          75,
+                          181
+                        ]
+                      }
+                    },
+                    "Type": "HostFunctionTypeHostFunctionTypeCreateContractV2"
+                  }
+                },
+                "Type": "OperationTypeInvokeHostFunction"
+              }
+            }
+          ],
+          "SeqNum": 27285871396913154,
+          "SourceAccount": "GDW7IYQ3ODCBQPZNYSZZMCELWPHHGFAHNVWDEDJAKM64EMTBIGJT4HEX"
+        }
+      }
+    }
+  }
+}
