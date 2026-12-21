@@ -1,0 +1,37 @@
+{
+  "format": "focus/v1",
+  "type": "TransactionResult",
+  "description": "result of transaction 785b94c379a6e1e9f2427709fc813afb38ff1d459c31564edbc187b72be92473 (SUCCESS)",
+  "xdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAAPAAAAAAAAAAA=",
+  "captured": {
+    "network": "testnet",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "ledger": 6317916,
+    "txHash": "785b94c379a6e1e9f2427709fc813afb38ff1d459c31564edbc187b72be92473",
+    "at": "2026-12-18T17:01:32Z",
+    "endpoint": "https://soroban-testnet.stellar.org"
+  },
+  "decoded": {
+    "type": "TransactionResult",
+    "value": {
+      "Ext": {
+        "V": 0
+      },
+      "FeeCharged": 100,
+      "Result": {
+        "Code": "TransactionResultCodeTxSuccess",
+        "Results": [
+          {
+            "Code": "OperationResultCodeOpInner",
+            "Tr": {
+              "ClaimClaimableBalanceResult": {
+                "Code": "ClaimClaimableBalanceResultCodeClaimClaimableBalanceSuccess"
+              },
+              "Type": "OperationTypeClaimClaimableBalance"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

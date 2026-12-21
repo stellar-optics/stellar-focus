@@ -1,0 +1,71 @@
+{
+  "format": "focus/v1",
+  "type": "TransactionResult",
+  "description": "result of transaction 368cbb4844a440f325caca706542b4fdd318eeb1d0f498d099aa51b698c9d7e6 (SUCCESS)",
+  "xdr": "AAAAAAAAGx4AAAAAAAAAAQAAAAAAAAAYAAAAANwXrergC6xDoxmeYT5La08o6iZgiOPSHhht5galfGI5AAAAAA==",
+  "captured": {
+    "network": "testnet",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "ledger": 6317917,
+    "txHash": "368cbb4844a440f325caca706542b4fdd318eeb1d0f498d099aa51b698c9d7e6",
+    "at": "2026-12-18T17:01:33Z",
+    "endpoint": "https://soroban-testnet.stellar.org"
+  },
+  "decoded": {
+    "type": "TransactionResult",
+    "value": {
+      "Ext": {
+        "V": 0
+      },
+      "FeeCharged": 6942,
+      "Result": {
+        "Code": "TransactionResultCodeTxSuccess",
+        "Results": [
+          {
+            "Code": "OperationResultCodeOpInner",
+            "Tr": {
+              "InvokeHostFunctionResult": {
+                "Code": "InvokeHostFunctionResultCodeInvokeHostFunctionSuccess",
+                "Success": [
+                  220,
+                  23,
+                  173,
+                  234,
+                  224,
+                  11,
+                  172,
+                  67,
+                  163,
+                  25,
+                  158,
+                  97,
+                  62,
+                  75,
+                  107,
+                  79,
+                  40,
+                  234,
+                  38,
+                  96,
+                  136,
+                  227,
+                  210,
+                  30,
+                  24,
+                  109,
+                  230,
+                  6,
+                  165,
+                  124,
+                  98,
+                  57
+                ]
+              },
+              "Type": "OperationTypeInvokeHostFunction"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

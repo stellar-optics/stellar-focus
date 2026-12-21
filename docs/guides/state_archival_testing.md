@@ -4,7 +4,10 @@ Protocol 20 and Protocol 21 introduced **state archival** to prevent ledger
 bloat: contract data and code entries carry a Time-To-Live (TTL) expressed as
 a ledger sequence number (`liveUntilLedgerSeq`). When an entry's TTL passes,
 the entry is archived and can no longer be read until it is explicitly
-restored.
+restored. Protocol 23 records restoration as `LEDGER_ENTRY_RESTORED` and can
+restore archived entries automatically through `archivedSorobanEntries`; see
+the [Protocol 23 Migration Guide](protocol_23_migration.md) for the V3/V4
+differences.
 
 This guide shows how to:
 
@@ -358,7 +361,9 @@ focus verify testdata/
 ```
 
 See [Golden Fixtures & CI Integration Guide](../golden_fixtures_guide.md) for
-how to wire `focus verify` into CI.
+how to wire `focus verify` into CI. For Protocol 23 metadata changes (V4
+layouts, restored entries, and automatic restoration), see the
+[Protocol 23 Migration Guide](protocol_23_migration.md).
 
 ---
 
