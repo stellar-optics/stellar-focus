@@ -22,7 +22,8 @@
         "at": {"type": "string", "format": "date-time"},
         "endpoint": {"type": "string"},
         "anonymized": {"type": "boolean"},
-        "sanitized": {"type": "boolean"}
+        "sanitized": {"type": "boolean"},
+        "mutated": {"type": "boolean"}
       }
     },
     "rendered": {

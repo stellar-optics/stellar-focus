@@ -2,9 +2,50 @@
 
 This playbook provides battle-tested pipeline configurations for running `focus verify` in CI, publishing PR comment summaries, and capturing artifacts. It covers GitHub Actions and GitLab CI, with best practices for caching and exit-code handling.
 
-## GitHub Actions Workflow
+## Generating the workflow with `focus gen ci`
 
-Add this workflow to `.github/workflows/focus-verify.yml` in your repository:
+Rather than copying YAML from this page, generate a scheduled verification
+workflow with the flags your repository needs:
+
+```sh
+focus gen ci --provider github --schedule '0 6 * * 1' --paths testdata/ \
+  --network testnet --out .github/workflows/focus-verify.yml
+```
+
+The generated workflow:
+
+- runs on the schedule (and on demand via `workflow_dispatch`);
+- installs focus with `go install` — this binary's release by default, or the
+  one `--focus-version` names;
+- restores the `.focus` verify cache and saves it again after the run;
+- runs `focus verify --format junit`, uploads the JUnit report and writes a
+  summary table to the job page;
+- pins every action by commit SHA and asks only for `permissions: contents: read`,
+  so it does not bring weaker supply-chain practice into your repository.
+
+Repeat `--paths` for several fixture directories. The file starts with a
+header naming the focus version and the exact command that produced it, so
+anyone can regenerate it. Output is deterministic, so CI can check the
+committed workflow is current:
+
+```sh
+focus gen ci --provider github --schedule '0 6 * * 1' --paths testdata/ \
+  --network testnet --out .github/workflows/focus-verify.yml --check
+```
+
+`--check` writes nothing and exits with status 2 when the file is missing or
+would change. GitHub Actions is the only provider so far; GitLab CI is
+planned, and until then the hand-written configuration below applies.
+
+The same idea applies to Go replay tests: `focus gen test testdata/ --package
+mypkg_test --out replay_test.go --check` fails CI when a committed replay test
+no longer matches its fixtures.
+
+## GitHub Actions Workflow (hand-written)
+
+The generated workflow covers the scheduled check. For a workflow that also
+runs on pushes and pull requests and comments on drift, add this to
+`.github/workflows/focus-verify.yml` in your repository:
 
 ```yaml
 name: Focus Fixture Verification
@@ -299,6 +340,9 @@ Always upload `report.json` as a CI artifact so reviewers can inspect the detail
 Convert the JSON report to JUnit XML format so GitLab's test result UI shows the verification summary. The snippet above demonstrates a simple conversion.
 
 ### 8. Version-Pin the focus CLI
+
+`focus gen ci --focus-version vX.Y.Z` writes the pin into the generated
+workflow for you.
 
 Use `go install github.com/stellar-optics/stellar-focus/cmd/focus@latest` or pin to a specific version/version range in your CI configuration to ensure consistent behavior across runs.
 
