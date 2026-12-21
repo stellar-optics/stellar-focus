@@ -1225,3 +1225,124 @@ func TestLoadAllReadsMultiDocumentStream(t *testing.T) {
 		t.Errorf("Load() error = %v, want it to point at LoadAll", err)
 	}
 }
+
+// wrapXDRLine rewrites a YAML fixture's one-line "xdr:" into a block scalar
+// with the given header, wrapped at width columns.
+func wrapXDRLine(t *testing.T, data []byte, header string, width int) []byte {
+	t.Helper()
+	lines := strings.Split(string(data), "\n")
+	for i, line := range lines {
+		payload, ok := strings.CutPrefix(line, "xdr: ")
+		if !ok {
+			continue
+		}
+		var wrapped []string
+		for payload != "" {
+			n := min(width, len(payload))
+			wrapped = append(wrapped, "  "+payload[:n])
+			payload = payload[n:]
+		}
+		lines[i] = "xdr: " + header + "\n" + strings.Join(wrapped, "\n")
+		return []byte(strings.Join(lines, "\n"))
+	}
+	t.Fatal("fixture has no one-line xdr")
+	return nil
+}
+
+// TestYAMLReadsAWrappedXDRBlockScalar checks that an xdr payload wrapped
+// across lines, in any block scalar style, loads as the one-line fixture.
+func TestYAMLReadsAWrappedXDRBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	serializer, err := golden.SerializerFor(golden.YAML)
+	if err != nil {
+		t.Fatalf("SerializerFor() error = %v", err)
+	}
+	fixture := capturedFixture(t)
+	oneLine, err := serializer.Marshal(fixture)
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+
+	for _, header := range []string{"|", "|-", "|+", ">", ">-", "|2", "|-2 # wrapped by hand"} {
+		t.Run(header, func(t *testing.T) {
+			t.Parallel()
+			got, err := serializer.Unmarshal(wrapXDRLine(t, oneLine, header, 76))
+			if err != nil {
+				t.Fatalf("Unmarshal() error = %v", err)
+			}
+			if got.XDR != fixture.XDR {
+				t.Fatalf("wrapped xdr read as %q, want the one-line payload", got.XDR)
+			}
+			// Written back, it is the one-line fixture again, byte for byte.
+			again, err := serializer.Marshal(got)
+			if err != nil {
+				t.Fatalf("Marshal() error = %v", err)
+			}
+			if !bytes.Equal(again, oneLine) {
+				t.Errorf("re-marshalled fixture differs from the one-line form:\n%s", again)
+			}
+		})
+	}
+}
+
+// TestYAMLBlockScalarStyles checks literal and folded block scalars, their
+// chomping, indentation and the more-indented lines of the folded style.
+func TestYAMLBlockScalarStyles(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		block string
+		want  string
+	}{
+		{"literal clip", "|\n  a\n  b\n", "a\nb\n"},
+		{"literal strip", "|-\n  a\n  b\n", "a\nb"},
+		{"literal keep", "|+\n  a\n  b\n\n", "a\nb\n\n"},
+		{"literal keeps blank lines and indentation", "|\n  a\n\n    b\n", "a\n\n  b\n"},
+		{"literal with an indentation indicator", "|4\n      a\n    b\n", "  a\nb\n"},
+		{"folded clip", ">\n  a\n  b\n", "a b\n"},
+		{"folded strip", ">-\n  a\n  b\n", "a b"},
+		{"folded blank line is a line break", ">\n  a\n  b\n\n  c\n", "a b\nc\n"},
+		{"folded more-indented lines keep their breaks", ">\n  a\n    b\n  c\n", "a\n  b\nc\n"},
+		{"empty block", "|\n", ""},
+		{"indented document marker is text", "|\n  a\n  ---\n  b\n", "a\n---\nb\n"},
+	}
+	serializer, err := golden.SerializerFor(golden.YAML)
+	if err != nil {
+		t.Fatalf("SerializerFor() error = %v", err)
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// A key after the block shows where it ends.
+			doc := "format: focus/v1\ntype: TransactionEnvelope\nxdr: AAAA\ndescription: " + tc.block +
+				"captured:\n  network: testnet\n  at: \"2026-01-01T00:00:00Z\"\n"
+			got, err := serializer.Unmarshal([]byte(doc))
+			if err != nil {
+				t.Fatalf("Unmarshal() error = %v\n%s", err, doc)
+			}
+			if got.Description != tc.want {
+				t.Errorf("description = %q, want %q", got.Description, tc.want)
+			}
+		})
+	}
+}
+
+// TestYAMLRejectsMalformedBlockScalarHeaders checks that a header the reader
+// does not understand is still an error with a line number, not a guess.
+func TestYAMLRejectsMalformedBlockScalarHeaders(t *testing.T) {
+	t.Parallel()
+
+	serializer, err := golden.SerializerFor(golden.YAML)
+	if err != nil {
+		t.Fatalf("SerializerFor() error = %v", err)
+	}
+	for _, header := range []string{"|x", "|--", ">+-", "|0"} {
+		doc := "format: focus/v1\ntype: TransactionEnvelope\nxdr: " + header + "\n  AAAA\n"
+		_, err := serializer.Unmarshal([]byte(doc))
+		if err == nil || !strings.Contains(err.Error(), "line ") {
+			t.Errorf("header %q: Unmarshal() error = %v, want a line-numbered error", header, err)
+		}
+	}
+}
