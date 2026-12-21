@@ -6,7 +6,9 @@
 //
 // The flow is deliberately small: decode the base64 XDR with lens, summarise
 // it, offer one suggestion per field the transaction actually carries, and
-// print the kept ones. Prompts go to standard error and generated code to
+// print the kept ones. Given the transaction's result and meta as well, it
+// suggests what they show: the outcome, the events, the return value and the
+// balances that moved (see candidates.go). Prompts go to standard error and generated code to
 // standard output, so `focus assert … > snippet.go` yields a file of nothing
 // but assertions. Nothing here touches the network: decode, summary and the
 // assertions behind each suggestion all run locally, exactly as they would
@@ -18,6 +20,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"unicode"
 
@@ -28,7 +32,23 @@ import (
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
+
+// The names generated code uses for the result and the meta. Only the
+// transaction's is configurable, through --var.
+const (
+	resultVar = "result"
+	metaVar   = "meta"
+)
+
+// assertOptions holds the command's flags.
+type assertOptions struct {
+	acceptAll bool
+	varName   string
+	result    string
+	meta      string
+}
 
 // newAssertCmd builds the `focus assert` subcommand.
 //
@@ -37,22 +57,32 @@ import (
 // an extra root command at startup, which keeps internal/cli about fixtures
 // (capture, verify) and this file about test authoring.
 func newAssertCmd() *cobra.Command {
-	var (
-		acceptAll bool
-		varName   string
-	)
+	var opts assertOptions
 
 	cmd := &cobra.Command{
-		Use:   "assert [transaction-xdr]",
+		Use:   "assert [transaction-xdr|fixture]",
 		Short: "Interactively generate focus assertions for a transaction",
 		Long: `focus assert decodes a transaction and walks you through the focus
 assertions it suggests, printing the ones you keep as paste-ready Go.
 
-Give the transaction as base64 XDR as an argument, or press Enter at the
-prompt and paste it. Prompts are written to standard error and generated
-code to standard output, so the output can go straight into a test file:
+Give the transaction as base64 XDR or as the path of a golden fixture, or
+press Enter at the prompt and paste it. Prompts are written to standard error
+and generated code to standard output, so the output can go straight into a
+test file:
 
   focus assert AAAA… --var tx > assertions.txt
+
+Beyond the envelope's own fields, each operation focus has a typed assertion
+for gets one: payment, create account, change trust, the DEX offers, and for a
+contract call its arguments, resource limits, footprint and authorizations.
+
+--result and --meta take the rest of the transaction, also as base64 or a
+fixture path. A result adds the outcome and each operation's result code; a
+meta adds the contract events, the return value and every balance that moved.
+Generated code calls them result and meta.
+
+Every suggestion is run against the input before it is offered, so what is
+printed passes as it stands.
 
 Each suggestion shows the exact call it generates. Keep it with y or just
 Enter, drop it with n, keep everything left with a, stop with q. When input
@@ -62,27 +92,39 @@ Everything runs offline: lens decodes the transaction and pkg/focus
 summarises it locally; no network call is made.`,
 		Example: `  # Walk through the suggestions for a transaction
   focus assert AAAA…  # Emit every suggestion without prompting
-  focus assert AAAA… --all --var env`,
+  focus assert AAAA… --all --var env
+
+  # Everything a captured transaction shows
+  focus assert testdata/envelope.golden.json --all \
+    --result testdata/result.golden.json --meta testdata/meta.golden.json`,
 		Args:          cobra.MaximumNArgs(1),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runAssert(cmd, args, acceptAll, varName)
+			return runAssert(cmd, args, opts)
 		},
 	}
 
-	cmd.Flags().BoolVarP(&acceptAll, "all", "a", false,
+	cmd.Flags().BoolVarP(&opts.acceptAll, "all", "a", false,
 		"keep every suggestion without prompting")
-	cmd.Flags().StringVar(&varName, "var", "tx",
+	cmd.Flags().StringVar(&opts.varName, "var", "tx",
 		"variable name the generated assertions refer to the transaction by")
+	cmd.Flags().StringVar(&opts.result, "result", "",
+		"the transaction's result, as base64 XDR or a fixture path")
+	cmd.Flags().StringVar(&opts.meta, "meta", "",
+		"the transaction's meta, as base64 XDR or a fixture path")
 	return cmd
 }
 
 // runAssert is the command body: pick the payload, decode it, build the
 // suggestions, walk the user through them, print what was kept.
-func runAssert(cmd *cobra.Command, args []string, acceptAll bool, varName string) error {
-	if !isGoIdentifier(varName) {
-		return fmt.Errorf("--var must be a Go identifier, got %q", varName)
+func runAssert(cmd *cobra.Command, args []string, opts assertOptions) error {
+	if !isGoIdentifier(opts.varName) {
+		return fmt.Errorf("--var must be a Go identifier, got %q", opts.varName)
+	}
+	if (opts.result != "" && opts.varName == resultVar) || (opts.meta != "" && opts.varName == metaVar) {
+		return fmt.Errorf("--var %s is the name generated code gives --%s; choose another",
+			opts.varName, opts.varName)
 	}
 
 	stdout := cmd.OutOrStdout()
@@ -94,7 +136,7 @@ func runAssert(cmd *cobra.Command, args []string, acceptAll bool, varName string
 		return err
 	}
 
-	decoded, err := lens.DecodeAs(payload, "TransactionEnvelope")
+	decoded, err := readInput(payload, "TransactionEnvelope")
 	if err != nil {
 		return fmt.Errorf("reading the transaction: %w", err)
 	}
@@ -107,7 +149,41 @@ func runAssert(cmd *cobra.Command, args []string, acceptAll bool, varName string
 		return fmt.Errorf("internal: decoded a %T, want a TransactionEnvelope", decoded.Raw)
 	}
 
-	candidates := buildCandidates(summary, env, varName)
+	offered := buildCandidates(summary, env, opts.varName)
+	offered = append(offered, operationCandidates(env, opts.varName)...)
+	inputs := map[input]focus.Value{inputTransaction: decoded}
+
+	if opts.result != "" {
+		result, err := readInput(opts.result, "TransactionResult")
+		if err != nil {
+			return fmt.Errorf("reading the result: %w", err)
+		}
+		outcome, err := lens.Explain(result)
+		if err != nil {
+			return fmt.Errorf("reading the result: %w", err)
+		}
+		// A result lists no operations when the transaction failed before
+		// running any, so only a different count shows a mix-up.
+		if n := len(outcome.Operations); n > 0 && n != len(summary.Operations) {
+			return fmt.Errorf("the result is for a transaction of %d operation(s), but this one has %d; "+
+				"they are not the same transaction", n, len(summary.Operations))
+		}
+		inputs[inputResult] = result
+		offered = append(offered, resultCandidates(outcome)...)
+	}
+	if opts.meta != "" {
+		meta, err := readInput(opts.meta, "TransactionMeta")
+		if err != nil {
+			return fmt.Errorf("reading the meta: %w", err)
+		}
+		inputs[inputMeta] = meta
+		offered = append(offered, metaCandidates(meta)...)
+	}
+
+	candidates, dropped := holding(offered, inputs)
+	for _, title := range dropped {
+		fmt.Fprintf(stderr, "Left out %q: the assertion does not hold for this input.\n", title)
+	}
 	if len(candidates) == 0 {
 		return errors.New("the transaction carries nothing to assert")
 	}
@@ -119,7 +195,7 @@ func runAssert(cmd *cobra.Command, args []string, acceptAll bool, varName string
 		len(candidates))
 
 	accepted := candidates
-	if !acceptAll {
+	if !opts.acceptAll {
 		var err error
 		accepted, err = selectSuggestions(in, stderr, candidates)
 		if err != nil {
@@ -137,7 +213,42 @@ func runAssert(cmd *cobra.Command, args []string, acceptAll bool, varName string
 	return nil
 }
 
-// transactionPayload picks the base64 XDR to decode: the positional
+// readInput decodes an argument that is either base64 XDR or a path to a file
+// holding it: a golden fixture in any format, or the bare base64.
+func readInput(arg, typeName string) (*lens.Value, error) {
+	arg = strings.TrimSpace(arg)
+
+	// Base64 has no dot and a fixture name always does, so an argument with
+	// one is a path even when nothing is there, and the error can say so.
+	info, statErr := os.Stat(arg)
+	if statErr != nil || info.IsDir() {
+		if filepath.Ext(arg) != "" || (statErr == nil && info.IsDir()) {
+			if statErr == nil {
+				statErr = fmt.Errorf("%s is a directory", arg)
+			}
+			return nil, fmt.Errorf("reading a %s fixture: %w", typeName, statErr)
+		}
+		return lens.DecodeAs(arg, typeName)
+	}
+
+	content, err := golden.ReadFile(arg)
+	if err != nil {
+		return nil, err
+	}
+	if decoded, err := lens.DecodeAs(strings.TrimSpace(string(content)), typeName); err == nil {
+		return decoded, nil
+	}
+	fixture, err := golden.Load(arg)
+	if err != nil {
+		return nil, err
+	}
+	if fixture.Type != typeName {
+		return nil, fmt.Errorf("%s holds a %s, want a %s", arg, fixture.Type, typeName)
+	}
+	return lens.DecodeAs(fixture.XDR, typeName)
+}
+
+// transactionPayload picks the transaction to decode: the positional
 // argument when one was given, otherwise the first line pasted at the
 // prompt.
 func transactionPayload(in *bufio.Reader, stderr io.Writer, args []string) (string, error) {
@@ -209,17 +320,6 @@ func selectSuggestions(in *bufio.Reader, stderr io.Writer, candidates []candidat
 		}
 	}
 	return accepted, nil
-}
-
-// candidate is one suggested assertion: its prompt title, the code it
-// generates, and the assertion itself. check runs that assertion against
-// any transaction, which is how the tests prove a generated assertion holds
-// for the transaction it came from and fails with a descriptive diff on a
-// transaction it did not.
-type candidate struct {
-	title   string
-	snippet string
-	check   func(t focus.TB, tx focus.Value) bool
 }
 
 // buildCandidates turns a decoded transaction into the assertions worth

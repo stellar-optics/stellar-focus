@@ -236,6 +236,16 @@ func (c *config) bindRootFlags(root *cobra.Command) {
 // They live on the capture parent so --out, --prefix and --force mean the
 // same thing, and are bound once, whichever subcommand runs.
 func (c *config) bindCaptureFlags(cmd *cobra.Command) {
+	declareCaptureFlags(cmd)
+	c.bindCaptureKeys(cmd.PersistentFlags())
+}
+
+// declareCaptureFlags declares the capture flags without binding them.
+//
+// Viper keeps one flag per key, so a second command offering the same flags,
+// as ledger-key --capture does, declares them here and binds them only when it
+// is the command that runs.
+func declareCaptureFlags(cmd *cobra.Command) {
 	flags := cmd.PersistentFlags()
 
 	flags.StringP(keyOut, "o", defaultOutDir,
@@ -268,7 +278,10 @@ func (c *config) bindCaptureFlags(cmd *cobra.Command) {
 		"automatically dump ScSpecEntry interfaces during capture as <tx_hash>.spec.json")
 	flags.Bool(keyKeepEndpoint, false,
 		"record the endpoint verbatim instead of redacting credentials (private repositories only)")
+}
 
+// bindCaptureKeys binds flags declared by declareCaptureFlags to their keys.
+func (c *config) bindCaptureKeys(flags *pflag.FlagSet) {
 	c.bind(flags, keyOut)
 	c.bind(flags, keyPrefix)
 	c.bind(flags, keyForce)

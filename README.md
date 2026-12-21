@@ -82,6 +82,21 @@ framework.** Test helpers get pulled into other people's projects, so
 [A test enforces this](pkg/focus/deps_test.go). The `focus` command lives in a
 separate package the library never imports.
 
+### Supported lens versions
+
+focus decodes, explains and diffs through
+[stellar-xdr-lens](https://github.com/stellar-optics/stellar-xdr-lens), so the
+two are versioned together:
+
+| focus | stellar-xdr-lens |
+| --- | --- |
+| `main` | later than `v0.2.0`: commit `58b290ed6534` or newer, to be released in `v0.3.0` |
+
+`v0.2.0` itself is too old: it has neither `lens.ReasonByCode` nor the
+ledger-entry types `AssertEqualAs` compares. CI fails on `main` while `go.mod`
+requires any `stellar-optics` module by pseudo-version, and warns on a branch
+(`scripts/check_pins.sh`).
+
 ## Assertions
 
 ```go
@@ -124,12 +139,14 @@ key, err := ledgerkey.Account(address)
 key, err = ledgerkey.Trustline(address, asset)
 key, err = ledgerkey.ContractData(contractID, "counter", xdr.ContractDataDurabilityPersistent)
 key, err = ledgerkey.ContractCode(hash)
+key, err = ledgerkey.TTL(key)   // the entry that says how long another one lives
 
 focus.AssertLedgerKeyEqual(t, key, want)
 ```
 
 `AssertLedgerKeyEqual` accepts a key built by the package and one read out of
-a transaction meta or captured fixture, and names the field that differs.
+a transaction meta or captured fixture, and names the field that differs. The
+same keys can be built from a shell with [`focus ledger-key`](#building-ledger-keys).
 
 ### Preconditions
 
@@ -256,6 +273,28 @@ meta, failure output names each event's position as `op[2] event[0]`. A V3
 meta has one event list, so all its events belong to operation 0 (a Soroban
 transaction has exactly one operation). An operation the meta does not have is
 a failure that says how many operations it records.
+
+#### Deployed contract addresses
+
+A contract's address is derived from its deployer and salt, or from the asset it
+wraps, and from the network. All of it can be worked out offline:
+
+```go
+want, err := focus.ContractAddressFromDeployer(deployer, salt, network.TestNetworkPassphrase)
+sac, err := focus.ContractAddressForAsset("USDC:GA5Z…", network.TestNetworkPassphrase)
+
+// Before submitting: the address the envelope will deploy to.
+focus.AssertContractCreatedAt(t, envelope, want,
+	focus.WithNetworkPassphrase(network.TestNetworkPassphrase))
+
+// Afterwards: what the transaction created, contracts deployed by a factory included.
+focus.AssertContractCreatedAt(t, meta, want)
+```
+
+An envelope does not say which network it is for, so checking one needs the
+passphrase; a captured golden fixture knows its own, as `fixture.Passphrase()`.
+A failure names the deployer and salt each address came from, and says so when
+the wanted address is the one the same deployment has on another network.
 
 #### Resource budgets
 
@@ -545,6 +584,34 @@ Malformed XDR, a nil value, a wrong type — all reported as ordinary test
 failures. A panic inside your test binary would destroy the output of every
 other test in the package, so [a test feeds hostile input through every
 exported assertion](pkg/focus/assertions_test.go).
+
+### Generating assertions from a transaction
+
+`focus assert` turns a transaction you already have into the assertions that
+describe it, offline:
+
+```sh
+focus assert AAAA…                          # choose from the suggestions
+focus assert testdata/envelope.golden.json --all \
+  --result testdata/result.golden.json --meta testdata/meta.golden.json
+```
+
+```go
+focus.AssertPayment(t, tx, 0, "GD5Z…", 1000000000, "USDC:GA5Z…")
+focus.AssertInvokeHostFunctionArgs(t, focus.Operation(t, tx, 0), "CB6I…", "ping", []any{focus.ScVal(t, "GBG3…")})
+focus.AssertSorobanResources(t, tx, 543811, 0, 344)
+focus.AssertOperationResultCode(t, result, 0, "invoke_host_function_success")
+focus.AssertEventEmitted(t, meta, focus.Event{ContractID: "CB6I…", Topics: []any{focus.ScVal(t, "ping")}, Data: focus.ScVal(t, uint64(7))})
+focus.AssertBalanceChanged(t, meta, "GD5Z…", "USDC:GA5Z…", 1000000000)
+```
+
+Every input is base64 XDR or the path of a fixture. The envelope gives the
+source, fee, memo and bounds, a typed assertion for each payment, account
+creation, change of trust and DEX offer, and for a contract call its arguments,
+authorizations, resources and footprint. `--result` adds the outcome and each
+operation's result code; `--meta` adds events, the return value and balance
+changes. Each suggestion is run against the input first, so what is printed
+passes as it stands, and it needs no import but `pkg/focus`.
 
 ## Migrating to focus
 
@@ -992,6 +1059,31 @@ produces. Blank lines and `#` comments are ignored, and `-` reads the hashes
 from standard input. A transaction that cannot be captured is reported and
 the batch carries on; `--concurrency` caps how many captures are in flight at
 once, and `--rate` spaces them out for an endpoint that rate-limits.
+
+### Building ledger keys
+
+`focus capture ledger-entry` takes a base64 `LedgerKey`. `focus ledger-key`
+builds one from the values you have:
+
+```sh
+focus ledger-key account GABC…
+focus ledger-key trustline GABC… USDC:GA5Z…
+focus ledger-key contract-data CABC… counter
+focus ledger-key contract-data CABC… '{"vec":[{"symbol":"Balance"},{"address":"GABC…"}]}'
+focus ledger-key contract-data CABC… --durability instance
+focus ledger-key contract-code --wasm target/contract.wasm
+focus ledger-key config-setting state_archival
+focus ledger-key ttl "$(focus ledger-key contract-data CABC… counter)"
+
+# Record the entry straight away instead of printing its key
+focus ledger-key trustline GABC… USDC:GA5Z… --capture --out testdata/
+```
+
+A contract storage key is a bare symbol or the simplified JSON `lens encode
+--scval` reads: a single-key object names the type, such as `{"u32":7}`,
+`{"i128":"-5"}`, `{"bytes":"0xff"}` or `{"map":{"a":1}}`. `--durability` is
+`persistent` (the default), `temporary`, or `instance` for the contract instance
+entry, which holds all of a contract's instance storage.
 
 ### Encoding a fixture offline
 

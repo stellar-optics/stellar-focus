@@ -108,6 +108,63 @@ func AssertBalanceChangeRange(t TB, meta, account, asset Value, minDelta, maxDel
 	return true
 }
 
+// BalanceChange is one account's net balance movement in one asset.
+type BalanceChange struct {
+	// Account is the strkey account the balance belongs to.
+	Account string
+	// Asset is "native", "CODE:ISSUER", or "pool:<hex>" for pool shares.
+	Asset string
+	// Delta is the net change in stroops.
+	Delta int64
+}
+
+// BalanceChanges returns every account balance a transaction moved, in the
+// order the meta first touches them.
+//
+// Each delta is the one AssertBalanceChanged compares against, so it includes
+// the transaction-level changes. Balances that end where they began are left
+// out: an account entry is also rewritten when only its sequence number moves.
+func BalanceChanges(t TB, meta Value) []BalanceChange {
+	t.Helper()
+	const helper = "BalanceChanges"
+
+	changes, ok := ledgerChanges(t, helper, meta)
+	if !ok {
+		return nil
+	}
+
+	var (
+		out  []BalanceChange
+		seen = make(map[BalanceChange]bool)
+	)
+	for _, c := range changes {
+		var spec assetSpec
+		switch c.entryType {
+		case xdr.LedgerEntryTypeAccount:
+			spec = nativeAssetSpec()
+		case xdr.LedgerEntryTypeTrustline:
+			spec = assetSpec{id: c.asset}
+		default:
+			continue
+		}
+		subject := BalanceChange{Account: c.account, Asset: spec.id}
+		if c.account == "" || seen[subject] {
+			continue
+		}
+		seen[subject] = true
+
+		delta, ok := balanceDelta(t, helper, changes, c.account, spec)
+		if !ok {
+			return nil
+		}
+		if delta != 0 {
+			subject.Delta = delta
+			out = append(out, subject)
+		}
+	}
+	return out
+}
+
 // balanceDelta sums the balance movements for one account and asset across a
 // meta's changes.
 //

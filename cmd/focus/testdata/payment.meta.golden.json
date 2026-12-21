@@ -1,0 +1,248 @@
+{
+  "format": "focus/v1",
+  "type": "TransactionMeta",
+  "description": "the meta of the same transaction",
+  "xdr": "AAAABAAAAAAAAAACAAAAAwBg8MUAAAAAAAAAAGEsiUM4gVetmV3E3ky7ultd7GZMGSeQ4iEqSc1wz4VOAAAAF0hxZeIAYPCsAAAAAQAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAMAAAAAAGDwrwAAAABrKBVTAAAAAAAAAAEAYPDFAAAAAAAAAABhLIlDOIFXrZldxN5Mu7pbXexmTBknkOIhKknNcM+FTgAAABdIcWXiAGDwrAAAAAIAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAADAAAAAABg8MUAAAAAaygVwQAAAAAAAAABAAAAAAAAAAIAAAADAGDwxAAAAAEAAAAA+5WHULd9DD+NcmXD7wSegFBhhhDyc/HXqBzsAIsTUxgAAAABWFJGAAAAAABhLIlDOIFXrZldxN5Mu7pbXexmTBknkOIhKknNcM+FTgAAAAAAAAAAf/////////8AAAABAAAAAAAAAAAAAAABAGDwxQAAAAEAAAAA+5WHULd9DD+NcmXD7wSegFBhhhDyc/HXqBzsAIsTUxgAAAABWFJGAAAAAABhLIlDOIFXrZldxN5Mu7pbXexmTBknkOIhKknNcM+FTg3gtrOnZAAAf/////////8AAAABAAAAAAAAAAAAAAABAAAAAAAAAAHTzBzVsc4imtm/Q9Why4OO0P85mGEu5+e+0XsWERqujwAAAAEAAAAAAAAAAwAAAA8AAAAEbWludAAAABIAAAAAAAAAAPuVh1C3fQw/jXJlw+8EnoBQYYYQ8nPx16gc7ACLE1MYAAAADgAAADxYUkY6R0JRU1pDS0RIQ0FWUExNWkxYQ040VEYzWEpOVjMzREdKUU1TUEVIQ0VFVkVUVExRWjZDVTRLNTIAAAAKAAAAAAAAAAAN4Lazp2QAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAdeSi3LCcDzP6vfrn/TvTVBKVai5efybRQ6iyEK00c5hAAAAAQAAAAAAAAACAAAADwAAAANmZWUAAAAAEgAAAAAAAAAAYSyJQziBV62ZXcTeTLu6W13sZkwZJ5DiISpJzXDPhU4AAAAKAAAAAAAAAAAAAAAAAAAAZAAAAAA=",
+  "captured": {
+    "network": "testnet",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "ledger": 6353093,
+    "txHash": "5c9b4b52e296d1e6cebbc522284814e8d2a08ea6be34edc122ff82bf92ef9441",
+    "at": "2026-12-20T18:00:51Z"
+  },
+  "decoded": {
+    "type": "TransactionMeta",
+    "value": {
+      "V": 4,
+      "V4": {
+        "Events": [
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "I128": {
+                      "Hi": 0,
+                      "Lo": 100
+                    },
+                    "Type": "ScValTypeScvI128"
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "fee",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Address": {
+                        "AccountId": "GBQSZCKDHCAVPLMZLXCN4TF3XJNV33DGJQMSPEHCEEVETTLQZ6CU4K52",
+                        "Type": "ScAddressTypeScAddressTypeAccount"
+                      },
+                      "Type": "ScValTypeScvAddress"
+                    }
+                  ]
+                }
+              },
+              "ContractId": "d7928b72c2703ccfeaf7eb9ff4ef4d504a55a8b979fc9b450ea2c842b4d1ce61",
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeContract"
+            },
+            "Stage": "TransactionEventStageTransactionEventStageBeforeAllTxs"
+          }
+        ],
+        "Ext": {
+          "V": 0
+        },
+        "Operations": [
+          {
+            "Changes": [
+              {
+                "State": {
+                  "Data": {
+                    "TrustLine": {
+                      "AccountId": "GD5ZLB2QW56QYP4NOJS4H3YET2AFAYMGCDZHH4OXVAOOYAELCNJRRIWS",
+                      "Asset": "XRF:GBQSZCKDHCAVPLMZLXCN4TF3XJNV33DGJQMSPEHCEEVETTLQZ6CU4K52",
+                      "Balance": 0,
+                      "Ext": {
+                        "V": 0
+                      },
+                      "Flags": 1,
+                      "Limit": 9223372036854775807
+                    },
+                    "Type": "LedgerEntryTypeTrustline"
+                  },
+                  "Ext": {
+                    "V": 0
+                  },
+                  "LastModifiedLedgerSeq": 6353092
+                },
+                "Type": "LedgerEntryChangeTypeLedgerEntryState"
+              },
+              {
+                "Type": "LedgerEntryChangeTypeLedgerEntryUpdated",
+                "Updated": {
+                  "Data": {
+                    "TrustLine": {
+                      "AccountId": "GD5ZLB2QW56QYP4NOJS4H3YET2AFAYMGCDZHH4OXVAOOYAELCNJRRIWS",
+                      "Asset": "XRF:GBQSZCKDHCAVPLMZLXCN4TF3XJNV33DGJQMSPEHCEEVETTLQZ6CU4K52",
+                      "Balance": 1000000000000000000,
+                      "Ext": {
+                        "V": 0
+                      },
+                      "Flags": 1,
+                      "Limit": 9223372036854775807
+                    },
+                    "Type": "LedgerEntryTypeTrustline"
+                  },
+                  "Ext": {
+                    "V": 0
+                  },
+                  "LastModifiedLedgerSeq": 6353093
+                }
+              }
+            ],
+            "Events": [
+              {
+                "Body": {
+                  "V": 0,
+                  "V0": {
+                    "Data": {
+                      "I128": {
+                        "Hi": 0,
+                        "Lo": 1000000000000000000
+                      },
+                      "Type": "ScValTypeScvI128"
+                    },
+                    "Topics": [
+                      {
+                        "Sym": "mint",
+                        "Type": "ScValTypeScvSymbol"
+                      },
+                      {
+                        "Address": {
+                          "AccountId": "GD5ZLB2QW56QYP4NOJS4H3YET2AFAYMGCDZHH4OXVAOOYAELCNJRRIWS",
+                          "Type": "ScAddressTypeScAddressTypeAccount"
+                        },
+                        "Type": "ScValTypeScvAddress"
+                      },
+                      {
+                        "Str": "XRF:GBQSZCKDHCAVPLMZLXCN4TF3XJNV33DGJQMSPEHCEEVETTLQZ6CU4K52",
+                        "Type": "ScValTypeScvString"
+                      }
+                    ]
+                  }
+                },
+                "ContractId": "d3cc1cd5b1ce229ad9bf43d5a1cb838ed0ff3998612ee7e7bed17b16111aae8f",
+                "Ext": {
+                  "V": 0
+                },
+                "Type": "ContractEventTypeContract"
+              }
+            ],
+            "Ext": {
+              "V": 0
+            }
+          }
+        ],
+        "TxChangesBefore": [
+          {
+            "State": {
+              "Data": {
+                "Account": {
+                  "AccountId": "GBQSZCKDHCAVPLMZLXCN4TF3XJNV33DGJQMSPEHCEEVETTLQZ6CU4K52",
+                  "Balance": 99999639010,
+                  "Ext": {
+                    "V": 1,
+                    "V1": {
+                      "Ext": {
+                        "V": 2,
+                        "V2": {
+                          "Ext": {
+                            "V": 3,
+                            "V3": {
+                              "Ext": {
+                                "V": 0
+                              },
+                              "SeqLedger": 6353071,
+                              "SeqTime": 1797789011
+                            }
+                          },
+                          "NumSponsored": 0,
+                          "NumSponsoring": 0
+                        }
+                      },
+                      "Liabilities": {
+                        "Buying": 0,
+                        "Selling": 0
+                      }
+                    }
+                  },
+                  "Flags": 0,
+                  "HomeDomain": "",
+                  "NumSubEntries": 0,
+                  "SeqNum": 27286219289264129,
+                  "Thresholds": "01000000"
+                },
+                "Type": "LedgerEntryTypeAccount"
+              },
+              "Ext": {
+                "V": 0
+              },
+              "LastModifiedLedgerSeq": 6353093
+            },
+            "Type": "LedgerEntryChangeTypeLedgerEntryState"
+          },
+          {
+            "Type": "LedgerEntryChangeTypeLedgerEntryUpdated",
+            "Updated": {
+              "Data": {
+                "Account": {
+                  "AccountId": "GBQSZCKDHCAVPLMZLXCN4TF3XJNV33DGJQMSPEHCEEVETTLQZ6CU4K52",
+                  "Balance": 99999639010,
+                  "Ext": {
+                    "V": 1,
+                    "V1": {
+                      "Ext": {
+                        "V": 2,
+                        "V2": {
+                          "Ext": {
+                            "V": 3,
+                            "V3": {
+                              "Ext": {
+                                "V": 0
+                              },
+                              "SeqLedger": 6353093,
+                              "SeqTime": 1797789121
+                            }
+                          },
+                          "NumSponsored": 0,
+                          "NumSponsoring": 0
+                        }
+                      },
+                      "Liabilities": {
+                        "Buying": 0,
+                        "Selling": 0
+                      }
+                    }
+                  },
+                  "Flags": 0,
+                  "HomeDomain": "",
+                  "NumSubEntries": 0,
+                  "SeqNum": 27286219289264130,
+                  "Thresholds": "01000000"
+                },
+                "Type": "LedgerEntryTypeAccount"
+              },
+              "Ext": {
+                "V": 0
+              },
+              "LastModifiedLedgerSeq": 6353093
+            }
+          }
+        ]
+      }
+    }
+  }
+}

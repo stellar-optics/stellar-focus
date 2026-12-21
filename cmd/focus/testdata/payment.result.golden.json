@@ -1,0 +1,36 @@
+{
+  "format": "focus/v1",
+  "type": "TransactionResult",
+  "description": "the result of the same transaction",
+  "xdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAA=",
+  "captured": {
+    "network": "testnet",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "ledger": 6353093,
+    "txHash": "5c9b4b52e296d1e6cebbc522284814e8d2a08ea6be34edc122ff82bf92ef9441",
+    "at": "2026-12-20T18:00:51Z"
+  },
+  "decoded": {
+    "type": "TransactionResult",
+    "value": {
+      "Ext": {
+        "V": 0
+      },
+      "FeeCharged": 100,
+      "Result": {
+        "Code": "TransactionResultCodeTxSuccess",
+        "Results": [
+          {
+            "Code": "OperationResultCodeOpInner",
+            "Tr": {
+              "PaymentResult": {
+                "Code": "PaymentResultCodePaymentSuccess"
+              },
+              "Type": "OperationTypePayment"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -3,6 +3,7 @@ package focus
 import (
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 
 	rpcproto "github.com/stellar/go-stellar-sdk/protocols/rpc"
@@ -384,7 +385,7 @@ func AssertReturnValueWithSpec(t TB, meta Value, want Value, function string, sp
 func assertReturnValue(t TB, assertion string, meta Value, want Value, function string, entries []xdr.ScSpecEntry) bool {
 	t.Helper()
 
-	soroban, ok := sorobanMeta(t, assertion, meta)
+	returned, ok := returnValue(t, assertion, meta)
 	if !ok {
 		return false
 	}
@@ -399,11 +400,11 @@ func assertReturnValue(t TB, assertion string, meta Value, want Value, function 
 			t.Errorf("%s: want value could not be read as an ScVal", assertion)
 			return false
 		}
-		if soroban.ReturnValue.Equals(wantVal) {
+		if returned.Equals(wantVal) {
 			return true
 		}
 		t.Errorf("%s: contract returned %s, want %s",
-			assertion, describeScVal(soroban.ReturnValue), describeScVal(wantVal))
+			assertion, describeScVal(returned), describeScVal(wantVal))
 		return false
 	}
 
@@ -425,14 +426,14 @@ func assertReturnValue(t TB, assertion string, meta Value, want Value, function 
 	}
 
 	returnType := index.resolveType(&output)
-	diffs := index.specDiff(returnType, want, soroban.ReturnValue)
+	diffs := index.specDiff(returnType, want, returned)
 	if len(diffs) == 0 {
 		return true
 	}
 
 	t.Errorf("%s: contract returned %s, want %s\n\n%s",
 		assertion,
-		index.describeSpecValue(returnType, soroban.ReturnValue),
+		index.describeSpecValue(returnType, returned),
 		index.describeWantedValue(returnType, want),
 		indent(strings.Join(diffs, "\n")))
 	return false
@@ -1279,6 +1280,36 @@ func sorobanMeta(t TB, assertion string, meta Value) (*xdr.SorobanTransactionMet
 	return soroban, true
 }
 
+// returnValue reads the value a contract invocation returned, from whichever
+// meta version carries it.
+func returnValue(t TB, assertion string, meta Value) (xdr.ScVal, bool) {
+	t.Helper()
+
+	decoded, ok := resolve(t, assertion, "", meta, "TransactionMeta")
+	if !ok {
+		return xdr.ScVal{}, false
+	}
+	m, ok := decoded.Raw.(*xdr.TransactionMeta)
+	if !ok {
+		t.Errorf("%s: value is a %s, want a TransactionMeta", assertion, decoded.Type)
+		return xdr.ScVal{}, false
+	}
+
+	var (
+		value xdr.ScVal
+		found bool
+	)
+	if !guard(t, assertion, func() { value, found = metaReturnValue(m) }) {
+		return xdr.ScVal{}, false
+	}
+	if !found {
+		t.Errorf("%s: this transaction meta carries no Soroban section, so it has no "+
+			"contract events or return value (was the transaction a contract invocation?)", assertion)
+		return xdr.ScVal{}, false
+	}
+	return value, true
+}
+
 // contractEvents returns the contract events in a meta, in order: for a V4
 // meta, operation by operation.
 func contractEvents(t TB, assertion string, meta Value) ([]xdr.ContractEvent, bool) {
@@ -2022,26 +2053,26 @@ func shorten(s string) string {
 	return s[:5] + "…" + s[len(s)-4:]
 }
 
-// FootprintKey converts a xdr.LedgerKey to a comparable string.)
-
+// FootprintKey returns the form AssertFootprintExact and
+// AssertFootprintContains compare a ledger key in: its canonical base64 XDR,
+// which is also what pkg/ledgerkey builds and capture.Source expects.
 func FootprintKey(key xdr.LedgerKey) (string, error) {
-	// LedgerKey is a union type; use the SDK's DecodeAs or comparable
-	// representation. For now, return empty string since String() is not
-	// available on LedgerKey in SDK v0.7.3.
-	return "", nil
+	encoded, err := xdr.MarshalBase64(key)
+	if err != nil {
+		return "", fmt.Errorf("encoding a footprint key: %w", err)
+	}
+	return encoded, nil
 }
 
 // AssertFootprintExact checks that the envelope's Soroban transaction data
 // declares exactly the wanted read-only and read-write ledger keys.
 //
-// The wantReadOnly and wantReadWrite parameters are slices of strings
-// representing ledger key paths or IDs. Each slice is treated as an
-// unordered set: the order of elements does not matter for matching.
+// Keys are base64 LedgerKey XDR, the form pkg/ledgerkey builds. Each slice is
+// treated as an unordered set: the order of elements does not matter for
+// matching, but which of the two sets a key is in does.
 //
-// A budget of zero leaves that dimension unchecked.
-//
-// Failure names every dimension that went over its wanted set, and shows
-// the limits the transaction asked for.
+// Failure names every missing and every unexpected key, and shows both
+// footprints.
 func AssertFootprintExact(t TB, envelope Value, wantReadOnly, wantReadWrite []string, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertFootprintExact"
@@ -2072,36 +2103,10 @@ func AssertFootprintExact(t TB, envelope Value, wantReadOnly, wantReadWrite []st
 		gotReadWrite = append(gotReadWrite, k)
 	}
 
-	// Build want sets.
-	wantSet := make(map[string]bool, len(wantReadOnly)+len(wantReadWrite))
-	for _, k := range wantReadOnly {
-		wantSet[k] = true
-	}
-	for _, k := range wantReadWrite {
-		wantSet[k] = true
-	}
-
-	gotSet := make(map[string]bool, len(gotReadOnly)+len(gotReadWrite))
-	for _, k := range gotReadOnly {
-		gotSet[k] = true
-	}
-	for _, k := range gotReadWrite {
-		gotSet[k] = true
-	}
-
-	// Check for keys in want that are missing from got.
-	var over []string
-	for k := range wantSet {
-		if !gotSet[k] {
-			over = append(over, fmt.Sprintf("missing key %s", k))
-		}
-	}
-	// Check for keys in got that are not wanted.
-	for k := range gotSet {
-		if !wantSet[k] {
-			over = append(over, fmt.Sprintf("unexpected key %s", k))
-		}
-	}
+	// The two sets are compared separately: a key declared read-only that the
+	// test wants writable is a real difference.
+	over := footprintDiff("read-only", wantReadOnly, gotReadOnly)
+	over = append(over, footprintDiff("read-write", wantReadWrite, gotReadWrite)...)
 
 	if len(over) == 0 {
 		return true
@@ -2117,14 +2122,29 @@ func AssertFootprintExact(t TB, envelope Value, wantReadOnly, wantReadWrite []st
 	return false
 }
 
+// footprintDiff names the keys in one half of a footprint that are missing or
+// unexpected, in the order each side lists them.
+func footprintDiff(set string, want, got []string) []string {
+	var out []string
+	for _, k := range want {
+		if !slices.Contains(got, k) {
+			out = append(out, fmt.Sprintf("missing %s key %s", set, k))
+		}
+	}
+	for _, k := range got {
+		if !slices.Contains(want, k) {
+			out = append(out, fmt.Sprintf("unexpected %s key %s", set, k))
+		}
+	}
+	return out
+}
+
 // AssertFootprintContains checks that the envelope's Soroban transaction data
 // declares at least the wanted read-only and read-write ledger keys.
 //
-// The wantReadOnly and wantReadWrite parameters are slices of strings
-// representing ledger key paths or IDs. Each slice is treated as an
-// unordered set: the order of elements does not matter for matching.
-//
-// A budget of zero leaves that dimension unchecked.
+// Keys are base64 LedgerKey XDR, the form pkg/ledgerkey builds. Each slice is
+// treated as an unordered set: the order of elements does not matter for
+// matching. An empty slice leaves that half of the footprint unchecked.
 //
 // Failure names every wanted key that is missing from the transaction, and
 // shows the transaction's footprint for reference.
