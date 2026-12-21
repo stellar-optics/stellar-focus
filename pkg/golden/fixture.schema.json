@@ -17,6 +17,7 @@
         "network": {"type": "string", "minLength": 1},
         "networkPassphrase": {"type": "string"},
         "ledger": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+        "protocol": {"type": "integer", "minimum": 0, "maximum": 4294967295},
         "txHash": {"type": "string"},
         "at": {"type": "string", "format": "date-time"},
         "endpoint": {"type": "string"},
@@ -25,6 +26,14 @@
         "sanitized": {"type": "boolean"},
         "ledgerKey": {"type": "string"},
         "liveUntilLedger": {"type": "integer", "minimum": 0, "maximum": 4294967295}
+      }
+    },
+    "rendered": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "focus": {"type": "string"},
+        "lens": {"type": "string"}
       }
     },
     "decoded": {}

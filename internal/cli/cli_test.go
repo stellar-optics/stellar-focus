@@ -809,6 +809,20 @@ func TestVersionCommand(t *testing.T) {
 	}
 }
 
+func TestVersionCommandWithCommit(t *testing.T) {
+	oldVersion, oldCommit := Version, Commit
+	t.Cleanup(func() { Version, Commit = oldVersion, oldCommit })
+	Version, Commit = "v0.2.0", "abc1234"
+
+	stdout, _, err := run(t, "version")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if got := strings.TrimSpace(stdout); got != "v0.2.0 (abc1234)" {
+		t.Errorf("version = %q, want %q", got, "v0.2.0 (abc1234)")
+	}
+}
+
 func TestLedgerKeyAccountCommand(t *testing.T) {
 	const address = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
 	wantKey, err := capture.NewAccountLedgerKey(address)

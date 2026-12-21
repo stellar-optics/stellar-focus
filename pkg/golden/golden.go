@@ -31,6 +31,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"regexp"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -87,9 +90,18 @@ type Fixture struct {
 	// Captured records where the fixture came from, when it was captured
 	// from a live network rather than written by hand.
 	Captured *Provenance `json:"captured,omitempty"`
+	// Rendered records the focus and lens versions that produced the decoded
+	// section. It is metadata for reviewers and is ignored for comparison.
+	Rendered *RenderedVersions `json:"rendered,omitempty"`
 	// Decoded is the human-readable form, present so a reviewer can see in a
 	// pull request what actually changed. It is never used for comparison.
 	Decoded json.RawMessage `json:"decoded,omitempty"`
+}
+
+// RenderedVersions names the decoder versions that wrote the decoded section.
+type RenderedVersions struct {
+	Focus string `json:"focus,omitempty"`
+	Lens  string `json:"lens,omitempty"`
 }
 
 // Provenance records where a captured fixture came from, so a stale fixture
@@ -103,6 +115,7 @@ type Provenance struct {
 	Network           string `json:"network"`
 	NetworkPassphrase string `json:"networkPassphrase,omitempty"`
 	Ledger            uint32 `json:"ledger,omitempty"`
+	Protocol          uint32 `json:"protocol,omitempty"`
 	TxHash            string `json:"txHash,omitempty"`
 	At                string `json:"at"`
 	Endpoint          string `json:"endpoint,omitempty"`
@@ -140,6 +153,9 @@ type Golden struct {
 	// normalizers run over the decoded value tree before it is compared or
 	// written to a golden file. See WithCustomNormalizer.
 	normalizers []NormalizerFunc
+	rewrittenMu sync.Mutex
+	rewritten   []string
+	cleanupOnce sync.Once
 	// autoCompressThreshold is the size in bytes above which fixtures are
 	// automatically compressed. 0 means off.
 	autoCompressThreshold int
@@ -298,11 +314,12 @@ func (g *Golden) assert(
 		return false
 	}
 
-	if Update() {
+	if Update() && focus.UpdateRunMatches(name, path) {
 		if err := g.write(path, actual, description); err != nil {
 			tb.Errorf("golden: updating %s: %v", path, err)
 			return false
 		}
+		g.recordRewritten(path)
 		return true
 	}
 
@@ -320,7 +337,7 @@ func (g *Golden) assert(
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			tb.Errorf("golden: %s does not exist yet.\n"+
-				"Create it by running:\n\n    go test ./... -focus.update\n", path)
+				"Create it by running:\n\n    %s\n", path, specificUpdateCommand(name))
 			return false
 		}
 		tb.Errorf("golden: reading %s: %v", path, err)
@@ -356,7 +373,7 @@ func (g *Golden) assert(
 	ok := focus.AssertEqualAs(tb, typeName, want.XDR, actual, g.options(extra)...)
 	if !ok {
 		tb.Errorf("golden: %s is out of date.\n"+
-			"If the change above is intended, re-record it with:\n\n    go test ./... -focus.update\n", path)
+			"If the change above is intended, re-record it with:\n\n    %s\n", path, specificUpdateCommand(name))
 
 		// For large fixtures, also emit a streaming diff so the terminal
 		// does not have to hold two full copies of the fixture in memory.
@@ -420,8 +437,8 @@ func (g *Golden) assertNormalized(tb focus.TB, path string, want *Fixture, actua
 
 	tb.Errorf("golden: %s is out of date after custom normalization.\n"+
 		"want:\n%s\n\ngot:\n%s\n\n"+
-		"If the change above is intended, re-record it with:\n\n    go test ./... -focus.update\n",
-		path, wantJSON, gotJSON)
+		"If the change above is intended, re-record it with:\n\n    %s\n",
+		path, wantJSON, gotJSON, specificUpdateCommand(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))))
 	return false
 }
 
@@ -629,6 +646,54 @@ func (g *Golden) write(path string, actual focus.Value, description string) erro
 		}
 	}
 	return SaveAs(path, fixture, g.format)
+}
+
+// specificUpdateCommand names a command that rewrites only one fixture.
+func specificUpdateCommand(name string) string {
+	return fmt.Sprintf("go test ./... -focus.update -focus.update.run='^%s$'", regexp.QuoteMeta(name))
+}
+
+// recordRewritten remembers a fixture this Golden rewrote, so a test can
+// report the rewritten paths at the end of its run.
+func (g *Golden) recordRewritten(path string) {
+	g.rewrittenMu.Lock()
+	g.rewritten = append(g.rewritten, path)
+	g.rewrittenMu.Unlock()
+	if c, ok := g.t.(interface{ Cleanup(func()) }); ok {
+		g.cleanupOnce.Do(func() {
+			c.Cleanup(func() {
+				for _, p := range g.Rewritten() {
+					fmt.Fprintf(os.Stderr, "golden: rewrote %s\n", p)
+				}
+			})
+		})
+	}
+}
+
+// Rewritten returns the fixtures this Golden has rewritten, in order.
+func (g *Golden) Rewritten() []string {
+	g.rewrittenMu.Lock()
+	defer g.rewrittenMu.Unlock()
+	out := make([]string, len(g.rewritten))
+	copy(out, g.rewritten)
+	return out
+}
+
+// renderedVersions reports the focus and lens versions available to this
+// binary, for the fixture's rendered metadata block.
+func renderedVersions() *RenderedVersions {
+	r := &RenderedVersions{Focus: "dev", Lens: "unknown"}
+	if info, ok := debug.ReadBuildInfo(); ok && info != nil {
+		if strings.HasSuffix(info.Main.Path, "/stellar-focus") && info.Main.Version != "" && info.Main.Version != "(devel)" {
+			r.Focus = info.Main.Version
+		}
+		for _, dep := range info.Deps {
+			if strings.Contains(dep.Path, "stellar-xdr-lens") && dep.Version != "" {
+				r.Lens = dep.Version
+			}
+		}
+	}
+	return r
 }
 
 // Case is one entry of a table-driven golden test.
@@ -926,6 +991,7 @@ func Build(v focus.Value, typeName, description string, provenance *Provenance) 
 		Description: description,
 		XDR:         b64,
 		Captured:    provenance,
+		Rendered:    renderedVersions(),
 	}
 
 	// The decoded section is lens's own JSON, so it matches what
@@ -976,6 +1042,7 @@ func Refresh(path string) (bool, error) {
 
 	refreshed := *fixture
 	refreshed.Decoded = decoded
+	refreshed.Rendered = renderedVersions()
 
 	serializer, err := SerializerFor(format)
 	if err != nil {

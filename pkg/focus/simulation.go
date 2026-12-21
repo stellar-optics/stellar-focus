@@ -15,6 +15,10 @@ import (
 // footprint collisions (ReadWrite or WriteWrite) that would prevent concurrent execution in the same ledger.
 func AssertNoFootprintConflicts(t TB, txs []xdr.TransactionEnvelope) bool {
 	t.Helper()
+	if len(txs) == 0 {
+		t.Errorf("AssertNoFootprintConflicts: no transactions to check")
+		return false
+	}
 	conflicts := simulate.DetectFootprintConflicts(txs)
 	if len(conflicts) == 0 {
 		return true

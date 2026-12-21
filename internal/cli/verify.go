@@ -141,8 +141,8 @@ func newVerifyCmd(cfg *config, stdout, stderr io.Writer) *cobra.Command {
 		Long: `Re-fetch each fixture from the network and report any that no longer match.
 
 Only fixtures carrying capture provenance can be checked; hand-written ones,
-and ones captured with --sanitize, are skipped and reported as such rather
-than silently passing.
+and ones captured with --sanitize are skipped and reported as such rather
+than silently passing. Fixtures must have valid provenance (network, ledger, and transaction hash) to be re-fetched from the archive or history.
 
 Paths may be files, directories or patterns. A directory is searched all the
 way down, so fixtures kept in subdirectories are checked too; a pattern is
@@ -511,6 +511,19 @@ func checkFixture(
 		if res.TTLChange != nil {
 			ch.item.TTLChange = res.TTLChange.String()
 			ch.line = fmt.Sprintf("%-40s DRIFTED %s\n", path, ch.item.TTLChange)
+		}
+		if f.Captured != nil && f.Captured.Protocol != 0 {
+			if ps, ok := src.(capture.ProtocolSource); ok && f.Captured.Ledger > 0 {
+				if current, perr := ps.Protocol(cmd.Context(), f.Captured.Ledger); perr == nil && current != 0 && current != f.Captured.Protocol {
+					note := fmt.Sprintf("protocol changed %d -> %d since capture", f.Captured.Protocol, current)
+					if ch.item.TTLChange != "" {
+						ch.line = fmt.Sprintf("%-40s DRIFTED %s; %s\n", path, ch.item.TTLChange, note)
+					} else {
+						ch.line = fmt.Sprintf("%-40s DRIFTED %s\n", path, note)
+					}
+					ch.item.Error = note
+				}
+			}
 		}
 		ch.target = stderr
 		ch.counted = true

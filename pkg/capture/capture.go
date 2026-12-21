@@ -109,9 +109,10 @@ type Record struct {
 	Type string
 	// XDR is the base64 payload.
 	XDR string
-	// Ledger and TxHash locate the item on the chain.
-	Ledger uint32
-	TxHash string
+	// Ledger, Protocol and TxHash locate the item on the chain.
+	Ledger   uint32
+	Protocol uint32
+	TxHash   string
 	// Description is a human note recorded in the fixture.
 	Description string
 	// Anonymized marks XDR whose public account addresses were replaced.
@@ -150,6 +151,43 @@ type Source interface {
 	Transaction(ctx context.Context, hash string) ([]Record, error)
 	// LedgerEntry fetches a ledger entry by its base64 LedgerKey.
 	LedgerEntry(ctx context.Context, key string) ([]Record, error)
+}
+
+// LedgerEntriesSource is an optional interface for sources that can fetch
+// many ledger entries in batched RPC requests. Missing keys map to a nil slice
+// so callers keep per-key not-found semantics.
+type LedgerEntriesSource interface {
+	LedgerEntries(ctx context.Context, keys []string) (map[string][]Record, error)
+}
+
+// ProtocolSource optionally reports the protocol version a ledger closed
+// under, so capture can record it in fixture provenance.
+type ProtocolSource interface {
+	Protocol(ctx context.Context, ledger uint32) (uint32, error)
+}
+
+// FetchLedgerEntries fetches keys in batched requests when the source supports
+// batching, and falls back to one LedgerEntry call per key otherwise. Missing
+// keys map to nil.
+func FetchLedgerEntries(ctx context.Context, src interface {
+	LedgerEntry(context.Context, string) ([]Record, error)
+}, keys []string) (map[string][]Record, error) {
+	if batched, ok := src.(LedgerEntriesSource); ok {
+		return batched.LedgerEntries(ctx, keys)
+	}
+	out := make(map[string][]Record, len(keys))
+	for _, key := range keys {
+		records, err := src.LedgerEntry(ctx, key)
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				out[key] = nil
+				continue
+			}
+			return nil, err
+		}
+		out[key] = records
+	}
+	return out, nil
 }
 
 // NetworkPassphraseSource optionally exposes the passphrase reported by the
@@ -493,8 +531,21 @@ func WithOptions(ctx context.Context, src Source, records []Record, now time.Tim
 	}
 	recordedEndpoint := recordedEndpoint(src.Endpoint(), opts.KeepEndpoint)
 	for _, r := range records {
+		protocol := r.Protocol
+		if protocol == 0 {
+			if ps, ok := src.(ProtocolSource); ok && r.Ledger > 0 {
+				if p, err := ps.Protocol(ctx, r.Ledger); err == nil {
+					protocol = p
+				}
+			}
+		}
 		provenance := golden.NewProvenance(NormalizeNetwork(src.Network()), recordedEndpoint, r.Ledger, r.TxHash, now)
 		provenance.NetworkPassphrase = passphrase
+		provenance.Protocol = protocol
+		provenance.Anonymized = r.Anonymized
+		provenance.Sanitized = r.Sanitized
+		provenance.NetworkPassphrase = passphrase
+		provenance.Protocol = protocol
 		provenance.Anonymized = r.Anonymized
 		provenance.SignaturesMasked = r.SignaturesMasked
 		provenance.LedgerKey = r.LedgerKey
