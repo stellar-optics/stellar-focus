@@ -148,6 +148,10 @@ func matchesRuleOrAncestor(matcher *regexp.Regexp, rel string) bool {
 // leading "/", is matched from the directory the file sits in.
 func compileIgnorePattern(pattern string) (*regexp.Regexp, error) {
 	rule := strings.TrimSuffix(strings.TrimSpace(pattern), "/")
+	// Rules match slash-separated paths, so a rule written on Windows with
+	// backslashes has to be read the same way it would be on any other
+	// platform.
+	rule = strings.ReplaceAll(rule, "\\", "/")
 	anchored := strings.HasPrefix(rule, "/")
 	rule = strings.TrimPrefix(rule, "/")
 

@@ -28,11 +28,16 @@ import (
 // A balance change is observed in an account entry for the native asset and in
 // a trustline entry for anything else; an asset the account has no trustline
 // for has a delta of zero.
-func AssertBalanceChanged(t TB, meta Value, account Value, asset Value, delta int64) bool {
+//
+// meta may be a TransactionMeta, a TransactionResultMeta or a
+// TransactionResultMetaV1. A result meta carries the fee-phase changes too,
+// which are included by default so the delta is the XLM that actually moved;
+// pass focus.ExcludeFees to count only the operations.
+func AssertBalanceChanged(t TB, meta Value, account Value, asset Value, delta int64, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertBalanceChanged"
 
-	changes, ok := ledgerChanges(t, assertion, meta)
+	changes, ok := ledgerChangesWith(t, assertion, meta, opts...)
 	if !ok {
 		return false
 	}
@@ -75,11 +80,14 @@ func AssertBalanceChanged(t TB, meta Value, account Value, asset Value, delta in
 // stroops is bounded by [-100000200, -99999800] for the sender. A zero bound
 // is an ordinary bound, not an unchecked side — a delta of zero passes only
 // when it falls within [minDelta, maxDelta].
-func AssertBalanceChangeRange(t TB, meta, account, asset Value, minDelta, maxDelta int64) bool {
+//
+// It accepts a TransactionResultMeta and its fee-phase changes in the same
+// way AssertBalanceChanged does.
+func AssertBalanceChangeRange(t TB, meta, account, asset Value, minDelta, maxDelta int64, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertBalanceChangeRange"
 
-	changes, ok := ledgerChanges(t, assertion, meta)
+	changes, ok := ledgerChangesWith(t, assertion, meta, opts...)
 	if !ok {
 		return false
 	}

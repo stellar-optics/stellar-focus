@@ -1,6 +1,7 @@
 package focus
 
 import (
+	"bytes"
 	"container/list"
 	"crypto/sha256"
 	"encoding/base64"
@@ -125,6 +126,10 @@ type ledgerChange struct {
 	// kind is the protocol change type: created, updated, removed, state or
 	// restored.
 	kind xdr.LedgerEntryChangeType
+	// phase names which part of the transaction produced the change. A plain
+	// TransactionMeta has only apply-phase changes; a TransactionResultMeta
+	// also carries the fee-phase changes a balance assertion has to count.
+	phase changePhase
 	// entryType is the kind of ledger entry that changed.
 	entryType xdr.LedgerEntryType
 	// keyID is the canonical identity of the changed entry, derived from the
@@ -416,10 +421,11 @@ func AssertNoEntriesRestored(t TB, meta Value) bool {
 	}
 
 	owners := buildTTLKeyOwners(changes)
+	showPhase := changesSpanPhases(changes)
 	var b strings.Builder
 	fmt.Fprintf(&b, "restored entries present (%d):\n", len(restored))
 	for i, c := range restored {
-		fmt.Fprintf(&b, "  [%d] %s", i, formatChangeLabel(c, owners))
+		fmt.Fprintf(&b, "  [%d] %s%s", i, phaseColumn(showPhase, c.phase), formatChangeLabel(c, owners))
 		if c.detail != "" {
 			fmt.Fprintf(&b, " — %s", c.detail)
 		}
@@ -512,29 +518,190 @@ func changeVerb(kind xdr.LedgerEntryChangeType) string {
 	}
 }
 
-// ledgerChanges decodes a transaction meta and returns every ledger entry
-// change it carries, in the order the protocol applied them.
+// changePhase names the part of a transaction that produced a ledger change.
+//
+// The protocol applies a transaction in phases: the fee is charged before the
+// operations run, the operations apply, and a Soroban refund is processed
+// afterwards. A plain TransactionMeta records only the apply phase, while a
+// TransactionResultMeta also records the fee phases — which is exactly where
+// the XLM a transaction was charged shows up.
+type changePhase int
+
+const (
+	// phaseApply is a change produced by the transaction's operations.
+	phaseApply changePhase = iota
+	// phaseFee is a change produced by charging the inclusion fee.
+	phaseFee
+	// phasePostApplyFee is a change produced by a post-apply fee adjustment,
+	// such as a Soroban refundable resource fee refund.
+	phasePostApplyFee
+)
+
+// String names a phase for a failure listing.
+func (p changePhase) String() string {
+	switch p {
+	case phaseFee:
+		return "fee"
+	case phasePostApplyFee:
+		return "post-fee"
+	default:
+		return "apply"
+	}
+}
+
+// ledgerChanges decodes a meta and returns every ledger entry change it
+// carries, in the order the protocol applied them, with fees included.
 func ledgerChanges(t TB, assertion string, meta Value) ([]ledgerChange, bool) {
 	t.Helper()
+	return ledgerChangesWith(t, assertion, meta)
+}
 
-	decoded, ok := resolve(t, assertion, "", meta, "TransactionMeta")
-	if !ok {
+// ledgerChangesWith decodes a meta and returns every ledger entry change it
+// carries.
+//
+// It accepts a TransactionMeta, a TransactionResultMeta or a
+// TransactionResultMetaV1, in any of the forms a Value takes. A result meta
+// also carries the fee-phase changes, which are included by default; pass
+// ExcludeFees to look at the apply phase alone.
+func ledgerChangesWith(t TB, assertion string, meta Value, opts ...Option) ([]ledgerChange, bool) {
+	t.Helper()
+
+	c := newConfig(opts...)
+
+	var (
+		decoded *decodedMeta
+		err     error
+	)
+	if !guard(t, assertion, func() { decoded, err = decodeMeta(meta) }) {
 		return nil, false
 	}
-	m, ok := decoded.Raw.(*xdr.TransactionMeta)
-	if !ok {
-		t.Errorf("%s: value is a %s, want a TransactionMeta; ledger changes live in transaction meta",
-			assertion, decoded.Type)
+	if err != nil {
+		t.Errorf("%s: meta could not be read: %v", assertion, err)
 		return nil, false
 	}
 
 	var out []ledgerChange
 	if !guard(t, assertion, func() {
-		out = sanitiseChanges(metaChanges(m))
+		out = decoded.changes(c)
 	}) {
 		return nil, false
 	}
 	return out, true
+}
+
+// decodedMeta is a meta argument reduced to the form its changes come from.
+type decodedMeta struct {
+	// transaction is set for a plain TransactionMeta.
+	transaction *xdr.TransactionMeta
+	// resultV0 is set for a TransactionResultMeta.
+	resultV0 *xdr.TransactionResultMeta
+	// resultV1 is set for a TransactionResultMetaV1.
+	resultV1 *xdr.TransactionResultMetaV1
+}
+
+// decodeMeta accepts a meta in every form a test holds one in.
+func decodeMeta(v Value) (*decodedMeta, error) {
+	switch val := v.(type) {
+	case xdr.TransactionMeta:
+		return &decodedMeta{transaction: &val}, nil
+	case *xdr.TransactionMeta:
+		if val == nil {
+			return nil, fmt.Errorf("value is a nil *xdr.TransactionMeta")
+		}
+		return &decodedMeta{transaction: val}, nil
+	case xdr.TransactionResultMeta:
+		return &decodedMeta{resultV0: &val}, nil
+	case *xdr.TransactionResultMeta:
+		if val == nil {
+			return nil, fmt.Errorf("value is a nil *xdr.TransactionResultMeta")
+		}
+		return &decodedMeta{resultV0: val}, nil
+	case xdr.TransactionResultMetaV1:
+		return &decodedMeta{resultV1: &val}, nil
+	case *xdr.TransactionResultMetaV1:
+		if val == nil {
+			return nil, fmt.Errorf("value is a nil *xdr.TransactionResultMetaV1")
+		}
+		return &decodedMeta{resultV1: val}, nil
+	case lens.Value:
+		return decodeMeta(&val)
+	case *lens.Value:
+		if val == nil {
+			return nil, fmt.Errorf("value is a nil *lens.Value")
+		}
+		if val.Type != "TransactionMeta" {
+			return nil, fmt.Errorf(
+				"value is a %s, want a TransactionMeta, a TransactionResultMeta or a "+
+					"TransactionResultMetaV1", val.Type)
+		}
+		m, ok := val.Raw.(*xdr.TransactionMeta)
+		if !ok {
+			return nil, fmt.Errorf("decoded %s value does not hold a TransactionMeta", val.Type)
+		}
+		return &decodedMeta{transaction: m}, nil
+	}
+
+	raw, err := rawXDRBytes(v)
+	if err != nil {
+		return nil, err
+	}
+
+	// A TransactionResultMetaV1 shares a prefix with the V0 form, and the XDR
+	// decoder does not reject trailing bytes, so the V1 form is tried first and
+	// every candidate has to consume the whole input.
+	var resultV1 xdr.TransactionResultMetaV1
+	if decodesExactly(raw, &resultV1) {
+		return &decodedMeta{resultV1: &resultV1}, nil
+	}
+	var resultV0 xdr.TransactionResultMeta
+	if decodesExactly(raw, &resultV0) {
+		return &decodedMeta{resultV0: &resultV0}, nil
+	}
+	var txMeta xdr.TransactionMeta
+	if decodesExactly(raw, &txMeta) {
+		return &decodedMeta{transaction: &txMeta}, nil
+	}
+	return nil, fmt.Errorf(
+		"value is not a valid TransactionMeta, TransactionResultMeta or TransactionResultMetaV1; " +
+			"pass one of those as base64 XDR, raw bytes or the xdr value")
+}
+
+// decodesExactly reports whether raw is exactly one encoded value, with no
+// trailing bytes left over.
+func decodesExactly[T interface {
+	UnmarshalBinary([]byte) error
+	MarshalBinary() ([]byte, error)
+}](raw []byte, out T) bool {
+	if err := out.UnmarshalBinary(raw); err != nil {
+		return false
+	}
+	encoded, err := out.MarshalBinary()
+	return err == nil && bytes.Equal(encoded, raw)
+}
+
+// changes returns the meta's ledger changes in protocol order.
+func (d *decodedMeta) changes(c *config) []ledgerChange {
+	switch {
+	case d.resultV1 != nil:
+		var out []ledgerChange
+		if c.feesIncluded(true) {
+			out = append(out, sanitiseChangesWithPhase(d.resultV1.FeeProcessing, phaseFee)...)
+		}
+		out = append(out, sanitiseChangesWithPhase(metaChanges(&d.resultV1.TxApplyProcessing), phaseApply)...)
+		if c.feesIncluded(true) {
+			out = append(out, sanitiseChangesWithPhase(d.resultV1.PostTxApplyFeeProcessing, phasePostApplyFee)...)
+		}
+		return out
+	case d.resultV0 != nil:
+		var out []ledgerChange
+		if c.feesIncluded(true) {
+			out = append(out, sanitiseChangesWithPhase(d.resultV0.FeeProcessing, phaseFee)...)
+		}
+		out = append(out, sanitiseChangesWithPhase(metaChanges(&d.resultV0.TxApplyProcessing), phaseApply)...)
+		return out
+	default:
+		return sanitiseChangesWithPhase(metaChanges(d.transaction), phaseApply)
+	}
 }
 
 // metaChanges flattens the ledger entry changes of every meta version, in
@@ -583,17 +750,18 @@ func metaChanges(m *xdr.TransactionMeta) []xdr.LedgerEntryChange {
 	return out
 }
 
-// sanitiseChanges converts raw changes into the form the assertions read.
-// Changes whose key cannot be established are skipped rather than failing the
-// whole assertion, since a single unknown arm should not hide the changes that
-// are understandable.
-func sanitiseChanges(raw []xdr.LedgerEntryChange) []ledgerChange {
+// sanitiseChangesWithPhase converts raw changes into the form the assertions
+// read, tagging each with the phase that produced it. Changes whose key cannot
+// be established are skipped rather than failing the whole assertion, since a
+// single unknown arm should not hide the changes that are understandable.
+func sanitiseChangesWithPhase(raw []xdr.LedgerEntryChange, phase changePhase) []ledgerChange {
 	out := make([]ledgerChange, 0, len(raw))
 	for _, ch := range raw {
 		lc, ok := sanitiseChange(ch)
 		if !ok {
 			continue
 		}
+		lc.phase = phase
 		out = append(out, lc)
 	}
 	return out
@@ -864,11 +1032,13 @@ func describeCreatedVsRestored(changes []ledgerChange) string {
 	}
 
 	owners := buildTTLKeyOwners(changes)
+	showPhase := changesSpanPhases(changes)
 	var b strings.Builder
 	if len(created) > 0 {
 		fmt.Fprintf(&b, "created entries (%d):\n", len(created))
 		for i, c := range created {
-			fmt.Fprintf(&b, "  [%d] %-8s %s", i, "created", formatChangeLabel(c, owners))
+			fmt.Fprintf(&b, "  [%d] %s%-8s %s", i, phaseColumn(showPhase, c.phase), "created",
+				formatChangeLabel(c, owners))
 			if c.detail != "" {
 				fmt.Fprintf(&b, " — %s", c.detail)
 			}
@@ -879,7 +1049,8 @@ func describeCreatedVsRestored(changes []ledgerChange) string {
 	}
 	fmt.Fprintf(&b, "restored entries (%d):\n", len(restored))
 	for i, c := range restored {
-		fmt.Fprintf(&b, "  [%d] %-8s %s", i, "restored", formatChangeLabel(c, owners))
+		fmt.Fprintf(&b, "  [%d] %s%-8s %s", i, phaseColumn(showPhase, c.phase), "restored",
+			formatChangeLabel(c, owners))
 		if c.detail != "" {
 			fmt.Fprintf(&b, " — %s", c.detail)
 		}
@@ -906,16 +1077,37 @@ func describeChanges(changes []ledgerChange) string {
 		return "the transaction meta carries no ledger entry changes"
 	}
 
+	showPhase := changesSpanPhases(changes)
 	var b strings.Builder
 	fmt.Fprintf(&b, "ledger changes present (%d):\n", len(changes))
 	for i, c := range changes {
-		fmt.Fprintf(&b, "  [%d] %-8s %s", i, changeKindLabel(c.kind), c.label)
+		fmt.Fprintf(&b, "  [%d] %s%-8s %s", i, phaseColumn(showPhase, c.phase), changeKindLabel(c.kind), c.label)
 		if c.detail != "" {
 			fmt.Fprintf(&b, " — %s", c.detail)
 		}
 		b.WriteString("\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// changesSpanPhases reports whether a listing holds changes from more than
+// the apply phase, which is when naming the phase on every line is worth the
+// width.
+func changesSpanPhases(changes []ledgerChange) bool {
+	for _, c := range changes {
+		if c.phase != phaseApply {
+			return true
+		}
+	}
+	return false
+}
+
+// phaseColumn renders the phase prefix of a change listing line.
+func phaseColumn(show bool, phase changePhase) string {
+	if !show {
+		return ""
+	}
+	return fmt.Sprintf("%-9s", phase.String())
 }
 
 // describeAccountChanges lists only the changes touching one account, so a
