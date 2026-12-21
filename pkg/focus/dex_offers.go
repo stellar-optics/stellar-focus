@@ -793,7 +793,7 @@ func metaTrades(t TB, assertion string, m *xdr.TransactionMeta) ([]tradeMatch, t
 	t.Helper()
 
 	var changes []ledgerChange
-	if !guard(t, assertion, func() { changes = sanitiseChanges(metaChanges(m)) }) {
+	if !guard(t, assertion, func() { changes = sanitiseChangesWithPhase(metaChanges(m), phaseApply) }) {
 		return nil, tradeSourceMeta, false
 	}
 

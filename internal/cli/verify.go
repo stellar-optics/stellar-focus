@@ -165,7 +165,9 @@ every commit, so a run can be narrowed:
 
   --since <duration|RFC3339>   only check fixtures captured after a threshold
   --filter <pattern>           only check fixtures matching a glob or a
-                               metadata selector such as network:testnet
+                               metadata selector such as network:testnet.
+                               A glob may use / or \ as its separator on any
+                               platform, and ** reaches across directories
   --drifted-only               only re-check fixtures that previously drifted
                                or could not be checked
   --include-local              also verify fixtures captured from a local

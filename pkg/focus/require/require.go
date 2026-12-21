@@ -703,16 +703,18 @@ func LedgerEntryState(t focus.TB, meta, key focus.Value, wantState focus.EntrySt
 }
 
 // BalanceChanged is focus.AssertBalanceChanged, stopping the test on failure.
-func BalanceChanged(t focus.TB, meta, account, asset focus.Value, delta int64) {
+func BalanceChanged(t focus.TB, meta, account, asset focus.Value, delta int64, opts ...focus.Option) {
 	t.Helper()
-	focus.AssertBalanceChanged(fatal(t), meta, account, asset, delta)
+	focus.AssertBalanceChanged(fatal(t), meta, account, asset, delta, opts...)
 }
 
 // BalanceChangeRange is focus.AssertBalanceChangeRange, stopping the test on
 // failure.
-func BalanceChangeRange(t focus.TB, meta, account, asset focus.Value, minDelta, maxDelta int64) {
+func BalanceChangeRange(
+	t focus.TB, meta, account, asset focus.Value, minDelta, maxDelta int64, opts ...focus.Option,
+) {
 	t.Helper()
-	focus.AssertBalanceChangeRange(fatal(t), meta, account, asset, minDelta, maxDelta)
+	focus.AssertBalanceChangeRange(fatal(t), meta, account, asset, minDelta, maxDelta, opts...)
 }
 
 // TrustlineModified is focus.AssertTrustlineModified, stopping the test on
@@ -1182,4 +1184,49 @@ func NoRestoreRequired(t focus.TB, sim focus.Value) {
 func SimulatedWrites(t focus.TB, sim focus.Value, keys ...focus.Value) {
 	t.Helper()
 	focus.AssertSimulatedWrites(fatal(t), sim, keys...)
+}
+
+// EvictedKeys is focus.AssertEvictedKeys, stopping the test on failure.
+func EvictedKeys(t focus.TB, lcm focus.Value, want ...focus.Value) {
+	t.Helper()
+	focus.AssertEvictedKeys(fatal(t), lcm, want...)
+}
+
+// KeyEvicted is focus.AssertKeyEvicted, stopping the test on failure.
+func KeyEvicted(t focus.TB, lcm, key focus.Value) {
+	t.Helper()
+	focus.AssertKeyEvicted(fatal(t), lcm, key)
+}
+
+// LiveSorobanStateSize is focus.AssertLiveSorobanStateSize, stopping the test
+// on failure.
+func LiveSorobanStateSize(t focus.TB, lcm focus.Value, minimum, maximum uint64) {
+	t.Helper()
+	focus.AssertLiveSorobanStateSize(fatal(t), lcm, minimum, maximum)
+}
+
+// TransactionInLedger is focus.AssertTransactionInLedger, stopping the test on
+// failure.
+func TransactionInLedger(t focus.TB, lcm, txHash focus.Value) {
+	t.Helper()
+	focus.AssertTransactionInLedger(fatal(t), lcm, txHash)
+}
+
+// UpgradeApplied is focus.AssertUpgradeApplied, stopping the test on failure.
+func UpgradeApplied(t focus.TB, lcm, upgradeType focus.Value) {
+	t.Helper()
+	focus.AssertUpgradeApplied(fatal(t), lcm, upgradeType)
+}
+
+// ArchivedEntries is focus.AssertArchivedEntries, stopping the test on failure.
+func ArchivedEntries(t focus.TB, envelope focus.Value, wantKeys ...focus.Value) {
+	t.Helper()
+	focus.AssertArchivedEntries(fatal(t), envelope, wantKeys...)
+}
+
+// NoArchivedEntries is focus.AssertNoArchivedEntries, stopping the test on
+// failure.
+func NoArchivedEntries(t focus.TB, envelope focus.Value) {
+	t.Helper()
+	focus.AssertNoArchivedEntries(fatal(t), envelope)
 }

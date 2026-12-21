@@ -335,7 +335,8 @@ func (c *config) bindVerifyFlags(cmd *cobra.Command) {
 	flags.String(keySince, "",
 		"only check fixtures captured after this duration (48h) or timestamp (2026-10-01T00:00:00Z)")
 	flags.String(keyFilter, "",
-		"only check fixtures whose filename matches this glob, or whose metadata matches key:value")
+		"only check fixtures whose filename matches this glob, or whose metadata matches key:value; "+
+			"path separators may be / or \\ and ** reaches across directories")
 	flags.Bool(keyDriftedOnly, false,
 		"only re-check fixtures that previously drifted or could not be checked")
 	flags.Bool(keyIncludeLocal, false,

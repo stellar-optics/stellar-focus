@@ -53,6 +53,39 @@ type config struct {
 	// AssertSorobanAuthSignaturesValid not to fail an entry whose
 	// SignatureExpirationLedger has already passed.
 	skipSorobanAuthExpiration bool
+	// includeFees overrides whether fee-phase ledger changes are counted for a
+	// TransactionResultMeta input. Nil means the default, which is to include
+	// them.
+	includeFees *bool
+}
+
+// feesIncluded reports whether fee-phase changes should be read from a meta.
+func (c *config) feesIncluded(resultMeta bool) bool {
+	if !resultMeta {
+		return false
+	}
+	if c.includeFees == nil {
+		return true
+	}
+	return *c.includeFees
+}
+
+// IncludeFees includes the fee-phase ledger changes a TransactionResultMeta
+// records.
+func IncludeFees() Option {
+	return func(c *config) {
+		include := true
+		c.includeFees = &include
+	}
+}
+
+// ExcludeFees ignores the fee-phase ledger changes a TransactionResultMeta
+// records, leaving only the apply phase.
+func ExcludeFees() Option {
+	return func(c *config) {
+		include := false
+		c.includeFees = &include
+	}
 }
 
 type normalizer struct {
