@@ -138,7 +138,7 @@ func runAssert(cmd *cobra.Command, args []string, opts assertOptions) error {
 
 	decoded, err := readInput(payload, "TransactionEnvelope")
 	if err != nil {
-		return fmt.Errorf("reading the transaction: %w", err)
+		return fmt.Errorf("reading the transaction: not a valid TransactionEnvelope: %w", err)
 	}
 	summary, err := lens.Explain(decoded)
 	if err != nil {

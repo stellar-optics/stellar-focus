@@ -191,6 +191,11 @@ func decodeString(payload, typeName string) (*lens.Value, error) {
 		decoded, err = lens.Decode(payload)
 	}
 	if err != nil {
+		if typeName != "" && !strings.Contains(err.Error(), "is not a valid "+typeName) {
+			// Name the type the assertion wanted in focus's own words, so the
+			// message does not change shape with lens's error wording.
+			return nil, fmt.Errorf("value is not a valid %s: %w", typeName, err)
+		}
 		return nil, err
 	}
 	return decoded, nil

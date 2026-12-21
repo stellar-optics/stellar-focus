@@ -296,6 +296,10 @@ func NormalizeAddress(mapping map[string]string) Option {
 			"**.Account",
 			"**.AccountId",
 			"**.ContractID",
+			// An ScAddress is rendered as its strkey where it stands, so a
+			// contract address is matched at the field that holds it.
+			"**.ContractAddress",
+			"**.Address",
 		} {
 			NormalizePath(pattern, normalize)(c)
 		}

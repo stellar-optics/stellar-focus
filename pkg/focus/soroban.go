@@ -413,7 +413,7 @@ func assertReturnValue(t TB, assertion string, meta Value, want Value, function 
 		only, ok := index.onlyFunction()
 		if !ok {
 			t.Errorf("%s: the contract specification declares %d function(s), so the one to check "+
-				"must be named", assertion, len(index.functions))
+				"must be named", assertion, index.functionCount())
 			return false
 		}
 		name = only
