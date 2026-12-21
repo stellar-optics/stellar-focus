@@ -630,22 +630,9 @@ func Verify(ctx context.Context, src Source, path string, f *golden.Fixture) Ver
 			"no capture provenance, so there is nothing to re-fetch (was this fixture written by hand?)")
 		return result
 	}
-	if f.Captured.NetworkPassphrase != "" {
-		passphrase, err := resolvePassphrase(ctx, src)
-		if err != nil {
-			result.Err = err
-			return result
-		}
-		if passphrase == "" {
-			result.Err = fmt.Errorf("capture source cannot verify the fixture network passphrase " +
-				"(give the passphrase explicitly with --passphrase)")
-			return result
-		}
-		if passphrase != f.Captured.NetworkPassphrase {
-			result.Err = fmt.Errorf("network passphrase mismatch: fixture is bound to %q, source reports %q",
-				f.Captured.NetworkPassphrase, passphrase)
-			return result
-		}
+	if err := checkFixturePassphrase(ctx, src, f); err != nil {
+		result.Err = err
+		return result
 	}
 
 	records, err := FetchTransaction(ctx, src, f.Captured.TxHash, f.Captured.Ledger)

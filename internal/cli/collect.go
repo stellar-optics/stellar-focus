@@ -29,7 +29,8 @@ import (
 // The library can store a fixture in three formats, so all three are
 // recognised here: a verify run should not skip a fixture because it was
 // written in YAML rather than JSON. The .yml spelling is accepted too,
-// because the package reads it as YAML.
+// because the package reads it as YAML. A gzipped or zstd-compressed fixture
+// is recognised by the name beneath its .gz or .zst, as golden.Load reads it.
 var fixtureSuffixes = []string{
 	golden.JSON.DefaultSuffix(),
 	golden.YAML.DefaultSuffix(),
@@ -181,6 +182,7 @@ func fixtureFiles(paths []string) []string {
 
 // isFixtureName reports whether a file name is one of the fixture names.
 func isFixtureName(name string) bool {
+	name = golden.TrimCompressionSuffix(name)
 	for _, suffix := range fixtureSuffixes {
 		if strings.HasSuffix(name, suffix) {
 			return true

@@ -1,10 +1,62 @@
 # Multi-transaction capture bundles
 
 A capture bundle groups the fixtures returned for several transactions in
-their requested order. The current library API is in
-[`pkg/capture/bundle.go`](../../pkg/capture/bundle.go). It can capture and
-verify members through a `capture.Source`, but the current `focus` CLI does
-not have a `focus capture bundle` subcommand.
+their requested order. The CLI captures and verifies bundles with
+`focus bundle capture` and `focus bundle verify`; the library API underneath
+is in [`pkg/capture/bundle.go`](../../pkg/capture/bundle.go).
+
+## Capture and verify from the command line
+
+```sh
+# Capture a setup transaction and the payment that depends on it.
+focus bundle capture account-flow <setup-hash> <payment-hash> \
+    --out testdata/account-flow --description "setup followed by payment"
+
+# Read the hashes from a file: one per line, "#" comments, "-" for stdin.
+focus bundle capture swaps --from-file swaps.txt --out testdata/swaps --network mainnet
+
+# Capture offline from XDR dumps (<hash>.envelope.xdr, <hash>.result.xdr, ...).
+focus bundle capture offline <hash> --file-source captures/ --out testdata/offline
+```
+
+The capture is all-or-nothing. Every transaction is fetched before any file
+is written, so a hash that is not on the network, or an endpoint that fails
+halfway, leaves `--out` exactly as it was. The manifest
+(`<name>.bundle.json`) is written last. A name that is already there is
+refused unless you pass `--force`.
+
+A long bundle is checkpointed as it is fetched, under `.focus/`. If a capture
+is interrupted, run the same command again with `--resume`. Transactions
+already fetched are read back from the checkpoint rather than fetched again,
+and the capture stays all-or-nothing:
+
+```sh
+focus bundle capture swaps --from-file swaps.txt --out testdata/swaps --resume
+# resuming: 37 of 50 transaction(s) already fetched
+```
+
+Without `--resume`, an old checkpoint is discarded. The checkpoint is removed
+once the bundle is written.
+
+`focus bundle verify` re-checks every member of one or more manifests. A
+directory stands for every `*.bundle.json` beneath it:
+
+```sh
+focus bundle verify testdata/account-flow/account-flow.bundle.json
+focus bundle verify testdata/ --format junit --output bundles.xml
+focus bundle verify testdata/offline/offline.bundle.json --file-source captures/
+```
+
+It shares `focus verify`'s output formats (`text`, `json`, `junit`, `tap`,
+with `--output`) and exit codes. It exits 0 when every member matches,
+2 when one has drifted, and 1 when one could not be checked. A member the
+manifest lists but whose fixture is missing, or whose fixture records a
+different transaction from the manifest, is reported as an error.
+
+`focus verify <dir>` also recognises bundles. Every member present is checked
+as a fixture like any other, and every manifest beneath the directory is read,
+so a member it lists that is missing fails the run. To check a bundle on its
+own, with its member order, use `focus bundle verify`.
 
 ## Manifest format
 
@@ -83,9 +135,14 @@ transactional filesystem operation. Reusing an existing prefix is rejected
 unless `BundleRequest.Force` is true; a distinct prefix keeps captures
 alongside one another.
 
-The existing CLI supports `focus capture tx --batch hashes.txt` for batch
-capture, but a failed transaction is reported while the batch carries on.
-That command is not an all-or-nothing substitute for `GatherBundle`.
+Set `BundleRequest.Checkpoint` to a file path to make the fetch phase
+resumable: each fetched transaction is recorded there, a later call with the
+same path reads it back, and the file is removed once the bundle is written.
+`capture.BundleCheckpointPath(prefix, hashes)` is the path the CLI uses.
+
+`focus capture tx --batch hashes.txt` also captures many transactions, but a
+failed transaction is reported while the batch carries on and there is no
+manifest. Use `focus bundle capture` when the set belongs together.
 
 ## Verify members in CI
 
@@ -111,9 +168,6 @@ for _, result := range results {
 }
 ```
 
-Use the same source network and passphrase as the captured fixtures. The
-standard `focus verify` command checks fixture paths against their provenance,
-but currently does not load a bundle manifest or validate that its member set
-is complete. A CI job that needs bundle-level checks should load the manifest
-and call `VerifyBundle` (or otherwise check its member list) in addition to
-verifying individual fixtures.
+Use the same source network and passphrase as the captured fixtures. From the
+command line, `focus bundle verify` does all of this and also checks that each
+member's fixture records the transaction the manifest lists.

@@ -78,6 +78,8 @@ const (
 	keyFilter       = "filter"
 	keyDriftedOnly  = "drifted-only"
 	keyIncludeLocal = "include-local"
+	keyUpdate       = "update"
+	keyUpdateDryRun = "update-dry-run"
 	keyVerifyCache  = "verify-cache"
 	keyMinOps       = "min-ops"
 	keyOnlySoroban  = "only-soroban"
@@ -328,6 +330,13 @@ func (c *config) bindVerifyFlags(cmd *cobra.Command) {
 	c.bind(flags, keyFilter)
 	c.bind(flags, keyDriftedOnly)
 	c.bind(flags, keyIncludeLocal)
+
+	flags.Bool(keyUpdate, false,
+		"re-capture each drifted fixture from its provenance and rewrite it")
+	flags.Bool("dry-run", false,
+		"with --update, show what would be rewritten without writing anything")
+	c.bind(flags, keyUpdate)
+	c.bindAs(flags, keyUpdateDryRun, "dry-run")
 }
 
 // bindBatchFlags declares the flags a batch capture accepts.
@@ -600,6 +609,16 @@ func (c *config) filter() string {
 // that previously drifted or could not be checked.
 func (c *config) driftedOnly() bool {
 	return c.v.GetBool(keyDriftedOnly)
+}
+
+// update reports whether a verify run should re-capture drifted fixtures.
+func (c *config) update() bool {
+	return c.v.GetBool(keyUpdate)
+}
+
+// updateDryRun reports whether --update should only show what it would do.
+func (c *config) updateDryRun() bool {
+	return c.v.GetBool(keyUpdateDryRun)
 }
 
 // verifyCachePath is where the verify command keeps what its last run found.

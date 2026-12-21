@@ -125,6 +125,48 @@ func TestTransactionVariants(t *testing.T) {
 
 ---
 
+## Using a Fixture as an Assertion Input: `golden.Value`
+
+A captured fixture is also the input to an assertion. `golden.Value` loads it
+and returns the payload, so no project needs its own loader:
+
+```go
+func TestRestoreEmitsEvent(t *testing.T) {
+    meta := golden.Value(t, "testdata/restore.meta.golden.json")
+    focus.AssertEventEmitted(t, meta, focus.Event{Topics: []any{"restore"}})
+}
+```
+
+It reads every fixture format — JSON, YAML, text, TOML, compact — plain or
+`.gz`/`.zst` compressed. The payload is decoded as the type the fixture
+records and returned as a `*lens.Value`, so an assertion never has to guess
+the type of a short or ambiguous payload. A missing file, or an XDR that does
+not decode as its recorded type, fails the test with `t.Fatalf` naming the
+path.
+
+For a table test over a directory, `golden.Fixtures` returns every matching
+fixture keyed by its name (its path relative to the directory, without
+suffixes):
+
+```go
+func TestEveryResultSucceeded(t *testing.T) {
+    for name, result := range golden.Fixtures(t, "testdata", "*.result.golden.json") {
+        t.Run(name, func(t *testing.T) {
+            focus.AssertSucceeded(t, result)
+        })
+    }
+}
+```
+
+The pattern is matched against the file name with `filepath.Match`; an empty
+pattern matches every fixture. A directory with no match fails the test rather
+than producing a table that checks nothing.
+
+When the code under test wants the fixture itself — its description, its
+provenance, or the SDK type — use `golden.Load` instead.
+
+---
+
 ## Updating Fixtures with `-focus.update`
 
 When your code changes intentionally and golden files need updating, pass `-focus.update`:
