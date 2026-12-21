@@ -39,6 +39,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -1879,6 +1880,12 @@ func plainSafe(s string) bool {
 // isNumber reports whether s is a number in a notation a YAML reader would
 // resolve to one, including the leading-zero, hex and float forms JSON
 // rejects but YAML accepts.
+//
+// Go's strconv parsers reject an underscore that is not strictly between two
+// digits, such as a trailing "0_". A YAML reader's own number resolver is
+// looser about where a digit-separator underscore may sit, so a string like
+// that is still read back as a number rather than the string it was; see
+// yamlNumberLike, which catches that case too.
 func isNumber(s string) bool {
 	if _, err := strconv.ParseFloat(s, 64); err == nil {
 		return true
@@ -1889,8 +1896,31 @@ func isNumber(s string) bool {
 	if _, err := strconv.ParseUint(s, 0, 64); err == nil {
 		return true
 	}
-	return false
+	return yamlNumberLike(s)
 }
+
+// yamlNumberLike reports whether s is built only from the characters a
+// decimal, hex, octal or binary numeral (optionally with digit-separator
+// underscores) can contain, with at least one digit. It is deliberately
+// conservative: it exists to catch strings like "0_" that a YAML reader's
+// number resolver accepts but Go's strconv parsers do not, so a borderline
+// string is quoted rather than risked.
+func yamlNumberLike(s string) bool {
+	if s == "" {
+		return false
+	}
+	body := s
+	if body[0] == '+' || body[0] == '-' {
+		body = body[1:]
+	}
+	return yamlNumberBodyRe.MatchString(body)
+}
+
+// yamlNumberBodyRe matches the digit body of a decimal (with at most one
+// dot), hex, octal or binary numeral, each allowing digit-separator
+// underscores anywhere among its digits, and requiring at least one digit.
+var yamlNumberBodyRe = regexp.MustCompile(
+	`^(?:[0-9][0-9_]*(?:\.[0-9_]*)?|\.[0-9][0-9_]*|0[xX][0-9a-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+)$`)
 
 // quoteText renders s as a JSON string literal.
 func quoteText(s string) string {

@@ -295,6 +295,29 @@ func TestFeeEvents(t *testing.T) {
 
 ---
 
+## Step 8: Verifying Authorization Signatures
+
+`focus.AssertContractAuthValid` (used to build authorization fixtures in earlier steps) checks who authorized a call and what they authorized, but — deliberately — not the signature itself: that needs the network passphrase, which an assertion checking only structure is never handed. `focus.AssertSorobanAuthSignaturesValid` is the assertion that is handed it, and it verifies the cryptography: that the named account's own key signed exactly that nonce, expiration ledger and invocation tree, for that network.
+
+```go
+func TestAuthorizationSignatureValid(t *testing.T) {
+    focus.AssertSorobanAuthSignaturesValid(t, envelope, network.TestNetworkPassphrase, latestLedger)
+}
+```
+
+The `ledger` argument is the ledger a test means to evaluate the transaction at — often the ledger a captured simulation ran against — and is compared against each entry's `SignatureExpirationLedger`. A fixture captured long enough ago that this has since passed is expected, not a bug; pass `focus.WithIgnoreSorobanAuthExpiration()` to verify only the cryptography:
+
+```go
+func TestAuthorizationSignatureValidIgnoringExpiration(t *testing.T) {
+    focus.AssertSorobanAuthSignaturesValid(t, envelope, network.TestNetworkPassphrase, 0,
+        focus.WithIgnoreSorobanAuthExpiration())
+}
+```
+
+The assertion recognizes one signature convention — a `Signature` that is a vector of `{public_key, signature}` maps, the shape the Soroban example and test "account" contracts use. A custom account contract with its own convention is reported as unrecognized rather than guessed at, since what such a contract accepts as proof is up to it, not something an offline assertion can know. An entry naming a contract address, rather than an account, is skipped for the same reason: a contract has no Ed25519 key of its own.
+
+---
+
 ## Using `pkg/focus/require` for Fatal Assertions
 
 Every assertion in `pkg/focus` has an identical mirror in `pkg/focus/require` that calls `t.Fatalf` on failure, stopping execution immediately when a prerequisite step fails:
