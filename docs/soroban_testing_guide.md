@@ -115,6 +115,78 @@ func TestTransferEvent(t *testing.T) {
 - Topics can be strings, symbols, addresses, or wildcards.
 - Any discrepancy reports the exact event index and the mismatched topic or data payload.
 
+### Events in Order, with Others Interleaved
+
+`AssertEventsEqual` pins the whole list. When the test cares that some events
+happened in a given order, but not about unrelated events between them — a
+token contract's own bookkeeping, or a CAP-67 classic event in a V4 meta — use
+`focus.AssertEventsContainInOrder`. It matches the wanted events as a
+subsequence, with the same matcher rules and `EventOption`s:
+
+```go
+focus.AssertEventsContainInOrder(t, meta, []focus.Event{
+    {Topics: []any{"approve"}},
+    {Topics: []any{"transfer", from, to}},
+    {Topics: []any{"burn"}},
+})
+```
+
+A failure says how far matching got and lists the events after the last match:
+
+```text
+AssertEventsContainInOrder: matched 2 of 3 wanted event(s) in order; next wanted (#3): topics["burn"]
+  wanted #1 matched event [1]
+  wanted #2 matched event [3]
+
+  events after the last match (event [3]) (2):
+    [4] CAIRC…DB3V  topics["log"]  data u32(7)
+    [5] CAIRC…DB3V  topics["mint"]  data u32(1)
+```
+
+---
+
+## Step 3b: Pinning Contract Storage Before and After
+
+`focus.AssertContractDataChanged` checks what an invocation did to one storage
+key: the value before and the value after. `nil` before means the key was
+created; `nil` after means it was removed.
+
+```go
+// DataKey::Balance(alice) went from 100 to 40. Go integers take the stored
+// value's width, so 100 compares equal to an i128 holding 100.
+focus.AssertContractDataChanged(t, meta, token, []any{"Balance", alice}, 100, 40)
+
+// A struct value, compared by field name through the contract's spec.
+focus.AssertContractDataChanged(t, meta, vault, "pos",
+    map[string]any{"amount": 10, "owner": alice},
+    map[string]any{"amount": 25, "owner": alice},
+    focus.WithSpec(spec))
+
+// Temporary storage, and a key in instance storage.
+focus.AssertContractDataChanged(t, meta, contract, "nonce", nil, uint64(1),
+    focus.WithDurability(xdr.ContractDataDurabilityTemporary))
+focus.AssertContractDataChanged(t, meta, contract, "Admin", oldAdmin, newAdmin,
+    focus.InInstanceStorage())
+```
+
+A failure shows the actual before and after values, names the struct field that
+differs, and lists the contract's other storage the transaction changed.
+
+### Contract Upgrades
+
+`update_current_contract_wasm` rewrites the contract instance's executable.
+`focus.AssertContractUpgraded` checks the WASM hash moved from one value to
+another (a zero `fromHash` accepts any), and `focus.AssertContractNotUpgraded`
+proves a path that must not upgrade left it alone:
+
+```go
+focus.AssertContractUpgraded(t, adminMeta, contract, oldHash, newHash)
+focus.AssertContractNotUpgraded(t, strangerMeta, contract)
+```
+
+Both hashes are printed in hex on failure, with each WASM's code size when the
+meta carries its ContractCode entry.
+
 ---
 
 ## Step 4: Testing Trapped Calls & Panic Reasons

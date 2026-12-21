@@ -40,6 +40,15 @@ type config struct {
 	// networkPassphrase identifies the Stellar network for offline contract
 	// ID derivation: SACs in CAP-67 asset events, and deployed contracts.
 	networkPassphrase string
+	// durability is the storage a contract data assertion reads; nil means
+	// persistent. See WithDurability.
+	durability *xdr.ContractDataDurability
+	// instanceStorage makes a contract data assertion read the contract
+	// instance's storage map. See InInstanceStorage.
+	instanceStorage bool
+	// spec is a contract's specification, used to name the fields of stored
+	// values. See WithSpec.
+	spec []xdr.ScSpecEntry
 }
 
 type normalizer struct {
@@ -865,8 +874,8 @@ func (c *config) unusedIgnores(changes []lens.Change) []string {
 // is violated or thresholds mismatch, it fails with a detailed diff showing
 // expected vs actual thresholds.
 func AssertAccountThresholds(
-	t TestingT,
-	opOrEntry any,
+	t TB,
+	opOrEntry Value,
 	wantMasterWeight, wantLow, wantMed, wantHigh uint32,
 	opts ...Option,
 ) bool {

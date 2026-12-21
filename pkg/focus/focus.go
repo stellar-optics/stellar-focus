@@ -67,7 +67,11 @@ type TB interface {
 	TempDir() string
 }
 
-// TestingT is an alias for TB for compatibility with standard testing interfaces.
+// TestingT is an alias for TB, kept so code written against it still
+// compiles.
+//
+// Deprecated: use TB, which every assertion's signature now names. TestingT
+// will be removed in the release after next.
 type TestingT = TB
 
 // tbLifecycle is the Cleanup/TempDir half of TB for this package's own

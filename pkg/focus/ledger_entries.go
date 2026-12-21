@@ -149,6 +149,9 @@ type ledgerChange struct {
 	// always names in full, such as a claimable balance, is matched by keyID
 	// instead and needs nothing here.
 	id string
+	// key is the changed entry's LedgerKey, kept so an entry that was
+	// removed — which carries only a key — can still be read by type.
+	key xdr.LedgerKey
 	// entry is the entry value after (or before, for a state change) the
 	// change. It is nil for a removed entry, which carries only a key.
 	entry *xdr.LedgerEntry
@@ -610,6 +613,7 @@ func sanitiseChange(ch xdr.LedgerEntryChange) (ledgerChange, bool) {
 
 	out := ledgerChange{
 		kind:      ch.Type,
+		key:       key,
 		entryType: key.Type,
 		keyID:     id,
 		keyHash:   hash,

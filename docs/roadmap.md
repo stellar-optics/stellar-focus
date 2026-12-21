@@ -39,7 +39,14 @@ Working and tested:
 - Ordered event sequences: `AssertEventsEqual` pins the whole list of contract
   events — the count, the order and each event's payload — and a failure prints
   the event that deviated beside the event that was wanted, with the options
-  that relaxed the comparison named
+  that relaxed the comparison named; `AssertEventsContainInOrder` checks a
+  subsequence instead, so unrelated events between the wanted ones do not fail
+  the test
+- Contract storage transitions: `AssertContractDataChanged` pins one storage
+  key's value before and after a transaction (created, updated or removed;
+  persistent, temporary or instance storage), naming the struct field that
+  differs; `AssertContractUpgraded` and `AssertContractNotUpgraded` check the
+  WASM hash a contract instance runs
 - Soroban resource budgets and the refundable resource fee, read from the
   transaction's `SorobanTransactionData`
 - Typed operation assertions: what a payment pays and to whom, what starting

@@ -66,12 +66,35 @@ each package against the previous release.
   fatal mirrors of the golden table assertions. The parity audit now covers
   `pkg/golden/require` as well as `pkg/focus/require`, which is how the gap was
   found. (#434)
+- `AssertContractDataChanged` pins one contract storage key's value before and
+  after a transaction: created (`before == nil`), updated or removed
+  (`after == nil`), in persistent, temporary (`WithDurability`) or instance
+  storage (`InInstanceStorage`), on V0-V4 metas. `WithSpec` compares a struct
+  by field name. A failure shows the actual values, the field that differs and
+  the contract's other changed storage. (#428)
+- `AssertContractUpgraded` and `AssertContractNotUpgraded` read the contract
+  instance's executable before and after a transaction, so an upgrade through
+  `update_current_contract_wasm` or the absence of one can be asserted.
+  Failures print both WASM hashes in hex, with the code size when the meta
+  carries the code. (#430)
+- `AssertEventsContainInOrder` matches wanted events as an ordered
+  subsequence, so unrelated events between them do not fail the test. (#429)
+- `require` mirrors for all of the above.
 
 ### Changed
 
 - The verify command moved into its own package, `internal/cli`.
 - Golden fixtures compare on XDR while keeping a human-readable decoded
   section for review.
+- Every exported assertion now takes `t focus.TB` first and `focus.Value` for
+  the XDR it checks. `Value` is `any`, so existing calls that pass the SDK type
+  keep compiling; what changes is that base64, raw bytes, pointers and decoded
+  `*lens.Value`s are accepted too. The `require` mirrors changed the same way.
+  (#432)
+
+### Deprecated
+
+- `focus.TestingT`: use `focus.TB`. The alias remains for one release.
 
 ### Fixed
 
