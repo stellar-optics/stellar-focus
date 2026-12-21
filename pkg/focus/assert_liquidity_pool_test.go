@@ -6,9 +6,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // withdrawOp builds a LiquidityPoolWithdrawOp operation for pool id of 70
@@ -35,7 +35,7 @@ func TestAssertLiquidityPoolWithdraw(t *testing.T) {
 	id := poolIDValue(0x7a)
 	op := withdrawOp(id)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertLiquidityPoolWithdraw(tb, op, id, 70, 100, 200) {
 		t.Errorf("assertion failed against a matching operation:\n%s", tb.Output())
 	}
@@ -47,7 +47,7 @@ func TestAssertLiquidityPoolWithdrawWrongOperationType(t *testing.T) {
 	id := poolIDValue(0x7a)
 	op := xdr.Operation{Body: xdr.OperationBody{Type: xdr.OperationTypePayment}}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertLiquidityPoolWithdraw(tb, op, id, 70, 100, 200) {
 		t.Fatal("expected a non-withdraw operation to fail")
 	}
@@ -61,7 +61,7 @@ func TestAssertLiquidityPoolWithdrawWrongPool(t *testing.T) {
 
 	op := withdrawOp(poolIDValue(0x7a))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertLiquidityPoolWithdraw(tb, op, poolIDValue(0x7b), 70, 100, 200) {
 		t.Fatal("expected a mismatched pool id to fail")
 	}
@@ -89,7 +89,7 @@ func TestAssertLiquidityPoolWithdrawMismatchedAmounts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertLiquidityPoolWithdraw(tb, op, id, xdr.Int64(tc.shares), xdr.Int64(tc.minA), xdr.Int64(tc.minB)) {
 				t.Fatal("expected a mismatched amount to fail")
 			}
@@ -106,7 +106,7 @@ func TestRequireLiquidityPoolWithdraw(t *testing.T) {
 	id := poolIDValue(0x7a)
 	op := withdrawOp(id)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.LiquidityPoolWithdraw(tb, op, id, 70, 100, 200)
 	if tb.Failed() {
 		t.Errorf("require.LiquidityPoolWithdraw failed against a matching operation:\n%s", tb.Output())

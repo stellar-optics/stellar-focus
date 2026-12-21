@@ -9,9 +9,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func fixture(t *testing.T, name string) string {
@@ -76,115 +76,115 @@ func TestEveryMirrorReportsFatally(t *testing.T) {
 
 	tests := []struct {
 		name string
-		call func(tb *faketb.TB)
+		call func(tb *focustest.TB)
 	}{
-		{"EnvelopeEqual", func(tb *faketb.TB) { require.EnvelopeEqual(tb, env, other) }},
-		{"Equal", func(tb *faketb.TB) { require.Equal(tb, env, other) }},
-		{"EqualAs", func(tb *faketb.TB) { require.EqualAs(tb, "TransactionEnvelope", env, other) }},
-		{"ResultEqual", func(tb *faketb.TB) { require.ResultEqual(tb, result, "bad") }},
-		{"MetaEqual", func(tb *faketb.TB) { require.MetaEqual(tb, "bad", "bad") }},
-		{"SourceAccount", func(tb *faketb.TB) { require.SourceAccount(tb, env, "GWRONG") }},
-		{"Fee", func(tb *faketb.TB) { require.Fee(tb, env, 999) }},
-		{"Sequence", func(tb *faketb.TB) { require.Sequence(tb, env, 999) }},
-		{"Memo", func(tb *faketb.TB) { require.Memo(tb, env, "text: nope") }},
-		{"OperationCount", func(tb *faketb.TB) { require.OperationCount(tb, env, 9) }},
-		{"OperationTypes", func(tb *faketb.TB) { require.OperationTypes(tb, env, "change_trust") }},
-		{"SignatureCount", func(tb *faketb.TB) { require.SignatureCount(tb, env, 9) }},
-		{"Succeeded", func(tb *faketb.TB) { require.Succeeded(tb, result) }},
-		{"Failed", func(tb *faketb.TB) { require.Failed(tb, "bad") }},
-		{"ResultCode", func(tb *faketb.TB) { require.ResultCode(tb, result, "tx_bad_seq") }},
-		{"OperationFailed", func(tb *faketb.TB) { require.OperationFailed(tb, result, 0, "payment_underfunded") }},
-		{"OperationSucceeded", func(tb *faketb.TB) { require.OperationSucceeded(tb, result, 0) }},
-		{"OperationResultCode", func(tb *faketb.TB) { require.OperationResultCode(tb, result, 0, "payment_success") }},
-		{"ConsumedFeeWithin", func(tb *faketb.TB) { require.ConsumedFeeWithin(tb, result, 0) }},
-		{"RefundFeeEqual", func(tb *faketb.TB) { require.RefundFeeEqual(tb, "bad", 1) }},
-		{"SimulationResourcesWithin", func(tb *faketb.TB) { require.SimulationResourcesWithin(tb, "bad", 1, 1) }},
-		{"EventEmitted", func(tb *faketb.TB) { require.EventEmitted(tb, "bad", focusEvent()) }},
-		{"EventCount", func(tb *faketb.TB) { require.EventCount(tb, "bad", 1) }},
-		{"EventsEqual", func(tb *faketb.TB) { require.EventsEqual(tb, "bad", []focus.Event{}) }},
-		{"OperationEventEmitted", func(tb *faketb.TB) { require.OperationEventEmitted(tb, "bad", 0, focusEvent()) }},
-		{"OperationEventCount", func(tb *faketb.TB) { require.OperationEventCount(tb, "bad", 0, 1) }},
-		{"Payment", func(tb *faketb.TB) { require.Payment(tb, "bad", 0, "G", 1, "native") }},
-		{"CreateAccount", func(tb *faketb.TB) { require.CreateAccount(tb, "bad", 0, "G", 1) }},
-		{"ChangeTrust", func(tb *faketb.TB) { require.ChangeTrust(tb, "bad", 0, "native", 1) }},
-		{"SorobanResources", func(tb *faketb.TB) { require.SorobanResources(tb, "bad", 1, 1, 1) }},
-		{"ResourceFee", func(tb *faketb.TB) { require.ResourceFee(tb, "bad", 1) }},
-		{"ReturnValue", func(tb *faketb.TB) { require.ReturnValue(tb, "bad", "x") }},
-		{"ContractTrapped", func(tb *faketb.TB) { require.ContractTrapped(tb, "bad") }},
-		{"ContractAuthValid", func(tb *faketb.TB) {
+		{"EnvelopeEqual", func(tb *focustest.TB) { require.EnvelopeEqual(tb, env, other) }},
+		{"Equal", func(tb *focustest.TB) { require.Equal(tb, env, other) }},
+		{"EqualAs", func(tb *focustest.TB) { require.EqualAs(tb, "TransactionEnvelope", env, other) }},
+		{"ResultEqual", func(tb *focustest.TB) { require.ResultEqual(tb, result, "bad") }},
+		{"MetaEqual", func(tb *focustest.TB) { require.MetaEqual(tb, "bad", "bad") }},
+		{"SourceAccount", func(tb *focustest.TB) { require.SourceAccount(tb, env, "GWRONG") }},
+		{"Fee", func(tb *focustest.TB) { require.Fee(tb, env, 999) }},
+		{"Sequence", func(tb *focustest.TB) { require.Sequence(tb, env, 999) }},
+		{"Memo", func(tb *focustest.TB) { require.Memo(tb, env, "text: nope") }},
+		{"OperationCount", func(tb *focustest.TB) { require.OperationCount(tb, env, 9) }},
+		{"OperationTypes", func(tb *focustest.TB) { require.OperationTypes(tb, env, "change_trust") }},
+		{"SignatureCount", func(tb *focustest.TB) { require.SignatureCount(tb, env, 9) }},
+		{"Succeeded", func(tb *focustest.TB) { require.Succeeded(tb, result) }},
+		{"Failed", func(tb *focustest.TB) { require.Failed(tb, "bad") }},
+		{"ResultCode", func(tb *focustest.TB) { require.ResultCode(tb, result, "tx_bad_seq") }},
+		{"OperationFailed", func(tb *focustest.TB) { require.OperationFailed(tb, result, 0, "payment_underfunded") }},
+		{"OperationSucceeded", func(tb *focustest.TB) { require.OperationSucceeded(tb, result, 0) }},
+		{"OperationResultCode", func(tb *focustest.TB) { require.OperationResultCode(tb, result, 0, "payment_success") }},
+		{"ConsumedFeeWithin", func(tb *focustest.TB) { require.ConsumedFeeWithin(tb, result, 0) }},
+		{"RefundFeeEqual", func(tb *focustest.TB) { require.RefundFeeEqual(tb, "bad", 1) }},
+		{"SimulationResourcesWithin", func(tb *focustest.TB) { require.SimulationResourcesWithin(tb, "bad", 1, 1) }},
+		{"EventEmitted", func(tb *focustest.TB) { require.EventEmitted(tb, "bad", focusEvent()) }},
+		{"EventCount", func(tb *focustest.TB) { require.EventCount(tb, "bad", 1) }},
+		{"EventsEqual", func(tb *focustest.TB) { require.EventsEqual(tb, "bad", []focus.Event{}) }},
+		{"OperationEventEmitted", func(tb *focustest.TB) { require.OperationEventEmitted(tb, "bad", 0, focusEvent()) }},
+		{"OperationEventCount", func(tb *focustest.TB) { require.OperationEventCount(tb, "bad", 0, 1) }},
+		{"Payment", func(tb *focustest.TB) { require.Payment(tb, "bad", 0, "G", 1, "native") }},
+		{"CreateAccount", func(tb *focustest.TB) { require.CreateAccount(tb, "bad", 0, "G", 1) }},
+		{"ChangeTrust", func(tb *focustest.TB) { require.ChangeTrust(tb, "bad", 0, "native", 1) }},
+		{"SorobanResources", func(tb *focustest.TB) { require.SorobanResources(tb, "bad", 1, 1, 1) }},
+		{"ResourceFee", func(tb *focustest.TB) { require.ResourceFee(tb, "bad", 1) }},
+		{"ReturnValue", func(tb *focustest.TB) { require.ReturnValue(tb, "bad", "x") }},
+		{"ContractTrapped", func(tb *focustest.TB) { require.ContractTrapped(tb, "bad") }},
+		{"ContractAuthValid", func(tb *focustest.TB) {
 			require.ContractAuthValid(tb, env,
 				"GCJNHFXJEQEY54NPKU4DBMT5WOBJUHMYSFBDAQF4OMTEGJN4BQU7ZST6", focus.ContractCall{})
 		}},
-		{"ContractCreatedAt", func(tb *faketb.TB) {
+		{"ContractCreatedAt", func(tb *focustest.TB) {
 			require.ContractCreatedAt(tb, env, "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC")
 		}},
-		{"ContractTrappedWith", func(tb *faketb.TB) {
+		{"ContractTrappedWith", func(tb *focustest.TB) {
 			require.ContractTrappedWith(tb, "bad", "Error(Contract, #4)")
 		}},
-		{"EntryCreated", func(tb *faketb.TB) { require.EntryCreated(tb, "bad", "bad") }},
-		{"EntryModified", func(tb *faketb.TB) { require.EntryModified(tb, "bad", "bad") }},
-		{"EntryDeleted", func(tb *faketb.TB) { require.EntryDeleted(tb, "bad", "bad") }},
-		{"BalanceChanged", func(tb *faketb.TB) { require.BalanceChanged(tb, "bad", "G", "native", 0) }},
-		{"TrustlineModified", func(tb *faketb.TB) { require.TrustlineModified(tb, "bad", "G", "native", 0) }},
-		{"SignersEqual", func(tb *faketb.TB) { require.SignersEqual(tb, "bad", "G", nil) }},
-		{"ThresholdsEqual", func(tb *faketb.TB) { require.ThresholdsEqual(tb, "bad", "G", focus.Thresholds{}) }},
-		{"HashSigner", func(tb *faketb.TB) { require.HashSigner(tb, "bad", [32]byte{}, 1) }},
-		{"PreAuthTxSigner", func(tb *faketb.TB) { require.PreAuthTxSigner(tb, "bad", [32]byte{}, 1) }},
-		{"TimeboundsValid", func(tb *faketb.TB) { require.TimeboundsValid(tb, env, 1, 2) }},
-		{"LedgerboundsValid", func(tb *faketb.TB) { require.LedgerboundsValid(tb, env, 1, 0) }},
-		{"TimeBounds", func(tb *faketb.TB) { require.TimeBounds(tb, env, 1, 2) }},
-		{"TimeBoundsWindow", func(tb *faketb.TB) { require.TimeBoundsWindow(tb, env, time.Minute) }},
-		{"NoTimeBounds", func(tb *faketb.TB) { require.NoTimeBounds(tb, "bad") }},
-		{"LedgerBounds", func(tb *faketb.TB) { require.LedgerBounds(tb, env, 1, 0) }},
-		{"MemoTextEqual", func(tb *faketb.TB) { require.MemoTextEqual(tb, env, "nope") }},
-		{"MemoIDEqual", func(tb *faketb.TB) { require.MemoIDEqual(tb, env, 7) }},
-		{"MemoHashEqual", func(tb *faketb.TB) { require.MemoHashEqual(tb, env, "00") }},
-		{"MemoReturnEqual", func(tb *faketb.TB) { require.MemoReturnEqual(tb, env, "00") }},
-		{"OperationSequence", func(tb *faketb.TB) {
+		{"EntryCreated", func(tb *focustest.TB) { require.EntryCreated(tb, "bad", "bad") }},
+		{"EntryModified", func(tb *focustest.TB) { require.EntryModified(tb, "bad", "bad") }},
+		{"EntryDeleted", func(tb *focustest.TB) { require.EntryDeleted(tb, "bad", "bad") }},
+		{"BalanceChanged", func(tb *focustest.TB) { require.BalanceChanged(tb, "bad", "G", "native", 0) }},
+		{"TrustlineModified", func(tb *focustest.TB) { require.TrustlineModified(tb, "bad", "G", "native", 0) }},
+		{"SignersEqual", func(tb *focustest.TB) { require.SignersEqual(tb, "bad", "G", nil) }},
+		{"ThresholdsEqual", func(tb *focustest.TB) { require.ThresholdsEqual(tb, "bad", "G", focus.Thresholds{}) }},
+		{"HashSigner", func(tb *focustest.TB) { require.HashSigner(tb, "bad", [32]byte{}, 1) }},
+		{"PreAuthTxSigner", func(tb *focustest.TB) { require.PreAuthTxSigner(tb, "bad", [32]byte{}, 1) }},
+		{"TimeboundsValid", func(tb *focustest.TB) { require.TimeboundsValid(tb, env, 1, 2) }},
+		{"LedgerboundsValid", func(tb *focustest.TB) { require.LedgerboundsValid(tb, env, 1, 0) }},
+		{"TimeBounds", func(tb *focustest.TB) { require.TimeBounds(tb, env, 1, 2) }},
+		{"TimeBoundsWindow", func(tb *focustest.TB) { require.TimeBoundsWindow(tb, env, time.Minute) }},
+		{"NoTimeBounds", func(tb *focustest.TB) { require.NoTimeBounds(tb, "bad") }},
+		{"LedgerBounds", func(tb *focustest.TB) { require.LedgerBounds(tb, env, 1, 0) }},
+		{"MemoTextEqual", func(tb *focustest.TB) { require.MemoTextEqual(tb, env, "nope") }},
+		{"MemoIDEqual", func(tb *focustest.TB) { require.MemoIDEqual(tb, env, 7) }},
+		{"MemoHashEqual", func(tb *focustest.TB) { require.MemoHashEqual(tb, env, "00") }},
+		{"MemoReturnEqual", func(tb *focustest.TB) { require.MemoReturnEqual(tb, env, "00") }},
+		{"OperationSequence", func(tb *focustest.TB) {
 			require.OperationSequence(tb, env, []xdr.OperationType{xdr.OperationTypeChangeTrust})
 		}},
-		{"SignaturesPresent", func(tb *faketb.TB) {
+		{"SignaturesPresent", func(tb *focustest.TB) {
 			require.SignaturesPresent(tb, env, "GCJNHFXJEQEY54NPKU4DBMT5WOBJUHMYSFBDAQF4OMTEGJN4BQU7ZST6")
 		}},
-		{"SignatureThreshold", func(tb *faketb.TB) {
+		{"SignatureThreshold", func(tb *focustest.TB) {
 			require.SignatureThreshold(tb, env, 1, "GCJNHFXJEQEY54NPKU4DBMT5WOBJUHMYSFBDAQF4OMTEGJN4BQU7ZST6")
 		}},
-		{"SignatureHints", func(tb *faketb.TB) {
+		{"SignatureHints", func(tb *focustest.TB) {
 			require.SignatureHints(tb, env, [4]byte{0xde, 0xad, 0xbe, 0xef})
 		}},
-		{"SignedBy", func(tb *faketb.TB) {
+		{"SignedBy", func(tb *focustest.TB) {
 			require.SignedBy(tb, env, "GCJNHFXJEQEY54NPKU4DBMT5WOBJUHMYSFBDAQF4OMTEGJN4BQU7ZST6")
 		}},
-		{"ContractError", func(tb *faketb.TB) {
+		{"ContractError", func(tb *focustest.TB) {
 			require.ContractError(tb, "bad", xdr.ScErrorTypeSceContract, 4)
 		}},
-		{"MemoText", func(tb *faketb.TB) { require.MemoText(tb, env, "nope") }},
-		{"MemoID", func(tb *faketb.TB) { require.MemoID(tb, env, 7) }},
-		{"MemoHash", func(tb *faketb.TB) { require.MemoHash(tb, env, [32]byte{}) }},
-		{"NoMemo", func(tb *faketb.TB) { require.NoMemo(tb, "bad") }},
-		{"OperationSourceAccount", func(tb *faketb.TB) {
+		{"MemoText", func(tb *focustest.TB) { require.MemoText(tb, env, "nope") }},
+		{"MemoID", func(tb *focustest.TB) { require.MemoID(tb, env, 7) }},
+		{"MemoHash", func(tb *focustest.TB) { require.MemoHash(tb, env, [32]byte{}) }},
+		{"NoMemo", func(tb *focustest.TB) { require.NoMemo(tb, "bad") }},
+		{"OperationSourceAccount", func(tb *focustest.TB) {
 			require.OperationSourceAccount(tb, env, 0, "GWRONG")
 		}},
-		{"FeeBumpInner", func(tb *faketb.TB) {
+		{"FeeBumpInner", func(tb *focustest.TB) {
 			require.FeeBumpInner(tb, "bad", func(focus.Value) bool { return false })
 		}},
-		{"AssetTransfer", func(tb *faketb.TB) { require.AssetTransfer(tb, "bad", focus.TransferEvent{}) }},
-		{"AssetEvents", func(tb *faketb.TB) { require.AssetEvents(tb, "bad", nil) }},
-		{"FeeEvents", func(tb *faketb.TB) { require.FeeEvents(tb, "bad") }},
-		{"NetFeeCharged", func(tb *faketb.TB) { require.NetFeeCharged(tb, "bad", 0) }},
-		{"TTLExtended", func(tb *faketb.TB) { require.TTLExtended(tb, "bad", "bad", 1) }},
-		{"TTLAtLeast", func(tb *faketb.TB) { require.TTLAtLeast(tb, "bad", "bad", 1) }},
-		{"TTLExtendedBy", func(tb *faketb.TB) { require.TTLExtendedBy(tb, "bad", "bad", 1) }},
-		{"EntryRestored", func(tb *faketb.TB) { require.EntryRestored(tb, "bad", "bad") }},
-		{"NoEntriesRestored", func(tb *faketb.TB) { require.NoEntriesRestored(tb, "bad") }},
-		{"RestoredTTL", func(tb *faketb.TB) { require.RestoredTTL(tb, "bad", "bad", 1) }},
+		{"AssetTransfer", func(tb *focustest.TB) { require.AssetTransfer(tb, "bad", focus.TransferEvent{}) }},
+		{"AssetEvents", func(tb *focustest.TB) { require.AssetEvents(tb, "bad", nil) }},
+		{"FeeEvents", func(tb *focustest.TB) { require.FeeEvents(tb, "bad") }},
+		{"NetFeeCharged", func(tb *focustest.TB) { require.NetFeeCharged(tb, "bad", 0) }},
+		{"TTLExtended", func(tb *focustest.TB) { require.TTLExtended(tb, "bad", "bad", 1) }},
+		{"TTLAtLeast", func(tb *focustest.TB) { require.TTLAtLeast(tb, "bad", "bad", 1) }},
+		{"TTLExtendedBy", func(tb *focustest.TB) { require.TTLExtendedBy(tb, "bad", "bad", 1) }},
+		{"EntryRestored", func(tb *focustest.TB) { require.EntryRestored(tb, "bad", "bad") }},
+		{"NoEntriesRestored", func(tb *focustest.TB) { require.NoEntriesRestored(tb, "bad") }},
+		{"RestoredTTL", func(tb *focustest.TB) { require.RestoredTTL(tb, "bad", "bad", 1) }},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			tc.call(tb)
 
 			if len(tb.Fatals) == 0 {
@@ -205,7 +205,7 @@ func TestMirrorsStaySilentOnSuccess(t *testing.T) {
 
 	env := envelope(t, 100)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.EnvelopeEqual(tb, env, env)
 	require.Fee(tb, env, 100)
 	require.Sequence(tb, env, 1)
@@ -227,7 +227,7 @@ func TestMirrorsStaySilentOnSuccess(t *testing.T) {
 func TestMirrorsMarkThemselvesAsHelpers(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	env := envelope(t, 100)
 	require.EnvelopeEqual(tb, env, env)
 
@@ -244,7 +244,7 @@ func TestMessagesMatchTheAssertPackage(t *testing.T) {
 	env := envelope(t, 100)
 	other := envelope(t, 200)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.EnvelopeEqual(tb, env, other)
 
 	msg := tb.Output()
@@ -263,7 +263,7 @@ func TestGroupReportsEveryFailureBeforeStopping(t *testing.T) {
 	t.Parallel()
 
 	env := envelope(t, 100)
-	tb := faketb.New()
+	tb := focustest.New()
 
 	require.Group(tb, func(g focus.TB) {
 		focus.AssertFee(g, env, 999)
@@ -297,7 +297,7 @@ func TestGroupStaysSilentOnSuccess(t *testing.T) {
 	t.Parallel()
 
 	env := envelope(t, 100)
-	tb := faketb.New()
+	tb := focustest.New()
 
 	require.Group(tb, func(g focus.TB) {
 		focus.AssertFee(g, env, 100)
@@ -316,7 +316,7 @@ func TestGroupStaysSilentOnSuccess(t *testing.T) {
 func TestGroupPassesThroughTheTestName(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	tb.TestName = "TestSomethingSpecific"
 
 	var name string

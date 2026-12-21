@@ -6,9 +6,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // sponsoredAccountEntryValue builds an account entry carrying a sponsor in its
@@ -86,7 +86,7 @@ func TestAssertEntrySponsoredBy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertEntrySponsoredBy(tb, tc.meta, tc.target, tc.sponsor) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -107,7 +107,7 @@ func TestAssertEntrySponsoredByFailureMessages(t *testing.T) {
 			stateChange(sponsoredAccountEntryValue(t, testDest)),
 			updatedChange(sponsoredByIssuer),
 		})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEntrySponsoredBy(tb, meta, key, testSource) {
 			t.Fatal("assertion passed for the wrong sponsor")
 		}
@@ -131,7 +131,7 @@ func TestAssertEntrySponsoredByFailureMessages(t *testing.T) {
 
 		unsponsored := accountEntryValue(t, testDest, 10_0000000, xdr.NewThreshold(1, 0, 0, 0))
 		meta := metaV2(t, []xdr.LedgerEntryChange{stateChange(unsponsored), updatedChange(unsponsored)})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEntrySponsoredBy(tb, meta, key, testSource) {
 			t.Fatal("assertion passed for an unsponsored entry")
 		}
@@ -145,7 +145,7 @@ func TestAssertEntrySponsoredByFailureMessages(t *testing.T) {
 
 		unsponsored := accountEntryValue(t, testDest, 10_0000000, xdr.NewThreshold(1, 0, 0, 0))
 		meta := metaV2(t, []xdr.LedgerEntryChange{stateChange(sponsoredByIssuer), updatedChange(unsponsored)})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEntrySponsoredBy(tb, meta, key, testSource) {
 			t.Fatal("assertion passed for a revoked sponsorship")
 		}
@@ -159,7 +159,7 @@ func TestAssertEntrySponsoredByFailureMessages(t *testing.T) {
 
 		other := accountEntryValue(t, testSource, 5_0000000, xdr.NewThreshold(1, 0, 0, 0))
 		meta := metaV2(t, []xdr.LedgerEntryChange{createdChange(other)})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEntrySponsoredBy(tb, meta, key, testSource) {
 			t.Fatal("assertion passed for an untouched entry")
 		}
@@ -175,7 +175,7 @@ func TestAssertEntrySponsoredByFailureMessages(t *testing.T) {
 			stateChange(sponsoredByIssuer),
 			removedChange(key),
 		})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEntrySponsoredBy(tb, meta, key, testSource) {
 			t.Fatal("assertion passed for a removed entry")
 		}
@@ -188,7 +188,7 @@ func TestAssertEntrySponsoredByFailureMessages(t *testing.T) {
 		t.Parallel()
 
 		meta := metaV2(t, []xdr.LedgerEntryChange{createdChange(sponsoredByIssuer)})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEntrySponsoredBy(tb, meta, key, "") {
 			t.Fatal("assertion passed with an empty sponsor")
 		}
@@ -225,7 +225,7 @@ func TestAssertSponsorshipTransition(t *testing.T) {
 	t.Run("established sponsorship from unsponsored to sponsor", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSponsorshipTransition(tb, establishedMeta, mustMarshal(t, key), "", testSource) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -235,7 +235,7 @@ func TestAssertSponsorshipTransition(t *testing.T) {
 	t.Run("transferred sponsorship from one sponsor to another", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSponsorshipTransition(tb, transferredMeta, mustMarshal(t, key), testIssuer, testSource) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -245,7 +245,7 @@ func TestAssertSponsorshipTransition(t *testing.T) {
 	t.Run("revoked sponsorship to unsponsored", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSponsorshipTransition(tb, revokedMeta, mustMarshal(t, key), testIssuer, "") {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -255,7 +255,7 @@ func TestAssertSponsorshipTransition(t *testing.T) {
 	t.Run("created entry with sponsor has no previous sponsor", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSponsorshipTransition(tb, createdSponsoredMeta, mustMarshal(t, key), "", testSource) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -264,7 +264,7 @@ func TestAssertSponsorshipTransition(t *testing.T) {
 	t.Run("fails when previous sponsor does not match", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSponsorshipTransition(tb, transferredMeta, mustMarshal(t, key), testDest, testSource) {
 			t.Fatal("assertion passed when previous sponsor differed")
 		}
@@ -280,7 +280,7 @@ func TestAssertSponsorshipTransition(t *testing.T) {
 	t.Run("fails when new sponsor does not match", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSponsorshipTransition(tb, transferredMeta, mustMarshal(t, key), testIssuer, testDest) {
 			t.Fatal("assertion passed when new sponsor differed")
 		}
@@ -296,7 +296,7 @@ func TestAssertSponsorshipTransition(t *testing.T) {
 	t.Run("fails when entry was untouched", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSponsorshipTransition(tb, metaV2(t), mustMarshal(t, key), "", testSource) {
 			t.Fatal("assertion passed for untouched entry")
 		}
@@ -352,7 +352,7 @@ func TestAssertRevokeSponsorship(t *testing.T) {
 					LedgerKey: &tc.key,
 				},
 			}}
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertRevokeSponsorship(tb, op,
 				xdr.RevokeSponsorshipTypeRevokeSponsorshipLedgerEntry,
 				func(actual xdr.RevokeSponsorshipOp) bool {
@@ -376,7 +376,7 @@ func TestAssertRevokeSponsorship(t *testing.T) {
 				},
 			},
 		}}
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertRevokeSignerSponsorship(tb, op, testDest, signerKey) {
 			t.Errorf("signer assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -401,7 +401,7 @@ func TestAssertRevokeSponsorship(t *testing.T) {
 				LedgerKey: &keys[0].key,
 			},
 		}}
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertRevokeSponsorship(tb, op,
 			xdr.RevokeSponsorshipTypeRevokeSponsorshipSigner, nil) {
 			t.Fatal("assertion passed for a different sponsorship type")
@@ -411,7 +411,7 @@ func TestAssertRevokeSponsorship(t *testing.T) {
 			t.Errorf("message does not show expected and actual types:\n%s", tb.Output())
 		}
 
-		tb = faketb.New()
+		tb = focustest.New()
 		if focus.AssertRevokeSponsorship(tb, op,
 			xdr.RevokeSponsorshipTypeRevokeSponsorshipLedgerEntry,
 			func(xdr.RevokeSponsorshipOp) bool { return false }) {

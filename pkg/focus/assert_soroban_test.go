@@ -8,9 +8,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func uploadWasmOperation(wasm []byte) xdr.Operation {
@@ -52,7 +52,7 @@ func TestAssertContractWasmHashUpload(t *testing.T) {
 	wasm := []byte("\x00asm fake wasm bytecode for a test fixture")
 	want := sha256.Sum256(wasm)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertContractWasmHash(tb, uploadWasmOperation(wasm), want) {
 		t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 	}
@@ -66,7 +66,7 @@ func TestAssertContractWasmHashCreateContract(t *testing.T) {
 		hash[i] = byte(i + 1)
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertContractWasmHash(tb, createContractOperation(hash), [32]byte(hash)) {
 		t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 	}
@@ -82,7 +82,7 @@ func TestAssertContractWasmHashMismatch(t *testing.T) {
 	}
 	want[5] = 0x99
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertContractWasmHash(tb, createContractOperation(hash), [32]byte(want)) {
 		t.Fatal("assertion unexpectedly passed")
 	}
@@ -91,7 +91,7 @@ func TestAssertContractWasmHashMismatch(t *testing.T) {
 		t.Errorf("failure message does not highlight the differing character:\n%s", msg)
 	}
 
-	tb2 := faketb.New()
+	tb2 := focustest.New()
 	require.ContractWasmHash(tb2, createContractOperation(hash), [32]byte(want))
 	if !tb2.FatalfCalled() {
 		t.Errorf("require.ContractWasmHash did not stop the test on a mismatch:\n%s", tb2.Output())
@@ -101,7 +101,7 @@ func TestAssertContractWasmHashMismatch(t *testing.T) {
 func TestAssertContractWasmHashWrongOperation(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	op := xdr.Operation{Body: xdr.OperationBody{Type: xdr.OperationTypePayment}}
 	if focus.AssertContractWasmHash(tb, op, [32]byte{}) {
 		t.Fatal("assertion unexpectedly passed for a non-InvokeHostFunction operation")
@@ -111,7 +111,7 @@ func TestAssertContractWasmHashWrongOperation(t *testing.T) {
 func TestAssertContractWasmHashCreateContractWithoutWasm(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	op := xdr.Operation{
 		Body: xdr.OperationBody{
 			Type: xdr.OperationTypeInvokeHostFunction,

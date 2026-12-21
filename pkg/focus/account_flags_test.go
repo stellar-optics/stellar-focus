@@ -6,9 +6,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func TestAssertAccountFlags(t *testing.T) {
@@ -26,7 +26,7 @@ func TestAssertAccountFlags(t *testing.T) {
 
 	t.Run("exact match", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertAccountFlags(tb, op,
 			xdr.AccountFlagsAuthRequiredFlag, xdr.AccountFlagsAuthClawbackEnabledFlag) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
@@ -37,7 +37,7 @@ func TestAssertAccountFlags(t *testing.T) {
 
 	t.Run("partial mismatch names flags", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		wantSet := xdr.AccountFlagsAuthRevocableFlag | xdr.AccountFlagsAuthImmutableFlag
 		if focus.AssertAccountFlags(tb, op, wantSet, xdr.AccountFlagsAuthClawbackEnabledFlag) {
 			t.Fatal("assertion passed with different flags")
@@ -54,7 +54,7 @@ func TestAssertAccountFlags(t *testing.T) {
 
 	t.Run("rejects a non-SetOptions operation", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountFlags(tb, xdr.Operation{
 			Body: xdr.OperationBody{Type: xdr.OperationTypePayment},
 		}, 0, 0) {

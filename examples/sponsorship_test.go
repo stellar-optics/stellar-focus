@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // test constants (from the project's helpers_test.go)
@@ -127,7 +127,7 @@ func TestAssertEntrySponsoredByBasic(t *testing.T) {
 	}
 
 	// Act & Assert: Verify the entry is sponsored by testSource
-	tb := faketb.New()
+	tb := focustest.New()
 	focusKey := ledgerKeyToFocus(t, key)
 	if !focus.AssertEntrySponsoredBy(tb, meta, focusKey, testSource) {
 		t.Errorf("assertion failed unexpectedly:\\n%s", tb.Output())
@@ -153,7 +153,7 @@ func TestSponsorshipRevokeBasic(t *testing.T) {
 	}
 
 	// Assert: Entry is no longer sponsored after revocation
-	tb := faketb.New()
+	tb := focustest.New()
 	focusKey := ledgerKeyToFocus(t, key)
 	if focus.AssertEntrySponsoredBy(tb, xdr.TransactionMeta{
 		V: 2,
@@ -198,7 +198,7 @@ func TestSponsorshipTransferBasic(t *testing.T) {
 	}
 
 	// Assert: Entry is now sponsored by testDest
-	tb := faketb.New()
+	tb := focustest.New()
 	focusKey := ledgerKeyToFocus(t, key)
 	if !focus.AssertEntrySponsoredBy(tb, meta, focusKey, testIssuer) {
 		t.Errorf("assertion failed unexpectedly:\\n%s", tb.Output())

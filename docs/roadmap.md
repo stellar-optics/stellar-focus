@@ -214,7 +214,7 @@ Working and tested:
   `PrettyAs` functions for debugging and diagnostics, with enriched values
   (stroops+XLM, asset codes, memo types, result codes) and deterministic
   output matching assertion failure vocabulary
-- Enhanced `internal/faketb.TB` — count queries (`ErrorCount`, `FatalCount`, `TotalCount`),
+- Enhanced `pkg/focustest.TB` — count queries (`ErrorCount`, `FatalCount`, `TotalCount`),
   fatal detection (`FatalfCalled`), latest message accessors (`LastError`, `LastFatal`),
   substring filtering (`ErrorsContaining`, `FatalsContaining`), state management
   (`Reset`), and fluent assertion helpers (`AssertErrorCount`, `AssertFatalCount`,

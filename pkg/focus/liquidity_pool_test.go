@@ -6,9 +6,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // poolFixture builds a pool before and after a deposit of 100/200 reserves
@@ -51,7 +51,7 @@ func TestAssertLiquidityPoolDeposit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertLiquidityPoolDeposit(tb, meta, tc.pool, want) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -61,7 +61,7 @@ func TestAssertLiquidityPoolDeposit(t *testing.T) {
 	t.Run("creating the pool is a deposit into it", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertLiquidityPoolDeposit(tb,
 			metaV2(t, []xdr.LedgerEntryChange{createdChange(after)}), id,
 			focus.PoolChange{ReserveA: 1100, ReserveB: 2200, Shares: 770}) {
@@ -73,7 +73,7 @@ func TestAssertLiquidityPoolDeposit(t *testing.T) {
 		t.Parallel()
 
 		second := poolEntryValue(id, nativeAsset(), mustCreditAsset(t, "USDC"), 1300, 2600, 910)
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertLiquidityPoolDeposit(tb, metaV2(t,
 			[]xdr.LedgerEntryChange{stateChange(before), updatedChange(after)},
 			[]xdr.LedgerEntryChange{stateChange(after), updatedChange(second)}),
@@ -85,7 +85,7 @@ func TestAssertLiquidityPoolDeposit(t *testing.T) {
 	t.Run("a restored entry is read like an update", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertLiquidityPoolDeposit(tb,
 			metaV2(t, []xdr.LedgerEntryChange{stateChange(before), restoredChange(after)}),
 			id, want) {
@@ -103,7 +103,7 @@ func TestAssertLiquidityPoolWithdrawal(t *testing.T) {
 	t.Run("reserves and shares leaving the pool", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertLiquidityPoolWithdrawal(tb, meta, id,
 			focus.PoolChange{ReserveA: 100, ReserveB: 200, Shares: 70}) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
@@ -113,7 +113,7 @@ func TestAssertLiquidityPoolWithdrawal(t *testing.T) {
 	t.Run("emptying the pool removes its entry", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertLiquidityPoolWithdrawal(tb, metaV2(t,
 			[]xdr.LedgerEntryChange{stateChange(large), removedChange(ledgerKeyOf(t, large))}),
 			id, focus.PoolChange{ReserveA: 1100, ReserveB: 2200, Shares: 770}) {
@@ -131,7 +131,7 @@ func TestAssertLiquidityPoolFailureMessages(t *testing.T) {
 	t.Run("wrong amounts name every field that differs", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertLiquidityPoolDeposit(tb, deposit, id,
 			focus.PoolChange{ReserveA: 150, ReserveB: 200, Shares: 75}) {
 			t.Fatal("assertion passed with the wrong amounts")
@@ -163,7 +163,7 @@ func TestAssertLiquidityPoolFailureMessages(t *testing.T) {
 		t.Parallel()
 
 		other := poolIDValue(0x01)
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertLiquidityPoolDeposit(tb, deposit, other,
 			focus.PoolChange{ReserveA: 1, ReserveB: 1, Shares: 1}) {
 			t.Fatal("assertion passed for an untouched pool")
@@ -186,7 +186,7 @@ func TestAssertLiquidityPoolFailureMessages(t *testing.T) {
 		t.Parallel()
 
 		account := accountEntryValue(t, testSource, 100, xdr.Thresholds{1, 1, 1, 1})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertLiquidityPoolDeposit(tb,
 			metaV2(t, []xdr.LedgerEntryChange{updatedChange(account)}), id,
 			focus.PoolChange{ReserveA: 1, ReserveB: 1, Shares: 1}) {
@@ -201,7 +201,7 @@ func TestAssertLiquidityPoolFailureMessages(t *testing.T) {
 	t.Run("a withdrawal asserted as a deposit names the other assertion", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertLiquidityPoolDeposit(tb,
 			metaV2(t, []xdr.LedgerEntryChange{stateChange(after), updatedChange(before)}),
 			id, focus.PoolChange{ReserveA: 100, ReserveB: 200, Shares: 70}) {
@@ -224,7 +224,7 @@ func TestAssertLiquidityPoolFailureMessages(t *testing.T) {
 	t.Run("a deposit asserted as a withdrawal names the other assertion", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertLiquidityPoolWithdrawal(tb, deposit, id,
 			focus.PoolChange{ReserveA: 100, ReserveB: 200, Shares: 70}) {
 			t.Fatal("assertion passed for a deposit")
@@ -240,7 +240,7 @@ func TestAssertLiquidityPoolFailureMessages(t *testing.T) {
 
 		usdc := mustCreditAsset(t, "USDC")
 		traded := poolEntryValue(id, nativeAsset(), usdc, 1100, 1818, 700)
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertLiquidityPoolDeposit(tb,
 			metaV2(t, []xdr.LedgerEntryChange{stateChange(before), updatedChange(traded)}),
 			id, focus.PoolChange{ReserveA: 100, ReserveB: 0, Shares: 0}) {
@@ -263,7 +263,7 @@ func TestAssertLiquidityPoolFailureMessages(t *testing.T) {
 	t.Run("an update with no prior state cannot be measured", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertLiquidityPoolDeposit(tb,
 			metaV2(t, []xdr.LedgerEntryChange{updatedChange(after)}), id,
 			focus.PoolChange{ReserveA: 100, ReserveB: 200, Shares: 70}) {
@@ -296,7 +296,7 @@ func TestAssertLiquidityPoolFailureMessages(t *testing.T) {
 			{"shares", focus.PoolChange{Shares: -3}, "want.Shares is -3"},
 		}
 		for _, tc := range cases {
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertLiquidityPoolDeposit(tb, deposit, id, tc.want) {
 				t.Fatalf("%s: assertion passed with a negative amount", tc.name)
 			}
@@ -312,7 +312,7 @@ func TestAssertLiquidityPoolFailureMessages(t *testing.T) {
 			}
 		}
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertLiquidityPoolWithdrawal(tb, deposit, id, focus.PoolChange{Shares: -1}) {
 			t.Fatal("assertion passed with a negative amount")
 		}
@@ -338,7 +338,7 @@ func TestAssertLiquidityPoolFailureMessages(t *testing.T) {
 			{"an unsupported type", 42, "pass the pool id as hex"},
 		}
 		for _, tc := range cases {
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertLiquidityPoolDeposit(tb, deposit, tc.pool,
 				focus.PoolChange{ReserveA: 1, ReserveB: 1, Shares: 1}) {
 				t.Fatalf("%s: assertion passed with an unreadable pool", tc.name)
@@ -359,7 +359,7 @@ func TestAssertLiquidityPoolFailureMessages(t *testing.T) {
 	t.Run("a non-meta value is reported as such", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertLiquidityPoolDeposit(tb, buildEnvelope(t, paymentOp(t, 1)), id,
 			focus.PoolChange{ReserveA: 1, ReserveB: 1, Shares: 1}) {
 			t.Fatal("assertion passed with an envelope")
@@ -385,7 +385,7 @@ func TestLiquidityPoolEdgeCases(t *testing.T) {
 			Type:            xdr.AssetTypeAssetTypePoolShare,
 			LiquidityPoolId: &id,
 		}
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertLiquidityPoolDeposit(tb,
 			metaV2(t, []xdr.LedgerEntryChange{stateChange(before), updatedChange(after)}),
 			&asset, focus.PoolChange{ReserveA: 100, ReserveB: 200, Shares: 70}) {
@@ -396,7 +396,7 @@ func TestLiquidityPoolEdgeCases(t *testing.T) {
 	t.Run("a pool share asset with no pool id", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertLiquidityPoolDeposit(tb,
 			metaV2(t, []xdr.LedgerEntryChange{stateChange(before), updatedChange(after)}),
 			xdr.TrustLineAsset{Type: xdr.AssetTypeAssetTypePoolShare}, want) {
@@ -410,7 +410,7 @@ func TestLiquidityPoolEdgeCases(t *testing.T) {
 	t.Run("a created pool is labelled as created", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertLiquidityPoolDeposit(tb,
 			metaV2(t, []xdr.LedgerEntryChange{createdChange(after)}), id, want) {
 			t.Fatal("assertion passed with the wrong amounts")
@@ -423,7 +423,7 @@ func TestLiquidityPoolEdgeCases(t *testing.T) {
 	t.Run("a removed pool is labelled as removed", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertLiquidityPoolWithdrawal(tb, metaV2(t,
 			[]xdr.LedgerEntryChange{stateChange(after), removedChange(ledgerKeyOf(t, after))}),
 			id, want) {
@@ -447,7 +447,7 @@ func TestAssertLiquidityPoolShares(t *testing.T) {
 
 	t.Run("verifies minted shares on deposit", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertLiquidityPoolShares(tb, depositMeta, strings.Repeat("7a", 32), 70) {
 			t.Errorf("deposit assertion failed: %s", tb.Output())
 		}
@@ -456,7 +456,7 @@ func TestAssertLiquidityPoolShares(t *testing.T) {
 
 	t.Run("verifies burned shares on withdrawal", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertLiquidityPoolShares(tb, withdrawMeta, strings.Repeat("7a", 32), -70) {
 			t.Errorf("withdrawal assertion failed: %s", tb.Output())
 		}
@@ -466,7 +466,7 @@ func TestAssertLiquidityPoolShares(t *testing.T) {
 	t.Run("pool creation mints initial shares", func(t *testing.T) {
 		t.Parallel()
 		createMeta := metaV2(t, []xdr.LedgerEntryChange{createdChange(after)})
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertLiquidityPoolShares(tb, createMeta, strings.Repeat("7a", 32), 770) {
 			t.Errorf("creation assertion failed: %s", tb.Output())
 		}
@@ -474,7 +474,7 @@ func TestAssertLiquidityPoolShares(t *testing.T) {
 
 	t.Run("deviating share count shows clear diff with reserve movements and units", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertLiquidityPoolShares(tb, depositMeta, strings.Repeat("7a", 32), 100) {
 			t.Fatal("assertion unexpectedly passed for deviating shares")
 		}
@@ -496,7 +496,7 @@ func TestAssertLiquidityPoolShares(t *testing.T) {
 
 	t.Run("untouched pool reports failure", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertLiquidityPoolShares(tb, depositMeta, strings.Repeat("99", 32), 70) {
 			t.Fatal("assertion unexpectedly passed for untouched pool")
 		}

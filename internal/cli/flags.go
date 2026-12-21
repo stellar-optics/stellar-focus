@@ -104,6 +104,8 @@ const (
 	// sourceFile replays XDR dumps from a local directory. It is chosen by
 	// --file-source rather than --source, since it needs a directory.
 	sourceFile = "file"
+	// sourceDatastore captures from a SEP-54 data lake.
+	sourceDatastore = "datastore"
 )
 
 // Defaults, declared once so a flag and a config fallback cannot drift apart.

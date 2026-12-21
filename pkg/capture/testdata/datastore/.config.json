@@ -1,0 +1,7 @@
+{
+  "batchesPerPartition": 2,
+  "compression": "zstd",
+  "ledgersPerBatch": 1,
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "version": "1.0"
+}

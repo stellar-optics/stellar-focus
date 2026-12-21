@@ -8,9 +8,9 @@ import (
 	rpcproto "github.com/stellar/go-stellar-sdk/protocols/rpc"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // hostErrorVal is the payload of a diagnostic error event for a contract that
@@ -121,7 +121,7 @@ func TestAssertContractTrappedWithPasses(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			tb := faketb.New()
+			tb := focustest.New()
 			if !tc.call(tb) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -304,7 +304,7 @@ func TestAssertContractTrappedWithFailureMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if tc.call(tb) {
 				t.Fatal("assertion passed, want a failure")
 			}
@@ -331,7 +331,7 @@ func TestContractTrappedWithRequiresFatalf(t *testing.T) {
 
 	evidence := trappedEvidence(t)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.ContractTrappedWith(tb, evidence, "Error(Contract, #99)")
 	if len(tb.Fatals) != 1 || len(tb.Errors) != 0 {
 		t.Fatalf("require reported through Errorf; want one Fatalf (errors=%d fatals=%d)",
@@ -374,7 +374,7 @@ func TestDescribeScErrorRendering(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			meta := diagnosticMeta(t, pinChanges(t, testDiagnosticLedger), tc.event)
 			if !focus.AssertContractTrappedWith(tb,
 				focus.TrapEvidence{Result: fixture(t, "tx_failed.res"), Meta: meta}, tc.want) {
@@ -399,7 +399,7 @@ func TestAssertContractPanicReason(t *testing.T) {
 
 	t.Run("succeeds with uint32 contract error code from meta", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertContractPanicReason(tb, meta101, 101) {
 			t.Errorf("assertion failed for error code 101: %s", tb.Output())
 		}
@@ -408,11 +408,11 @@ func TestAssertContractPanicReason(t *testing.T) {
 
 	t.Run("succeeds with TrapEvidence and RPC response", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertContractPanicReason(tb, evidence, uint32(4)) {
 			t.Errorf("assertion failed for evidence: %s", tb.Output())
 		}
-		tb2 := faketb.New()
+		tb2 := focustest.New()
 		if !focus.AssertContractPanicReason(tb2, vmResponse, "InvalidAction") {
 			t.Errorf("assertion failed for VM response: %s", tb2.Output())
 		}
@@ -422,7 +422,7 @@ func TestAssertContractPanicReason(t *testing.T) {
 		t.Parallel()
 		code := xdr.Uint32(101)
 		scErr := xdr.ScError{Type: xdr.ScErrorTypeSceContract, ContractCode: &code}
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertContractPanicReason(tb, meta101, scErr) {
 			t.Errorf("assertion failed for scErr: %s", tb.Output())
 		}
@@ -431,7 +431,7 @@ func TestAssertContractPanicReason(t *testing.T) {
 	t.Run("fails stating transaction succeeded when no trap occurred", func(t *testing.T) {
 		t.Parallel()
 		successRes := buildResult(t, xdr.TransactionResultCodeTxSuccess)
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertContractPanicReason(tb, focus.TrapEvidence{Result: successRes, Meta: meta101}, 101) {
 			t.Fatal("assertion unexpectedly passed on successful transaction")
 		}
@@ -442,7 +442,7 @@ func TestAssertContractPanicReason(t *testing.T) {
 
 	t.Run("fails with informative diagnostic dump when different error code was emitted", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertContractPanicReason(tb, meta4, 101) {
 			t.Fatal("assertion unexpectedly passed for different error code")
 		}

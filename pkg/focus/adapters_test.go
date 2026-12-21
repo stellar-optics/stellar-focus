@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // gomockMatcher mirrors the interface github.com/golang/mock and
@@ -67,7 +67,7 @@ func TestCheckReportsTheSameTextAsTheAssertion(t *testing.T) {
 
 	env := buildEnvelope(t, paymentOp(t, 1_000_000_000))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	focus.AssertFee(tb, env, 999)
 	msg, err := tb.Message()
 	if err != nil {
@@ -161,7 +161,7 @@ func TestCheckCapturesFatalfSemantics(t *testing.T) {
 
 // TestErrAdaptersAgreeWithTheDirectAssertions checks every Err* wrapper in
 // both directions: nil exactly when the direct assertion passes, and — when
-// it fails — an error byte-identical to what internal/faketb captured from
+// it fails — an error byte-identical to what pkg/focustest captured from
 // the direct call, so no diff detail is lost in the conversion.
 func TestErrAdaptersAgreeWithTheDirectAssertions(t *testing.T) {
 	t.Parallel()
@@ -204,7 +204,7 @@ func TestErrAdaptersAgreeWithTheDirectAssertions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			tc.run(tb)
 
 			if !tc.wantErr {
@@ -396,7 +396,7 @@ func TestMatchersMatchTheRightValues(t *testing.T) {
 }
 
 // TestMatcherFailuresCarryTheSameDiff checks the matcher path against
-// faketb: a miss returns byte-for-byte the failure the direct focus
+// focustest: a miss returns byte-for-byte the failure the direct focus
 // assertion reports, so mock failures print the same descriptive diff.
 func TestMatcherFailuresCarryTheSameDiff(t *testing.T) {
 	t.Parallel()
@@ -424,7 +424,7 @@ func TestMatcherFailuresCarryTheSameDiff(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			tc.run(tb)
 			msg, err := tb.Message()
 			if err != nil {

@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // BenchmarkAssertEnvelopeEqual_Identical benchmarks AssertEnvelopeEqual with
@@ -19,7 +19,7 @@ func BenchmarkAssertEnvelopeEqual_Identical(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertEnvelopeEqual(tb, want, got)
 	}
 }
@@ -33,7 +33,7 @@ func BenchmarkAssertEnvelopeEqual_Different(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertEnvelopeEqual(tb, want, got)
 	}
 }
@@ -47,7 +47,7 @@ func BenchmarkAssertEnvelopeEqual_IgnoreVolatile(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertEnvelopeEqual(tb, want, got, focus.IgnoreVolatile())
 	}
 }
@@ -65,7 +65,7 @@ func BenchmarkAssertEnvelopeEqual_MultiOp(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertEnvelopeEqual(tb, want, got)
 	}
 }
@@ -88,7 +88,7 @@ func BenchmarkAssertEnvelopeEqual_MultiOpDiff(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertEnvelopeEqual(tb, want, got)
 	}
 }
@@ -102,7 +102,7 @@ func BenchmarkAssertResultEqual_Identical(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertResultEqual(tb, want, got)
 	}
 }
@@ -116,7 +116,7 @@ func BenchmarkAssertResultEqual_Different(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertResultEqual(tb, want, got)
 	}
 }
@@ -131,7 +131,7 @@ func BenchmarkAssertMetaEqual_Identical(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertMetaEqual(tb, want, got)
 	}
 }
@@ -147,7 +147,7 @@ func BenchmarkAssertMetaEqual_Different(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertMetaEqual(tb, want, got)
 	}
 }
@@ -161,7 +161,7 @@ func BenchmarkAssertEqual_AutoDetect(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertEqual(tb, want, got)
 	}
 }
@@ -175,7 +175,7 @@ func BenchmarkAssertEnvelopeEqual_WithCustomOptions(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertEnvelopeEqual(tb, want, got,
 			focus.IgnorePaths("**.SeqNum", "**.Signatures"),
 			focus.NormalizePath("**.Fee", func(v any) any {
@@ -246,7 +246,7 @@ func BenchmarkAssertEnvelopeEqual_10kIterations(b *testing.B) {
 	b.ReportAllocs()
 	b.SetBytes(int64(len(want) + len(got)))
 	for i := 0; i < b.N; i++ {
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertEnvelopeEqual(tb, want, got)
 	}
 }
@@ -261,7 +261,7 @@ func BenchmarkAssertEnvelopeEqual_Identical_10kIterations(b *testing.B) {
 	b.ReportAllocs()
 	b.SetBytes(int64(len(want) + len(got)))
 	for i := 0; i < b.N; i++ {
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertEnvelopeEqual(tb, want, got)
 	}
 }

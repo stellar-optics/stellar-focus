@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -596,7 +596,7 @@ func TestGoldenUsesTheConfiguredFormat(t *testing.T) {
 			}
 
 			// A matching value passes.
-			passing := faketb.New()
+			passing := focustest.New()
 			g := golden.New(passing, golden.WithDir(dir), golden.WithFormat(format),
 				golden.WithType("TransactionEnvelope"))
 			if !g.Assert("env", stored) {
@@ -604,7 +604,7 @@ func TestGoldenUsesTheConfiguredFormat(t *testing.T) {
 			}
 
 			// A changed amount must fail with the diff and the remedy.
-			failing := faketb.New()
+			failing := focustest.New()
 			g = golden.New(failing, golden.WithDir(dir), golden.WithFormat(format),
 				golden.WithType("TransactionEnvelope"))
 			if g.Assert("env", actual) {
@@ -1064,7 +1064,7 @@ func TestCompactJSONCanonicalKeySorting(t *testing.T) {
 func TestWithCompactOption(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithCompact(true))
 	path, err := g.Path("testcase")
 	if err != nil {

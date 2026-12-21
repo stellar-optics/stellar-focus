@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // TestAssertEnvelopeEqualExampleCases checks the behavior documented by the
@@ -26,7 +26,7 @@ func TestAssertEnvelopeEqualExampleCases(t *testing.T) {
 		}},
 	}
 
-	identical := faketb.New()
+	identical := focustest.New()
 	if !focus.AssertEnvelopeEqual(identical, base, base) || identical.Failed() {
 		t.Errorf("identical envelopes failed: %s", identical.Output())
 	}
@@ -35,7 +35,7 @@ func TestAssertEnvelopeEqualExampleCases(t *testing.T) {
 	changedV1 := *base.V1
 	changed.V1 = &changedV1
 	changed.V1.Tx.SeqNum++
-	different := faketb.New()
+	different := focustest.New()
 	if focus.AssertEnvelopeEqual(different, base, changed) {
 		t.Fatal("different envelopes compared equal")
 	}
@@ -49,7 +49,7 @@ func TestAssertEnvelopeEqualExampleCases(t *testing.T) {
 		}
 	}
 
-	invalid := faketb.New()
+	invalid := focustest.New()
 	if focus.AssertEnvelopeEqual(invalid, "not base64 XDR", base) {
 		t.Fatal("invalid XDR compared equal")
 	}

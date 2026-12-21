@@ -8,9 +8,9 @@ import (
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // eventWithTopics builds a contract event carrying the given symbol topics
@@ -116,7 +116,7 @@ func TestAssertEventsEqualPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertEventsEqual(tb, meta, tc.want, tc.opts...) {
 				t.Errorf("the sequence did not match:\n%s", tb.Output())
 			}
@@ -132,12 +132,12 @@ func TestAssertEventsEqualOnAnEmptySequence(t *testing.T) {
 
 	empty := buildSorobanMeta(t)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertEventsEqual(tb, empty, nil) {
 		t.Errorf("an empty sequence did not match:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertEventsEqual(tb, empty, []focus.Event{{Topics: []any{"init"}}}) {
 		t.Error("a transaction with no events matched a wanted event")
 	}
@@ -259,7 +259,7 @@ func TestAssertEventsEqualFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertEventsEqual(tb, meta, tc.want, tc.opts...) {
 				t.Fatal("the assertion passed when the sequence did not match")
 			}
@@ -288,7 +288,7 @@ func TestAssertEventsEqualShowsBothSides(t *testing.T) {
 		eventWithTopics(t, 2, "deposit", "GCJNHFXJEQEY54NPKU4DBMT5WOBJUHMYSFBDAQF4OMTEGJN4BQU7ZST6"),
 	)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	focus.AssertEventsEqual(tb, meta, []focus.Event{
 		{Topics: []any{"init"}},
 		{Topics: []any{"withdraw", nil}},
@@ -333,7 +333,7 @@ func TestAssertSorobanResources(t *testing.T) {
 	t.Run("within the budget", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSorobanResources(tb, env, 1000, 200, 300) {
 			t.Errorf("the resources were reported as over budget:\n%s", tb.Output())
 		}
@@ -342,7 +342,7 @@ func TestAssertSorobanResources(t *testing.T) {
 	t.Run("a zero budget is not checked", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSorobanResources(tb, env, 0, 0, 0) {
 			t.Errorf("an unchecked dimension was reported:\n%s", tb.Output())
 		}
@@ -351,7 +351,7 @@ func TestAssertSorobanResources(t *testing.T) {
 	t.Run("the instructions are over budget", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSorobanResources(tb, env, 999, 200, 300) {
 			t.Fatal("the assertion passed with the instructions over budget")
 		}
@@ -366,7 +366,7 @@ func TestAssertSorobanResources(t *testing.T) {
 	t.Run("every dimension over budget is named", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertSorobanResources(tb, env, 1, 1, 1)
 		msg, _ := tb.Message()
 		for _, want := range []string{
@@ -383,7 +383,7 @@ func TestAssertSorobanResources(t *testing.T) {
 	t.Run("the limits are shown", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertSorobanResources(tb, env, 1, 200, 300)
 		msg, _ := tb.Message()
 		if !strings.Contains(msg, "1000 CPU instructions") {
@@ -394,7 +394,7 @@ func TestAssertSorobanResources(t *testing.T) {
 	t.Run("a transaction with no Soroban data", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSorobanResources(tb, buildEnvelope(t), 1, 1, 1) {
 			t.Fatal("the assertion passed on a transaction with no Soroban data")
 		}
@@ -455,7 +455,7 @@ func TestAssertInvokeHostFunctionArgs(t *testing.T) {
 
 	t.Run("coerces Go argument types", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		op := makeOperation(t, makeValues(t)...)
 		want := []any{uint64(17), "hello", []byte{1, 2}, true}
 		if !focus.AssertInvokeHostFunctionArgs(tb, op, contractAddress, "run", want) {
@@ -473,7 +473,7 @@ func TestAssertInvokeHostFunctionArgs(t *testing.T) {
 			{strkey.MustEncode(strkey.VersionByteContract, make([]byte, len(contractID))), "run", "contract ID is"},
 			{contractAddress, "other", `function is "run", want "other"`},
 		} {
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertInvokeHostFunctionArgs(tb, op, tc.contract, tc.function, []any{uint64(17), "hello", []byte{1, 2}, true}) {
 				t.Fatal("assertion passed for a mismatch")
 			}
@@ -485,7 +485,7 @@ func TestAssertInvokeHostFunctionArgs(t *testing.T) {
 
 	t.Run("reports the mismatched argument index and values", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		op := makeOperation(t, makeValues(t)...)
 		if focus.AssertInvokeHostFunctionArgs(tb, op, contractAddress, "run", []any{uint64(17), "hello", []byte{9}, true}) {
 			t.Fatal("assertion passed with a mismatched argument")
@@ -506,7 +506,7 @@ func TestAssertResourceFee(t *testing.T) {
 	t.Run("the fee matches", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertResourceFee(tb, env, 100_000_000) {
 			t.Errorf("the resource fee did not match:\n%s", tb.Output())
 		}
@@ -515,7 +515,7 @@ func TestAssertResourceFee(t *testing.T) {
 	t.Run("the fee differs", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertResourceFee(tb, env, 50_000_000) {
 			t.Fatal("the assertion passed with the wrong resource fee")
 		}
@@ -534,7 +534,7 @@ func TestAssertResourceFee(t *testing.T) {
 	t.Run("a transaction with no Soroban data", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertResourceFee(tb, buildEnvelope(t), 1) {
 			t.Fatal("the assertion passed on a transaction with no Soroban data")
 		}
@@ -690,7 +690,7 @@ func TestAssertContractErrorPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertContractError(tb, tc.value, tc.want, tc.code) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -844,7 +844,7 @@ func TestAssertContractErrorFailureMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if tc.call(tb) {
 				t.Fatal("assertion passed, want a failure")
 			}
@@ -920,7 +920,7 @@ func TestAssertDiagnosticEventEmittedPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertDiagnosticEventEmitted(tb, tc.meta, tc.want) {
 				t.Errorf("diagnostic event was not matched:\n%s", tb.Output())
 			}
@@ -941,7 +941,7 @@ func TestAssertDiagnosticEventEmittedFailureMessage(t *testing.T) {
 		logEvent("transferring 10", false),
 	)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertDiagnosticEventEmitted(tb, meta, focus.Event{
 		Topics: []any{"fn_call", nil, "withdraw"},
 	}) {
@@ -976,7 +976,7 @@ func TestDiagnosticEventsReturnsMatcherEvents(t *testing.T) {
 		contractEventInDiag(false),
 	)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	events := focus.DiagnosticEvents(tb, meta)
 	if len(events) != 2 {
 		t.Fatalf("DiagnosticEvents returned %d events, want 2:\n%s", len(events), tb.Output())
@@ -1006,7 +1006,7 @@ func TestDiagnosticEventEmittedRequiresFatalf(t *testing.T) {
 
 	meta := diagnosticMeta(t, pinChanges(t, testDiagnosticLedger), fnCall("transfer", true))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.DiagnosticEventEmitted(tb, meta, focus.Event{Topics: []any{"withdraw"}})
 	if len(tb.Fatals) != 1 || len(tb.Errors) != 0 {
 		t.Fatalf("require reported through Errorf; want one Fatalf (errors=%d fatals=%d)",
@@ -1021,7 +1021,7 @@ func TestContractErrorRequiresFatalf(t *testing.T) {
 
 	meta := errorReturnMeta(t, hostErrorVal(101))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.ContractError(tb, meta, xdr.ScErrorTypeSceContract, 404)
 	if len(tb.Fatals) != 1 || len(tb.Errors) != 0 {
 		t.Fatalf("require reported through Errorf; want one Fatalf (errors=%d fatals=%d)",
@@ -1121,7 +1121,7 @@ func TestAssertContractDataDurabilityPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertContractDataDurability(tb, tc.meta, contractID, tc.key, tc.want, tc.opts...) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -1227,7 +1227,7 @@ func TestAssertContractDataDurabilityFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if tc.call(tb) {
 				t.Fatal("assertion passed, want a failure")
 			}
@@ -1254,7 +1254,7 @@ func TestContractDataDurabilityRequiresFatalf(t *testing.T) {
 		createdChange(contractDataEntry(t, contractID, counter, scU32(1), xdr.ContractDataDurabilityPersistent)),
 	})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.ContractDataDurability(tb, meta, contractID, counter, xdr.ContractDataDurabilityTemporary)
 	if len(tb.Fatals) != 1 || len(tb.Errors) != 0 {
 		t.Fatalf("require reported through Errorf; want one Fatalf (errors=%d fatals=%d)",
