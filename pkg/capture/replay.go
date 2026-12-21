@@ -42,7 +42,7 @@ func (t *RecordingTransport) RoundTrip(request *http.Request) (*http.Response, e
 	if response == nil {
 		return nil, fmt.Errorf("base RoundTripper returned a nil response")
 	}
-	responseBody, readErr := io.ReadAll(response.Body)
+	responseBody, readErr := readBody(response.Body, request.URL.String())
 	closeErr := response.Body.Close()
 	if readErr != nil {
 		return nil, fmt.Errorf("reading response body: %w", readErr)

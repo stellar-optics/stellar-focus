@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -261,7 +260,7 @@ func fetchObject(client *http.Client, req *http.Request, store, uri, credSource 
 	case http.StatusNotModified:
 		return nil, req.Header.Get("If-None-Match"), true, nil
 	case http.StatusOK, http.StatusPartialContent:
-		data, err := io.ReadAll(resp.Body)
+		data, err := readBody(resp.Body, uri)
 		if err != nil {
 			return nil, "", false, fmt.Errorf("reading %s from %s: %w", uri, store, err)
 		}

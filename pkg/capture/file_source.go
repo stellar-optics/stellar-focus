@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/stellar/go-stellar-sdk/xdr"
 )
 
 // FileSource replays transactions and ledger entries from a directory of
@@ -200,10 +202,24 @@ func (s *FileSource) LedgerEntry(ctx context.Context, key string) ([]Record, err
 	if err != nil {
 		return nil, err
 	}
+	// A dump holds either a whole LedgerEntry or, from older tooling, only its
+	// LedgerEntryData; the stricter whole-entry decode decides which.
+	var entry xdr.LedgerEntry
+	if xdr.SafeUnmarshalBase64(payload, &entry) == nil {
+		return []Record{{
+			Name:        "entry",
+			Type:        typeLedgerEntry,
+			XDR:         payload,
+			Ledger:      uint32(entry.LastModifiedLedgerSeq),
+			LedgerKey:   key,
+			Description: "ledger entry " + key,
+		}}, nil
+	}
 	return []Record{{
 		Name:        "entry",
-		Type:        "LedgerEntryData",
+		Type:        typeLedgerEntryData,
 		XDR:         payload,
+		LedgerKey:   key,
 		Description: "ledger entry " + key,
 	}}, nil
 }
@@ -233,7 +249,8 @@ func parseXDRBytes(data []byte, path string) (string, error) {
 }
 
 // LedgerEntryFileName returns the name FileSource reads a ledger entry from:
-// the base64 key in URL-safe base64, followed by ".entry.xdr".
+// the base64 key in URL-safe base64, followed by ".entry.xdr". The file holds
+// a whole LedgerEntry, or only its LedgerEntryData as older dumps do.
 func LedgerEntryFileName(key string) (string, error) {
 	if _, err := base64.StdEncoding.DecodeString(key); err != nil {
 		return "", fmt.Errorf("ledger key %q is not base64: %w", key, err)

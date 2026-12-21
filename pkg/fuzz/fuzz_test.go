@@ -221,6 +221,7 @@ func fixturesEquivalent(t *testing.T, a, b *golden.Fixture) bool {
 // decompress it. Malformed compressed data and oversized output are errors;
 // panics, hangs and unbounded allocations are failures.
 func FuzzCompressedReadFile(f *testing.F) {
+	f.Setenv(golden.MaxFixtureBytesEnv, "1048576")
 	seedFixture := []byte(`{"format":"focus/v1","type":"TransactionEnvelope","xdr":"AAAA"}`)
 	dir := f.TempDir()
 	for _, format := range []golden.Format{golden.JSON} {
@@ -251,15 +252,27 @@ func FuzzCompressedReadFile(f *testing.F) {
 	f.Add([]byte{})
 	f.Add([]byte{0x1f, 0x8b})
 	f.Add([]byte{0x28, 0xb5, 0x2f, 0xfd})
+	// A seed that expands past the limit set above.
+	bomb := filepath.Join(dir, "bomb.golden.json"+golden.GzipSuffix)
+	if err := golden.WriteFile(bomb, make([]byte, 4<<20)); err != nil {
+		f.Fatalf("WriteFile() error = %v", err)
+	}
+	raw, err := os.ReadFile(bomb)
+	if err != nil {
+		f.Fatalf("ReadFile() error = %v", err)
+	}
+	f.Add(raw)
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		path := filepath.Join(t.TempDir(), "input.golden.json")
 		if err := os.WriteFile(path, data, 0o600); err != nil {
 			t.Fatalf("writing input: %v", err)
 		}
-		if _, err := golden.ReadFile(path); err != nil {
-			// Rejecting bad input is the pass.
-			return
+		out, err := golden.ReadFile(path)
+		// Plain files are read as they are; only what decompression adds is
+		// bounded. Rejecting bad input is the pass.
+		if err == nil && len(out) > len(data) && len(out) > 1<<20 {
+			t.Fatalf("ReadFile() expanded %d bytes to %d, past the 1 MiB limit", len(data), len(out))
 		}
 	})
 }
