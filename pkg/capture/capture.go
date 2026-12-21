@@ -49,23 +49,61 @@ func NormalizeNetwork(name string) string {
 	return name
 }
 
-// DefaultEndpoints maps a network name to its public RPC endpoint.
-var DefaultEndpoints = map[string]string{
+// defaultEndpoints maps a network name to its public RPC endpoint.
+var defaultEndpoints = map[string]string{
 	NetworkTestnet: "https://soroban-testnet.stellar.org",
 	NetworkMainnet: "https://mainnet.sorobanrpc.com",
 	NetworkLocal:   "http://localhost:8000/rpc",
 }
 
-// DefaultHorizonEndpoints maps a network name to its public Horizon
+// defaultHorizonEndpoints maps a network name to its public Horizon
 // endpoint.
 //
 // Horizon is a separate service from Soroban RPC, so it has its own
 // defaults: a capture that asks for Horizon and gets an RPC URL would fail
 // in a way that took a while to understand.
-var DefaultHorizonEndpoints = map[string]string{
+var defaultHorizonEndpoints = map[string]string{
 	NetworkTestnet: "https://horizon-testnet.stellar.org",
 	NetworkMainnet: "https://horizon.stellar.org",
 	NetworkLocal:   "http://localhost:8000",
+}
+
+// DefaultEndpointsMap returns a copy of the network-name-to-public-RPC-
+// endpoint map. It is safe to call and read concurrently; mutating the
+// returned map has no effect on package behavior.
+func DefaultEndpointsMap() map[string]string {
+	return copyStringMap(defaultEndpoints)
+}
+
+// DefaultHorizonEndpointsMap returns a copy of the network-name-to-public-
+// Horizon-endpoint map. It is safe to call and read concurrently; mutating
+// the returned map has no effect on package behavior.
+func DefaultHorizonEndpointsMap() map[string]string {
+	return copyStringMap(defaultHorizonEndpoints)
+}
+
+// DefaultEndpoints is DefaultEndpointsMap as a package-level variable.
+//
+// Deprecated: this exported map was read directly by concurrent code with
+// no synchronization, and nothing stopped a caller from mutating it and
+// racing or silently redirecting every other caller's captures. Use
+// DefaultEndpointsMap, which returns a defensive copy, instead. This alias
+// is retained for one release and will be removed afterward.
+var DefaultEndpoints = copyStringMap(defaultEndpoints)
+
+// DefaultHorizonEndpoints is DefaultHorizonEndpointsMap as a package-level
+// variable.
+//
+// Deprecated: see DefaultEndpoints. Use DefaultHorizonEndpointsMap instead.
+// This alias is retained for one release and will be removed afterward.
+var DefaultHorizonEndpoints = copyStringMap(defaultHorizonEndpoints)
+
+func copyStringMap(in map[string]string) map[string]string {
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 // ErrNotFound is returned when the requested item is not on the network, or
@@ -918,7 +956,7 @@ func ledgerBatchEntry(record Record, sequence uint32) (LedgerBatchEntry, error) 
 func localEndpoints() (string, string) {
 	host := strings.TrimSpace(os.Getenv("FOCUS_LOCAL_HOST"))
 	if host == "" {
-		return DefaultEndpoints[NetworkLocal], DefaultHorizonEndpoints[NetworkLocal]
+		return defaultEndpoints[NetworkLocal], defaultHorizonEndpoints[NetworkLocal]
 	}
 	host = strings.TrimRight(host, "/")
 	switch {
@@ -944,7 +982,7 @@ func ResolveEndpoint(network, override string) (string, error) {
 		rpc, _ := localEndpoints()
 		return rpc, nil
 	}
-	url, ok := DefaultEndpoints[network]
+	url, ok := defaultEndpoints[network]
 	if !ok {
 		return "", fmt.Errorf(
 			"unknown network %q; use testnet, mainnet or local, or give an explicit --rpc-url", network)
@@ -963,7 +1001,7 @@ func ResolveHorizonEndpoint(network, override string) (string, error) {
 		_, horizon := localEndpoints()
 		return horizon, nil
 	}
-	url, ok := DefaultHorizonEndpoints[network]
+	url, ok := defaultHorizonEndpoints[network]
 	if !ok {
 		return "", fmt.Errorf(
 			"unknown network %q; use testnet, mainnet or local, or give an explicit --rpc-url", network)

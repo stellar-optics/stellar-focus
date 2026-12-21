@@ -1212,13 +1212,13 @@ func SaveAs(path string, f *Fixture, format Format) error {
 	return WriteFile(path, data)
 }
 
-// KnownPassphrases maps the network names a capture records to the
+// knownPassphrases maps the network names a capture records to the
 // passphrase those networks sign with.
 //
 // Only public networks are listed. A standalone or private network has a
 // passphrase of its own, which the capture source reports or the caller
 // supplies.
-var KnownPassphrases = map[string]string{
+var knownPassphrases = map[string]string{
 	"testnet":   network.TestNetworkPassphrase,
 	"mainnet":   network.PublicNetworkPassphrase,
 	"futurenet": network.FutureNetworkPassphrase,
@@ -1227,10 +1227,31 @@ var KnownPassphrases = map[string]string{
 	"local": "Standalone Network ; February 2017",
 }
 
+// KnownPassphrasesMap returns a copy of the network-name-to-passphrase map.
+// It is safe to call and read concurrently; mutating the returned map has
+// no effect on package behavior.
+func KnownPassphrasesMap() map[string]string {
+	out := make(map[string]string, len(knownPassphrases))
+	for k, v := range knownPassphrases {
+		out[k] = v
+	}
+	return out
+}
+
+// KnownPassphrases is KnownPassphrasesMap as a package-level variable.
+//
+// Deprecated: this exported map was read directly by concurrent code with
+// no synchronization, and nothing stopped a caller from mutating it and
+// racing or silently changing passphrase detection for every other caller.
+// Use KnownPassphrasesMap, which returns a defensive copy, or PassphraseFor,
+// instead. This alias is retained for one release and will be removed
+// afterward.
+var KnownPassphrases = KnownPassphrasesMap()
+
 // PassphraseFor returns the passphrase of a known network, or an empty
 // string for a network it does not recognise.
 func PassphraseFor(networkName string) string {
-	return KnownPassphrases[networkName]
+	return knownPassphrases[networkName]
 }
 
 // NewProvenance records a capture at the given time.
