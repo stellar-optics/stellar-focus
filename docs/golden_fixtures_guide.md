@@ -86,7 +86,7 @@ import (
 )
 
 func TestPaymentEnvelope(t *testing.T) {
-    g := golden.New(t, "testdata")
+    g := golden.New(t, golden.WithDir("testdata"))
 
     // got is whatever your generator or system under test produced
     gotEnvelope := BuildTestPayment()
@@ -96,7 +96,7 @@ func TestPaymentEnvelope(t *testing.T) {
 }
 ```
 
-If the golden file does not exist, `g.Assert` creates it automatically on the first run.
+If the golden file does not exist, `g.Assert` fails and names the command that records it: `go test ./... -focus.update`.
 
 ### 2. Table-Driven Fixture Assertion: `golden.AssertAll`
 
@@ -104,7 +104,7 @@ When testing a suite of variants or protocol edge cases:
 
 ```go
 func TestTransactionVariants(t *testing.T) {
-    g := golden.New(t, "testdata/variants")
+    g := golden.New(t, golden.WithDir("testdata/variants"))
 
     cases := []golden.Case{
         {
@@ -134,6 +134,24 @@ go test ./... -focus.update
 ```
 
 The flag is namespaced with `-focus.` to prevent collisions with other test flags.
+
+### Updating only selected fixtures
+
+Use `-focus.update.run=<regexp>` (or the `FOCUS_UPDATE_RUN` environment
+variable) to limit updates to fixtures whose name or path matches the
+expression. This is useful for table-driven suites where one test holds many
+rows:
+
+```sh
+go test ./... -focus.update -focus.update.run='^extend_ttl$'
+FOCUS_UPDATE_RUN='^extend_ttl$' go test ./... -focus.update
+```
+
+Non-matching fixtures still fail normally, and the failure message prints the
+specific command to update that fixture. At the end of a test, each rewritten
+fixture is reported on stderr as `golden: rewrote <path>`. The same
+`FOCUS_UPDATE_RUN` filter applies to snapshot updates through
+`FOCUS_UPDATE_SNAPSHOTS=1`.
 
 When run with `-focus.update`:
 1. Re-encodes the new actual value to canonical XDR.
@@ -175,6 +193,25 @@ For large transaction streams or Soroban contract states with thousands of event
 - Assertions find a compressed fixture under its usual name, so compressing a repository's fixtures needs no test changes.
 - Compression is deterministic: the same content always produces the same bytes, so a re-record does not churn.
 - Normalizes CRLF and LF across Windows, macOS, and Linux to maintain byte-identical results.
+
+#### Automatic compression of large fixtures
+
+Pass `golden.WithAutoCompress(thresholdBytes, codec)` when constructing a
+suite to write fixtures larger than the threshold in compressed form and remove
+a stale uncompressed sibling. The default is off. A threshold around 1 MiB is
+a good default for most repositories, and `golden.AutoCompressZstd` is the
+recommended codec for large XDR-heavy JSON:
+
+```go
+g := golden.New(t,
+	golden.WithAutoCompress(1<<20, golden.AutoCompressZstd),
+)
+```
+
+Lookups find either form, so fixtures can be compressed over time without
+changing assertions. `focus lint --max-uncompressed 1MB` warns about
+uncompressed fixtures above the threshold. Compression is deterministic, so
+re-recording an unchanged fixture produces identical bytes.
 
 ### Schema Validation
 Ensure all stored fixtures adhere to the specification:

@@ -810,15 +810,77 @@ type ExpectedInvocation struct {
 }
 
 // AssertAuthInvocationTree checks that the envelope's Soroban invocation
-// tree contains the expected hierarchical calls. This is a stub implementation;
-// full tree matching would require recursive traversal of the invocation
-// subtree against the expected hierarchy.
+// trees contain the expected root invocation and each expected sub-invocation.
 func AssertAuthInvocationTree(t TB, xdrInput any, rootContract string, rootFunction string, subInvocations ...ExpectedInvocation) bool {
 	t.Helper()
-	_ = rootContract
-	_ = rootFunction
-	_ = subInvocations
-	// TODO: implement full tree matching
+	const assertion = "AssertAuthInvocationTree"
+
+	envelope, _, ok := envelopeFrom(t, assertion, xdrInput)
+	if !ok {
+		return false
+	}
+	var scan authScan
+	if !guard(t, assertion, func() {
+		scan = scanAuthorizations(envelope)
+	}) {
+		return false
+	}
+	if len(scan.entries) == 0 {
+		t.Errorf("%s: the envelope carries no Soroban authorizations", assertion)
+		return false
+	}
+
+	rootFound := false
+	for _, e := range scan.entries {
+		if e.invMalformed != "" {
+			continue
+		}
+		for _, c := range e.calls {
+			if c.depth != 0 {
+				continue
+			}
+			if rootContract != "" && c.contract != rootContract {
+				continue
+			}
+			if rootFunction != "" && c.function != rootFunction {
+				continue
+			}
+			rootFound = true
+		}
+	}
+	if !rootFound {
+		t.Errorf("%s: root invocation %s.%s not found\n\n%s", assertion, rootContract, rootFunction, describeAuthEntries(scan.entries))
+		return false
+	}
+
+	for i, want := range subInvocations {
+		matched := false
+		for _, e := range scan.entries {
+			if e.invMalformed != "" {
+				continue
+			}
+			for _, c := range e.calls {
+				if c.depth == 0 {
+					continue
+				}
+				if want.Contract != "" && c.contract != want.Contract {
+					continue
+				}
+				if want.Function != "" && c.function != want.Function {
+					continue
+				}
+				if want.Args != nil && len(c.args) != len(want.Args) {
+					continue
+				}
+				matched = true
+			}
+		}
+		if !matched {
+			t.Errorf("%s: sub-invocation[%d] %s.%s not found\n\n%s", assertion, i,
+				want.Contract, want.Function, describeAuthEntries(scan.entries))
+			return false
+		}
+	}
 	return true
 }
 

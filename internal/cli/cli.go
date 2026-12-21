@@ -34,6 +34,10 @@ import (
 // Version is the build version, overridden at release time via ldflags.
 var Version = "dev"
 
+// Commit is the source revision, set at release time via ldflags. It is empty
+// for development builds, where the version output stays just the version.
+var Commit = ""
+
 // currentRetryConfig is the retry policy applied by default when creating network sources.
 var currentRetryConfig = capture.DefaultRetryConfig
 
@@ -64,6 +68,15 @@ func openSource(cfg *config) (capture.Source, error) {
 	}
 	currentRetryConfig = cfg.retryConfig()
 	src := newSource(cfg.source(), cfg.network(), endpoint, cfg.timeout())
+	if fileSrc, ok := src.(*capture.FileSource); ok {
+		fileSrc = fileSrc.
+			WithCacheTTL(cfg.cacheTTL()).
+			WithNoCache(cfg.noCache()).
+			WithCacheWarning(func(format string, args ...any) {
+				fmt.Fprintf(cfg.warnOut, "warning: "+format+"\n", args...)
+			})
+		src = fileSrc
+	}
 	if url := cfg.archiveURL(); url != "" {
 		archive := capture.NewArchivalSource(cfg.network(), url, cfg.timeout())
 		src = capture.NewFallbackSource(src, archive)
@@ -93,6 +106,7 @@ func Execute(args []string, stdout, stderr io.Writer, extra ...*cobra.Command) e
 
 func newRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	cfg := newConfig()
+	cfg.warnOut = stderr
 
 	root := &cobra.Command{
 		Use:   "focus",
@@ -144,6 +158,7 @@ precedence.`,
 		newLintCmd(stdout, stderr),
 		newDoctorCmd(cfg, stdout),
 		newStatsCmd(stdout),
+		newCacheCmd(cfg, stdout),
 	)
 	return root
 }
@@ -161,7 +176,11 @@ func newVersionCmd(stdout io.Writer) *cobra.Command {
 		Short: "Print the focus version",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_, err := fmt.Fprintln(stdout, Version)
+			version := Version
+			if Commit != "" {
+				version += " (" + Commit + ")"
+			}
+			_, err := fmt.Fprintln(stdout, version)
 			return err
 		},
 	}
@@ -415,7 +434,7 @@ archive holds envelopes and results but not transaction meta.`,
 			}
 
 			if err := writeFixtures(cmd.Context(), src, records,
-				cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), stdout); err != nil {
+				cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), cfg.keepEndpoint(), stdout); err != nil {
 				return err
 			}
 
@@ -458,7 +477,7 @@ archive holds envelopes and results but not transaction meta.`,
 			// Ledger entries are not transactions, so the capture filters do
 			// not apply to them.
 			if err := writeFixtures(cmd.Context(), src, records,
-				cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), stdout); err != nil {
+				cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), cfg.keepEndpoint(), stdout); err != nil {
 				return err
 			}
 
@@ -505,8 +524,9 @@ interesting part; the command then exits non-zero so a pipeline notices.`,
 				return usageErrorf("source %q cannot simulate transactions", src.Name())
 			}
 
-			sim, simErr := capture.Simulate(cmd.Context(), simSrc,
-				protocol.SimulateTransactionRequest{Transaction: args[0]})
+			sim, simErr := capture.SimulateWithOptions(cmd.Context(), simSrc,
+				protocol.SimulateTransactionRequest{Transaction: args[0]},
+				capture.SimulationOptions{KeepEndpoint: cfg.keepEndpoint()})
 			if sim == nil {
 				return simErr
 			}
@@ -585,9 +605,10 @@ func writeFixtures(
 	outDir, prefix string,
 	force, maskAddresses bool,
 	sanitizer capture.Sanitizer,
+	keepEndpoint bool,
 	stdout io.Writer,
 ) error {
-	written, err := writeRecords(ctx, src, records, outDir, prefix, force, maskAddresses, sanitizer)
+	written, err := writeRecords(ctx, src, records, outDir, prefix, force, maskAddresses, sanitizer, keepEndpoint)
 	if err != nil {
 		return err
 	}
@@ -620,6 +641,7 @@ func writeRecords(
 	outDir, prefix string,
 	force, maskAddresses bool,
 	sanitizer capture.Sanitizer,
+	keepEndpoint bool,
 ) ([]writtenFixture, error) {
 	if maskAddresses {
 		masked, err := capture.Anonymize(records)
@@ -638,7 +660,7 @@ func writeRecords(
 		}
 		records = sanitized
 	}
-	fixtures, err := capture.Capture(ctx, src, records, now())
+	fixtures, err := capture.WithOptions(ctx, src, records, now(), capture.Options{KeepEndpoint: keepEndpoint})
 	if err != nil {
 		return nil, err
 	}
@@ -688,7 +710,7 @@ func newRefreshCmd(stdout, stderr io.Writer) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "refresh [paths...]",
-		Short: "Re-render the decoded section of stored fixtures",
+		Short: "Update (re-render) the decoded section of stored fixtures",
 		Long: `Re-render the decoded section of every fixture from the XDR it stores.
 
 The XDR is the source of truth; the decoded tree beside it is what a human

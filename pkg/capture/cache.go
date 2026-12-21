@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/stellar-optics/stellar-focus/internal/atomicwrite"
 )
 
 // DefaultCacheDir is where a Scraper keeps fetched records, relative to the
@@ -151,31 +153,147 @@ func (c *Cache) writeEntry(key string, entry CacheEntry) error {
 	if err != nil {
 		return fmt.Errorf("encoding cache entry %s: %w", key, err)
 	}
-
-	if err := os.MkdirAll(c.dir, 0o755); err != nil {
-		return fmt.Errorf("creating cache dir %s: %w", c.dir, err)
-	}
-
-	// Write to a temporary file and rename, so an interrupted write can
-	// never leave a truncated entry that a later Get would read as valid.
-	tmp, err := os.CreateTemp(c.dir, "entry-*.tmp")
-	if err != nil {
-		return fmt.Errorf("creating temp cache file: %w", err)
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmp.Name())
-		return fmt.Errorf("writing cache entry %s: %w", key, err)
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmp.Name())
-		return fmt.Errorf("closing temp cache file: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), c.path(key)); err != nil {
-		os.Remove(tmp.Name())
+	if err := atomicwrite.WriteFile(c.path(key), append(data, '\n'), 0o644); err != nil {
 		return fmt.Errorf("storing cache entry %s: %w", key, err)
 	}
 	return nil
+}
+
+// CacheObjectFormat identifies the metadata layout of a cached remote object.
+const CacheObjectFormat = "focus/cache-object/v1"
+
+// CacheObject is the metadata stored beside a cached remote object. The data
+// itself lives next to it, and SHA256 and Size are checked on every read so a
+// truncated or damaged file is a miss rather than a corrupt hit.
+type CacheObject struct {
+	Format         string `json:"format"`
+	URI            string `json:"uri,omitempty"`
+	StoredAt       string `json:"storedAt"`
+	LastAccessedAt string `json:"lastAccessedAt,omitempty"`
+	SHA256         string `json:"sha256"`
+	Size           int    `json:"size"`
+	ETag           string `json:"etag,omitempty"`
+}
+
+// GetObject returns a cached remote object and its metadata if the entry is
+// present, fresh, and its content matches the recorded hash and size.
+func (c *Cache) GetObject(key string) (CacheObject, []byte, bool) {
+	return c.loadObject(key, true)
+}
+
+// GetObjectIgnoringTTL is GetObject without the age check, so a stale entry
+// can still supply its ETag and content for a conditional revalidation.
+func (c *Cache) GetObjectIgnoringTTL(key string) (CacheObject, []byte, bool) {
+	return c.loadObject(key, false)
+}
+
+// PeekObjectMeta returns a cached object's metadata without checking age or
+// reading its data.
+func (c *Cache) PeekObjectMeta(key string) (CacheObject, bool) {
+	if c == nil || c.dir == "" {
+		return CacheObject{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	meta, ok := c.readObjectMeta(key)
+	return meta, ok
+}
+
+func (c *Cache) loadObject(key string, checkTTL bool) (CacheObject, []byte, bool) {
+	if c == nil || c.dir == "" {
+		return CacheObject{}, nil, false
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	meta, ok := c.readObjectMeta(key)
+	if !ok {
+		return CacheObject{}, nil, false
+	}
+	storedAt, err := time.Parse(time.RFC3339, meta.StoredAt)
+	if err != nil {
+		return CacheObject{}, nil, false
+	}
+	now := c.now()
+	if checkTTL && c.ttl > 0 && now.Sub(storedAt) > c.ttl {
+		return CacheObject{}, nil, false
+	}
+
+	data, err := os.ReadFile(c.objectDataPath(key))
+	if err != nil {
+		return CacheObject{}, nil, false
+	}
+	if len(data) != meta.Size || hashData(data) != meta.SHA256 {
+		return CacheObject{}, nil, false
+	}
+
+	meta.LastAccessedAt = now.UTC().Format(time.RFC3339)
+	if err := c.writeObjectMeta(key, meta); err != nil {
+		// A failed timestamp update must not turn a valid hit into a miss.
+		return meta, data, true
+	}
+	return meta, data, true
+}
+
+func (c *Cache) readObjectMeta(key string) (CacheObject, bool) {
+	rawMeta, err := os.ReadFile(c.objectMetaPath(key))
+	if err != nil {
+		return CacheObject{}, false
+	}
+	var meta CacheObject
+	if json.Unmarshal(rawMeta, &meta) != nil || meta.Format != CacheObjectFormat {
+		return CacheObject{}, false
+	}
+	return meta, true
+}
+
+// PutObject stores a remote object and its metadata, replacing any previous
+// entry. The data is written first and the metadata second, both atomically,
+// so an interrupted write leaves an entry that fails verification.
+func (c *Cache) PutObject(key string, meta CacheObject, data []byte) error {
+	if c == nil || c.dir == "" {
+		return nil
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	now := c.now().UTC().Format(time.RFC3339)
+	meta.Format = CacheObjectFormat
+	meta.StoredAt = now
+	meta.LastAccessedAt = now
+	meta.Size = len(data)
+	meta.SHA256 = hashData(data)
+
+	if err := atomicwrite.WriteFile(c.objectDataPath(key), data, 0o644); err != nil {
+		return fmt.Errorf("storing cached object %s: %w", key, err)
+	}
+	if err := c.writeObjectMeta(key, meta); err != nil {
+		return fmt.Errorf("storing object metadata %s: %w", key, err)
+	}
+	return nil
+}
+
+func (c *Cache) writeObjectMeta(key string, meta CacheObject) error {
+	data, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encoding object metadata %s: %w", key, err)
+	}
+	return atomicwrite.WriteFile(c.objectMetaPath(key), append(data, '\n'), 0o644)
+}
+
+func (c *Cache) objectDataPath(key string) string {
+	return filepath.Join(c.dir, key+".xdr")
+}
+
+func (c *Cache) objectMetaPath(key string) string {
+	return filepath.Join(c.dir, key+".meta.json")
+}
+
+func hashData(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 // Prune expires stale entries and evicts the least-recently-used ones until
@@ -398,6 +516,65 @@ func (s *Scraper) Transaction(ctx context.Context, hash string) ([]Record, error
 	return records, nil
 }
 
+// LedgerEntries implements LedgerEntriesSource. Cached keys are served
+// before batching, misses go to the wrapped source in one batched request when
+// it supports batching, and results are cached per key.
+func (s *Scraper) LedgerEntries(ctx context.Context, keys []string) (map[string][]Record, error) {
+	out := make(map[string][]Record, len(keys))
+	var misses []string
+	for _, key := range keys {
+		cacheKey := CacheKey(s.src.Endpoint(), "ledger-entry", key)
+		if records, ok := s.cache.Get(cacheKey); ok {
+			out[key] = records
+			continue
+		}
+		misses = append(misses, key)
+	}
+	if len(misses) == 0 {
+		return out, nil
+	}
+
+	fetched := make(map[string][]Record, len(misses))
+	if batched, ok := s.src.(LedgerEntriesSource); ok {
+		if err := s.limiter.Wait(ctx); err != nil {
+			return nil, fmt.Errorf("waiting for rate limit: %w", err)
+		}
+		var err error
+		fetched, err = batched.LedgerEntries(ctx, misses)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		for _, key := range misses {
+			if err := s.limiter.Wait(ctx); err != nil {
+				return nil, fmt.Errorf("waiting for rate limit: %w", err)
+			}
+			records, err := s.src.LedgerEntry(ctx, key)
+			if err != nil {
+				if errors.Is(err, ErrNotFound) {
+					fetched[key] = nil
+					continue
+				}
+				return nil, err
+			}
+			fetched[key] = records
+		}
+	}
+
+	for _, key := range misses {
+		records := fetched[key]
+		out[key] = records
+		if records == nil {
+			continue
+		}
+		cacheKey := CacheKey(s.src.Endpoint(), "ledger-entry", key)
+		if err := s.cache.Put(cacheKey, records); err != nil {
+			return nil, fmt.Errorf("ledger entry %s: %w", key, err)
+		}
+	}
+	return out, nil
+}
+
 // LedgerEntry implements Source, with the same cache and rate-limit
 // behaviour as Transaction.
 func (s *Scraper) LedgerEntry(ctx context.Context, key string) ([]Record, error) {
@@ -419,4 +596,73 @@ func (s *Scraper) LedgerEntry(ctx context.Context, key string) ([]Record, error)
 		return nil, fmt.Errorf("ledger entry %s: %w", key, err)
 	}
 	return records, nil
+}
+
+// CacheStats summarizes the entries in a cache, for `focus cache info`.
+type CacheStats struct {
+	// Entries is the number of cache entry files.
+	Entries int `json:"entries"`
+	// Bytes is their total size on disk.
+	Bytes int64 `json:"bytes"`
+	// Oldest and Newest are the oldest and newest store times, RFC3339 UTC.
+	Oldest string `json:"oldest,omitempty"`
+	Newest string `json:"newest,omitempty"`
+}
+
+// Stats scans the cache directory and reports its size and age range.
+//
+// Only top-level entry files are counted, matching Prune: temporary files and
+// the separate remote-object directory are not cache entries.
+func (c *Cache) Stats() (CacheStats, error) {
+	var stats CacheStats
+	if c == nil || c.dir == "" {
+		return stats, nil
+	}
+
+	dirEntries, err := os.ReadDir(c.dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return stats, nil
+		}
+		return stats, fmt.Errorf("reading cache dir %s: %w", c.dir, err)
+	}
+
+	var oldest, newest time.Time
+	for _, entry := range dirEntries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		path := filepath.Join(c.dir, entry.Name())
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			continue
+		}
+		var stored CacheEntry
+		if json.Unmarshal(data, &stored) != nil || stored.Format != CacheFormat {
+			continue
+		}
+		stats.Entries++
+		stats.Bytes += info.Size()
+		at, parseErr := time.Parse(time.RFC3339, stored.StoredAt)
+		if parseErr != nil {
+			continue
+		}
+		if oldest.IsZero() || at.Before(oldest) {
+			oldest = at
+		}
+		if newest.IsZero() || at.After(newest) {
+			newest = at
+		}
+	}
+	if !oldest.IsZero() {
+		stats.Oldest = oldest.UTC().Format(time.RFC3339)
+	}
+	if !newest.IsZero() {
+		stats.Newest = newest.UTC().Format(time.RFC3339)
+	}
+	return stats, nil
 }

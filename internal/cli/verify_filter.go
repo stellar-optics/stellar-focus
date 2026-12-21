@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stellar-optics/stellar-focus/internal/atomicwrite"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -99,12 +100,7 @@ func (c *verifyCache) save(cachePath string) error {
 	if err != nil {
 		return fmt.Errorf("encoding the verification cache: %w", err)
 	}
-	if dir := filepath.Dir(cachePath); dir != "" {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("creating %s: %w", dir, err)
-		}
-	}
-	if err := os.WriteFile(cachePath, data, 0o600); err != nil {
+	if err := atomicwrite.WriteFile(cachePath, data, 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", cachePath, err)
 	}
 	return nil

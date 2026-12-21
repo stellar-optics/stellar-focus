@@ -645,7 +645,11 @@ func TestGoldenWithFormatMovesTheSuffix(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := golden.New(faketb.New(), tc.opts...).Path("env"); got != tc.want {
+			got, err := golden.New(faketb.New(), tc.opts...).Path("env")
+			if err != nil {
+				t.Fatalf("Path(env) error = %v", err)
+			}
+			if got != tc.want {
 				t.Errorf("Path(env) = %q, want %q", got, tc.want)
 			}
 		})
@@ -1062,13 +1066,19 @@ func TestWithCompactOption(t *testing.T) {
 
 	tb := faketb.New()
 	g := golden.New(tb, golden.WithCompact(true))
-	path := g.Path("testcase")
+	path, err := g.Path("testcase")
+	if err != nil {
+		t.Fatalf("Path(testcase) error = %v", err)
+	}
 	if !strings.HasSuffix(path, ".min.json") {
 		t.Errorf("Path with WithCompact(true) = %q, want ending with .min.json", path)
 	}
 
 	g2 := golden.New(tb, golden.WithCompact(true), golden.WithCompact(false))
-	path2 := g2.Path("testcase")
+	path2, err := g2.Path("testcase")
+	if err != nil {
+		t.Fatalf("Path(testcase) error = %v", err)
+	}
 	if !strings.HasSuffix(path2, ".golden.json") {
 		t.Errorf("Path with WithCompact(false) = %q, want ending with .golden.json", path2)
 	}
@@ -1122,4 +1132,96 @@ func BenchmarkIndentedVsCompactJSON(b *testing.B) {
 			_, _ = serCompact.Unmarshal(compactBytes)
 		}
 	})
+}
+
+// TestYAMLReadsFlowCollections checks that one-level flow sequences and
+// mappings of scalars load to the same data as their block-style equivalents.
+func TestYAMLReadsFlowCollections(t *testing.T) {
+	t.Parallel()
+
+	const flow = "format: focus/v1\n" +
+		"type: TransactionEnvelope\n" +
+		"xdr: AAAA\n" +
+		"decoded:\n" +
+		"  topics: [transfer, mint]\n" +
+		"  fields: {from: alice, amount: 100, memo: \"a, b\"}\n"
+	const block = "format: focus/v1\n" +
+		"type: TransactionEnvelope\n" +
+		"xdr: AAAA\n" +
+		"decoded:\n" +
+		"  topics:\n" +
+		"    - transfer\n" +
+		"    - mint\n" +
+		"  fields:\n" +
+		"    from: alice\n" +
+		"    amount: 100\n" +
+		"    memo: \"a, b\"\n"
+
+	serializer, err := golden.SerializerFor(golden.YAML)
+	if err != nil {
+		t.Fatalf("SerializerFor() error = %v", err)
+	}
+	flowFixture, err := serializer.Unmarshal([]byte(flow))
+	if err != nil {
+		t.Fatalf("flow Unmarshal() error = %v", err)
+	}
+	blockFixture, err := serializer.Unmarshal([]byte(block))
+	if err != nil {
+		t.Fatalf("block Unmarshal() error = %v", err)
+	}
+	if !decodedEqual(t, blockFixture.Decoded, flowFixture.Decoded) {
+		t.Errorf("flow fixture decoded = %s, want %s", flowFixture.Decoded, blockFixture.Decoded)
+	}
+
+	for _, tc := range []struct {
+		name string
+		doc  string
+		want string
+	}{
+		{"unterminated", "type: X\nxdr: AAAA\ndecoded: [a, b\n", "line 3"},
+		{"nested", "type: X\nxdr: AAAA\ndecoded: [[a], b]\n", "nested flow collections are not supported"},
+		{"bad mapping", "type: X\nxdr: AAAA\ndecoded: {a}\n", "expected"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := serializer.Unmarshal([]byte(tc.doc))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Unmarshal() error = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestLoadAllReadsMultiDocumentStream checks golden.LoadAll and that Load
+// still rejects a multi-document file with an actionable message.
+func TestLoadAllReadsMultiDocumentStream(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bundle.golden.yaml")
+	const stream = "format: focus/v1\n" +
+		"type: TransactionEnvelope\n" +
+		"xdr: AAAA\n" +
+		"---\n" +
+		"format: focus/v1\n" +
+		"type: TransactionResult\n" +
+		"xdr: BBBB\n"
+	if err := os.WriteFile(path, []byte(stream), 0o600); err != nil {
+		t.Fatalf("writing stream: %v", err)
+	}
+
+	fixtures, err := golden.LoadAll(path)
+	if err != nil {
+		t.Fatalf("LoadAll() error = %v", err)
+	}
+	if len(fixtures) != 2 {
+		t.Fatalf("LoadAll() returned %d fixtures, want 2", len(fixtures))
+	}
+	if fixtures[0].Type != "TransactionEnvelope" || fixtures[1].Type != "TransactionResult" {
+		t.Errorf("LoadAll() types = %q, %q", fixtures[0].Type, fixtures[1].Type)
+	}
+
+	if _, err := golden.Load(path); err == nil || !strings.Contains(err.Error(), "LoadAll") {
+		t.Errorf("Load() error = %v, want it to point at LoadAll", err)
+	}
 }

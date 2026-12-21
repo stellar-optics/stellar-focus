@@ -41,6 +41,8 @@ const (
 	formatJUnit = "junit"
 	// formatTAP prints TAP version 13, for a CI test reporter.
 	formatTAP = "tap"
+	// formatGitHub prints GitHub Actions workflow commands (::error/::warning).
+	formatGitHub = "github"
 )
 
 // The statuses a fixture can be reported with in the JSON report.
@@ -128,6 +130,7 @@ type VerifyDiff struct {
 
 func newVerifyCmd(cfg *config, stdout, stderr io.Writer) *cobra.Command {
 	var format, output string
+	var noSummary bool
 
 	cmd := &cobra.Command{
 		Use:   "verify [paths...]",
@@ -135,8 +138,8 @@ func newVerifyCmd(cfg *config, stdout, stderr io.Writer) *cobra.Command {
 		Long: `Re-fetch each fixture from the network and report any that no longer match.
 
 Only fixtures carrying capture provenance can be checked; hand-written ones,
-and ones captured with --sanitize, are skipped and reported as such rather
-than silently passing.
+and ones captured with --sanitize are skipped and reported as such rather
+than silently passing. Fixtures must have valid provenance (network, ledger, and transaction hash) to be re-fetched from the archive or history.
 
 Paths may be files, directories or patterns. A directory is searched all the
 way down, so fixtures kept in subdirectories are checked too; a pattern is
@@ -154,6 +157,8 @@ every commit, so a run can be narrowed:
                                metadata selector such as network:testnet
   --drifted-only               only re-check fixtures that previously drifted
                                or could not be checked
+  --include-local              also verify fixtures captured from a local
+                               Quickstart network
   --concurrency <N>, -j <N>    check this many fixtures at once (default 4)
 
 What each run found is cached under .focus, so --drifted-only knows what to
@@ -161,6 +166,11 @@ re-check. The cache is a speed-up, never a source of truth.
 
 With --archive-url, a fixture whose transaction RPC no longer keeps is
 checked against the history archive, using the ledger in its provenance.
+
+Fixtures captured from a local Quickstart network are skipped by default with
+the reason "captured from an ephemeral local network", because their tx
+hashes and ledgers differ in every fresh container. Pass --include-local to
+check them anyway.
 
 With --format json, a single JSON document is printed instead of the
 human-readable report: the counts, and one entry per fixture, including the
@@ -172,6 +182,11 @@ With --format junit or --format tap, the report is rendered for a CI test
 reporter: one test case per fixture, drift reported as a failure, and a
 fixture that could not be checked reported as an error. --output writes the
 report to a file instead of standard output, so the terminal stays quiet.
+
+With --format github, drifted and errored fixtures are printed as GitHub
+Actions workflow commands (::error file=...::message) so they annotate the
+pull request. When GITHUB_STEP_SUMMARY is set, a Markdown summary table is
+appended to it in every format unless --no-summary is given.
 
 Exit status is 0 when every checked fixture still matches, 2 when at least one
 has drifted, and 1 when a fixture could not be checked at all. The exit
@@ -187,7 +202,9 @@ status is the same in every format.`,
     --archive-url https://history.stellar.org/prd/core-live/core_live_001
   focus verify testdata/ --format json
   focus verify testdata/ --format junit --output focus-junit.xml
-  focus verify testdata/ --format tap --output focus.tap`,
+  focus verify testdata/ --format tap --output focus.tap
+  focus verify testdata/ --format github
+  focus verify testdata/ --no-summary`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validVerifyFormat(format); err != nil {
 				return err
@@ -220,9 +237,16 @@ status is the same in every format.`,
 				writeErr = writeJUnit(w, report)
 			case formatTAP:
 				writeErr = writeTAP(w, report)
+			case formatGitHub:
+				writeErr = writeGitHub(w, report)
 			}
 			if writeErr != nil {
 				return writeErr
+			}
+			if !noSummary {
+				if summaryErr := appendStepSummary(report); summaryErr != nil {
+					return failureErrorf("writing the step summary: %v", summaryErr)
+				}
 			}
 			return runErr
 		},
@@ -230,9 +254,11 @@ status is the same in every format.`,
 
 	cfg.bindVerifyFlags(cmd)
 	cmd.Flags().StringVar(&format, "format", formatText,
-		"output format: text, json, junit or tap")
+		"output format: text, json, junit, tap or github")
 	cmd.Flags().StringVar(&output, "output", "",
 		"write the report to this file instead of standard output")
+	cmd.Flags().BoolVar(&noSummary, "no-summary", false,
+		"do not append a Markdown summary to GITHUB_STEP_SUMMARY")
 
 	return cmd
 }
@@ -243,11 +269,11 @@ status is the same in every format.`,
 // what the choices are.
 func validVerifyFormat(format string) error {
 	switch format {
-	case formatText, formatJSON, formatJUnit, formatTAP:
+	case formatText, formatJSON, formatJUnit, formatTAP, formatGitHub:
 		return nil
 	default:
-		return usageErrorf("format must be %q, %q, %q or %q, got %q",
-			formatText, formatJSON, formatJUnit, formatTAP, format)
+		return usageErrorf("format must be %q, %q, %q, %q or %q, got %q",
+			formatText, formatJSON, formatJUnit, formatTAP, formatGitHub, format)
 	}
 }
 
@@ -418,6 +444,19 @@ func checkFixture(
 		return ch
 	}
 
+	// A fixture captured from an ephemeral local network cannot be expected
+	// to match anywhere else, so it is skipped rather than reported as
+	// drift — unless --include-local asks for it to be checked anyway.
+	if f.Captured != nil && capture.NormalizeNetwork(f.Captured.Network) == capture.NetworkLocal && !cfg.includeLocal() {
+		reason := "captured from an ephemeral local network"
+		ch.item.Status = statusSkipped
+		ch.item.Error = reason
+		ch.line = fmt.Sprintf("%-40s SKIP    %s\n", path, reason)
+		ch.target = stdout
+		ch.counted = true
+		return ch
+	}
+
 	// Under --drifted-only a fixture whose last check matched the chain,
 	// and which has not changed since, is left alone.
 	if cfg.driftedOnly() {
@@ -465,6 +504,15 @@ func checkFixture(
 	default:
 		ch.item.Status = statusDrifted
 		ch.line = fmt.Sprintf("%-40s DRIFTED\n", path)
+		if f.Captured != nil && f.Captured.Protocol != 0 {
+			if ps, ok := src.(capture.ProtocolSource); ok && f.Captured.Ledger > 0 {
+				if current, perr := ps.Protocol(cmd.Context(), f.Captured.Ledger); perr == nil && current != 0 && current != f.Captured.Protocol {
+					note := fmt.Sprintf("protocol changed %d -> %d since capture", f.Captured.Protocol, current)
+					ch.line = fmt.Sprintf("%-40s DRIFTED %s\n", path, note)
+					ch.item.Error = note
+				}
+			}
+		}
 		ch.target = stderr
 		ch.counted = true
 		if res.Diff != nil {
@@ -584,7 +632,8 @@ func writeVerifyReport(w io.Writer, report *VerifyReport) error {
 // was hand-edited, or merged badly, should be caught while it is being
 // written rather than when a test fails weeks later.
 func newLintCmd(stdout, stderr io.Writer) *cobra.Command {
-	return &cobra.Command{
+	maxUncompressed := "1MB"
+	cmd := &cobra.Command{
 		Use:   "lint [paths...]",
 		Short: "Check golden fixtures for corruption",
 		Long: `Check every fixture for the problems that would otherwise surface only
@@ -615,6 +664,7 @@ problem, so the command can be a step in CI.`,
 				args = []string{defaultVerifyDir}
 			}
 
+			threshold := parseSizeFlag(maxUncompressed)
 			paths, err := collectFixtures(args)
 			if err != nil {
 				return failureErrorf("%v", err)
@@ -625,6 +675,15 @@ problem, so the command can be a step in CI.`,
 
 			var clean, broken, problems int
 			for _, path := range paths {
+				info, err := os.Stat(path)
+				if err == nil && !info.IsDir() {
+					if info.Size() > threshold {
+						fmt.Fprintf(stderr, "%-40s exceeds max-uncompressed (%s)\n", path, humanSize(info.Size()))
+						problems++
+						broken++
+						continue
+					}
+				}
 				found := golden.Lint(path)
 				if len(found) == 0 {
 					fmt.Fprintf(stdout, "%-40s ok\n", path)
@@ -650,4 +709,46 @@ problem, so the command can be a step in CI.`,
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&maxUncompressed, "max-uncompressed", "1MB", "Warn about uncompressed fixtures above this size (e.g. 1MB, 1KB)")
+	return cmd
+}
+
+// parseSizeFlag parses a size string like "1MB" or "1KB" into bytes.
+func parseSizeFlag(s string) int64 {
+	s = strings.TrimSpace(s)
+	s = strings.ToUpper(s)
+	if len(s) == 0 {
+		return 0
+	}
+	var mult int64 = 1
+	numStr := s
+	switch {
+	case strings.HasSuffix(s, "KB"):
+		mult = 1024
+		numStr = s[:len(s)-2]
+	case strings.HasSuffix(s, "MB"):
+		mult = 1024 * 1024
+		numStr = s[:len(s)-2]
+	case strings.HasSuffix(s, "GB"):
+		mult = 1024 * 1024 * 1024
+		numStr = s[:len(s)-2]
+	}
+	var n int64
+	if _, err := fmt.Sscanf(numStr, "%d", &n); err != nil || n == 0 {
+		if _, err := fmt.Sscanf(s, "%d", &n); err != nil {
+			return 0
+		}
+	}
+	return n * mult
+}
+
+// humanSize formats a byte count as a human-readable string.
+func humanSize(n int64) string {
+	if n >= 1024*1024 {
+		return fmt.Sprintf("%d MB", n/(1024*1024))
+	}
+	if n >= 1024 {
+		return fmt.Sprintf("%d KB", n/1024)
+	}
+	return fmt.Sprintf("%d B", n)
 }

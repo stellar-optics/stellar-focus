@@ -107,6 +107,12 @@ func (s *RPCSource) Transaction(ctx context.Context, hash string) ([]Record, err
 	}
 
 	ledger := resp.Ledger
+	var protocol uint32
+	if ledger > 0 {
+		if p, err := s.Protocol(ctx, ledger); err == nil {
+			protocol = p
+		}
+	}
 	var out []Record
 
 	if resp.EnvelopeXDR != "" {
@@ -115,6 +121,7 @@ func (s *RPCSource) Transaction(ctx context.Context, hash string) ([]Record, err
 			Type:        "TransactionEnvelope",
 			XDR:         resp.EnvelopeXDR,
 			Ledger:      ledger,
+			Protocol:    protocol,
 			TxHash:      hash,
 			Description: fmt.Sprintf("envelope of transaction %s", hash),
 		})
@@ -125,6 +132,7 @@ func (s *RPCSource) Transaction(ctx context.Context, hash string) ([]Record, err
 			Type:        "TransactionResult",
 			XDR:         resp.ResultXDR,
 			Ledger:      ledger,
+			Protocol:    protocol,
 			TxHash:      hash,
 			Description: fmt.Sprintf("result of transaction %s (%s)", hash, resp.Status),
 		})
@@ -135,6 +143,7 @@ func (s *RPCSource) Transaction(ctx context.Context, hash string) ([]Record, err
 			Type:        "TransactionMeta",
 			XDR:         resp.ResultMetaXDR,
 			Ledger:      ledger,
+			Protocol:    protocol,
 			TxHash:      hash,
 			Description: fmt.Sprintf("meta of transaction %s", hash),
 		})
@@ -142,6 +151,62 @@ func (s *RPCSource) Transaction(ctx context.Context, hash string) ([]Record, err
 
 	if len(out) == 0 {
 		return nil, fmt.Errorf("transaction %s returned no XDR payloads", hash)
+	}
+	return out, nil
+}
+
+// ledgerEntriesBatchSize is the Soroban RPC maximum number of keys per
+// getLedgerEntries request.
+const ledgerEntriesBatchSize = 200
+
+// Protocol implements ProtocolSource using the ledger's header.
+func (s *RPCSource) Protocol(ctx context.Context, ledger uint32) (uint32, error) {
+	rec, err := s.LedgerHeaderAt(ctx, ledger)
+	if err != nil {
+		return 0, err
+	}
+	fields, err := ParseLedgerHeader(rec.XDR)
+	if err != nil {
+		return 0, err
+	}
+	return fields.Version, nil
+}
+
+// LedgerEntries implements LedgerEntriesSource, fetching keys in chunks of
+// 200 and preserving not-found semantics by mapping missing keys to nil.
+func (s *RPCSource) LedgerEntries(ctx context.Context, keys []string) (map[string][]Record, error) {
+	out := make(map[string][]Record, len(keys))
+	for _, key := range keys {
+		out[key] = nil
+	}
+	for start := 0; start < len(keys); start += ledgerEntriesBatchSize {
+		end := start + ledgerEntriesBatchSize
+		if end > len(keys) {
+			end = len(keys)
+		}
+		chunk := keys[start:end]
+		resp, err := s.client.GetLedgerEntries(ctx, protocol.GetLedgerEntriesRequest{Keys: chunk})
+		if err != nil {
+			return nil, fmt.Errorf("rpc getLedgerEntries: %w", err)
+		}
+		for _, e := range resp.Entries {
+			key := e.KeyXDR
+			if key == "" && len(chunk) == 1 {
+				key = chunk[0]
+			}
+			idx := len(out[key])
+			name := "entry"
+			if idx > 0 {
+				name = fmt.Sprintf("entry-%d", idx)
+			}
+			out[key] = append(out[key], Record{
+				Name:        name,
+				Type:        "LedgerEntryData",
+				XDR:         e.DataXDR,
+				Ledger:      e.LastModifiedLedger,
+				Description: "ledger entry " + key,
+			})
+		}
 	}
 	return out, nil
 }

@@ -22,26 +22,48 @@ it that way.
 
 ## Running the checks CI runs
 
+The `Makefile` is the single list of checks CI runs. `make help` lists every
+target; `make ci` runs the full set locally:
+
 ```sh
-gofmt -l .                  # must print nothing
-go vet ./...
-go test -race ./...
-golangci-lint run ./...
+make ci
 ```
 
-Install the linter if you need it:
+That runs `tidy-check`, `fmt-check`, `build`, `vet`, `lint`, `test`, `cover`,
+`fuzz`, `smoke` and `examples`, in order. Individual targets are available when
+you want a faster loop:
 
 ```sh
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+make test            # go test -race ./...
+make test-verbose    # same, with -v
+make cover           # race tests with coverage; writes coverage.out
+make fuzz            # fuzz both golden-parser targets (FUZZTIME=30s)
+make fmt-check       # gofmt -l . must print nothing
+make smoke           # library smoke test from scripts/smoke.sh
+make examples        # npm ci and tsc --noEmit in examples/
+make lint            # golangci-lint run
 ```
 
-For coverage:
+Install the linter if you need it (the version CI pins is in the Makefile):
 
 ```sh
-go test -race -covermode=atomic -coverprofile=coverage.out \
-  -coverpkg=./pkg/...,./internal/cli ./...
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+```
+
+Fuzzing with `-fuzztime` needs Go 1.27.4 or newer because of
+`go.dev/issue/75804`; `make fuzz` warns when an older toolchain is in use.
+
+For an HTML coverage report after `make cover`:
+
+```sh
 go tool cover -html=coverage.out
 ```
+
+## Adding a test that depends on a new fixture size, dependency or workflow
+
+`examples/` is covered by Dependabot (`npm`, weekly, grouped minor/patch
+updates). `@stellar/stellar-sdk` major upgrades are ignored automatically
+because they need code changes; track those separately.
 
 ## The two rules that matter most
 
@@ -187,6 +209,10 @@ For example `feat/ledger-change-assertions`, `fix/stale-ignore-message`.
 
 ## Pull requests
 
+Put the pull-request description in the pull request, not in the tree. Do not
+commit `PR_*.md`, `lint.out` or other local-run logs; they are gitignored and
+belong in the PR body or a comment.
+
 Before opening one:
 
 - [ ] `go build ./...` passes
@@ -229,3 +255,46 @@ This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
 
 By contributing, you agree that your contributions are licensed under
 Apache-2.0, the same licence as the project.
+
+## Coverage floor
+
+CI enforces a minimum test coverage for each library package. The thresholds
+are checked in to `coverage_thresholds.txt` in the format
+`<package import path>:<minimum percentage>`. A package below its threshold
+fails CI. Thresholds can be raised in the same pull request that raises the
+coverage.
+
+Run the check locally after producing a profile:
+
+```sh
+go test -coverprofile=coverage.out -coverpkg=./pkg/...,./internal/cli ./...
+bash scripts/coverage_floor.sh
+```
+
+The script prints a per-package table and writes the same table to the GitHub
+Actions step summary.
+
+## Doc check markers
+
+Documentation code samples are compiled in CI by `internal/doccheck`. A fenced
+`go` block is checked only when a marker line appears directly above the
+opening fence:
+
+```markdown
+<!-- doccheck: test -->
+```go
+// this block must compile
+```
+```
+
+Mark intentionally partial snippets with `<!-- doccheck: skip -->` above the
+fence. Unmarked blocks are ignored, so existing illustrative fragments keep
+working. Checked blocks must either be complete Go files or fragments that use
+the package qualifiers `testing`, `focus`, `golden`, `xdr`, `os`, `fmt`,
+`strings`, `time`, or `filepath`.
+
+Run the check locally with:
+
+```sh
+go test ./internal/doccheck -count=1
+```

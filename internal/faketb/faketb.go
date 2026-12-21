@@ -3,6 +3,7 @@ package faketb
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 )
@@ -22,6 +23,13 @@ type TB struct {
 	mu sync.Mutex
 	// fatalCalled is set when Fatalf is called, to simulate test halting.
 	fatalCalled bool
+	// cleanups holds functions registered through Cleanup, in registration
+	// order. RunCleanups executes them last-in, first-out, matching
+	// testing.T.
+	cleanups []func()
+	// tempDirs holds every directory TempDir created, so a test can check
+	// what was allocated even after RunCleanups removes them.
+	tempDirs []string
 }
 
 // New returns a recording TB.
@@ -55,6 +63,71 @@ func (t *TB) Fatalf(format string, args ...any) {
 
 // Name implements focus.TB.
 func (t *TB) Name() string { return t.TestName }
+
+// Cleanup implements focus.TB, recording fn to run when the fake test ends.
+//
+// Nothing runs it automatically — a fake has no test lifecycle to hook — so
+// the test that registered cleanups calls RunCleanups (or Reset, which runs
+// them first) when it wants the teardown a real testing.T would perform.
+func (t *TB) Cleanup(fn func()) {
+	if fn == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.cleanups = append(t.cleanups, fn)
+}
+
+// TempDir implements focus.TB, creating a real temporary directory.
+//
+// The directory is removed by a registered cleanup, exactly as testing.T
+// removes its own, so RunCleanups (or Reset) is what deletes it. A failure
+// to create the directory is recorded through Fatalf and an empty string is
+// returned, because the interface has no error return to carry it.
+func (t *TB) TempDir() string {
+	dir, err := os.MkdirTemp("", "faketb-*")
+	if err != nil {
+		t.Fatalf("faketb: creating temp dir: %v", err)
+		return ""
+	}
+	t.mu.Lock()
+	t.tempDirs = append(t.tempDirs, dir)
+	t.mu.Unlock()
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+// TempDirs returns every directory TempDir created, in creation order.
+func (t *TB) TempDirs() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return append([]string{}, t.tempDirs...)
+}
+
+// CleanupCount returns how many cleanups are registered and not yet run.
+func (t *TB) CleanupCount() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.cleanups)
+}
+
+// RunCleanups runs the registered cleanups last-in, first-out, as testing.T
+// does at the end of a test, and clears the list. Cleanups registered by a
+// cleanup while it runs are run as well, before RunCleanups returns.
+func (t *TB) RunCleanups() {
+	for {
+		t.mu.Lock()
+		n := len(t.cleanups)
+		if n == 0 {
+			t.mu.Unlock()
+			return
+		}
+		fn := t.cleanups[n-1]
+		t.cleanups = t.cleanups[:n-1]
+		t.mu.Unlock()
+		fn()
+	}
+}
 
 // Failed reports whether anything was recorded.
 func (t *TB) Failed() bool {
@@ -163,13 +236,18 @@ func (t *TB) FatalsContaining(substr string) []string {
 }
 
 // Reset clears all recorded messages and state, allowing reuse of the TB.
+//
+// Registered cleanups run first — including removing TempDir directories —
+// so reusing the fake never leaks the previous fake test's scratch state.
 func (t *TB) Reset() {
+	t.RunCleanups()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.Errors = nil
 	t.Fatals = nil
 	t.Helpers = 0
 	t.fatalCalled = false
+	t.tempDirs = nil
 }
 
 // AssertErrorCount fails the test if the error count doesn't match expected.
