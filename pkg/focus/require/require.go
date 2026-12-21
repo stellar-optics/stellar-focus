@@ -720,6 +720,13 @@ func ClawbackClaimableBalanceMeta(t focus.TB, meta xdr.TransactionMeta, wantBala
 	focus.AssertClawbackClaimableBalanceMeta(fatal(t), meta, wantBalanceID, opts...)
 }
 
+// ClaimClaimableBalance is focus.AssertClaimClaimableBalance, stopping the
+// test on failure.
+func ClaimClaimableBalance(t focus.TB, env xdr.TransactionEnvelope, meta, result focus.Value, index int, balanceID, claimant focus.Value, wantCode string) {
+	t.Helper()
+	focus.AssertClaimClaimableBalance(fatal(t), env, meta, result, index, balanceID, claimant, wantCode)
+}
+
 // EntrySponsoredBy is focus.AssertEntrySponsoredBy, stopping the test on
 // failure.
 func EntrySponsoredBy(t focus.TB, meta, targetEntry, sponsorAccount focus.Value) {
