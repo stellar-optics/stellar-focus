@@ -1,12 +1,15 @@
 package focus
 
 import (
+	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math/big"
 	"sort"
 	"strings"
 
+	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 )
@@ -71,15 +74,14 @@ type specField struct {
 
 // specIndex is a contract's specification, indexed by name.
 //
-// It is built once per assertion, so a spec that is a few hundred entries
-// long costs one pass rather than one per event.
+// The indexing is lens's: a lens.ContractSpec keyed by function, struct,
+// union, enum, error enum and event name, the same index `lens decode --spec`
+// decorates values with. What focus adds on top is the matching — turning a
+// test's map of field names into the ScVal the contract would produce, and
+// naming the field that differs. It is built once per assertion, so a spec a
+// few hundred entries long costs one pass rather than one per event.
 type specIndex struct {
-	events    map[string]*xdr.ScSpecEventV0
-	structs   map[string]*xdr.ScSpecUdtStructV0
-	unions    map[string]*xdr.ScSpecUdtUnionV0
-	enums     map[string]*xdr.ScSpecUdtEnumV0
-	errEnums  map[string]*xdr.ScSpecUdtErrorEnumV0
-	functions map[string]*xdr.ScSpecFunctionV0
+	cs *lens.ContractSpec
 }
 
 // newSpecIndex indexes a contract's specification entries.
@@ -88,60 +90,38 @@ type specIndex struct {
 // specification is an input, and a broken one should cost the names it
 // carries, not the whole assertion.
 func newSpecIndex(entries []xdr.ScSpecEntry) *specIndex {
-	idx := &specIndex{
-		events:    map[string]*xdr.ScSpecEventV0{},
-		structs:   map[string]*xdr.ScSpecUdtStructV0{},
-		unions:    map[string]*xdr.ScSpecUdtUnionV0{},
-		enums:     map[string]*xdr.ScSpecUdtEnumV0{},
-		errEnums:  map[string]*xdr.ScSpecUdtErrorEnumV0{},
-		functions: map[string]*xdr.ScSpecFunctionV0{},
+	cs := lens.NewContractSpec()
+	for _, entry := range entries {
+		cs.AddEntry(entry)
 	}
-	for i := range entries {
-		entry := entries[i]
-		switch entry.Kind {
-		case xdr.ScSpecEntryKindScSpecEntryEventV0:
-			if entry.EventV0 != nil {
-				idx.events[string(entry.EventV0.Name)] = entry.EventV0
-			}
-		case xdr.ScSpecEntryKindScSpecEntryUdtStructV0:
-			if entry.UdtStructV0 != nil {
-				idx.structs[entry.UdtStructV0.Name] = entry.UdtStructV0
-			}
-		case xdr.ScSpecEntryKindScSpecEntryUdtUnionV0:
-			if entry.UdtUnionV0 != nil {
-				idx.unions[entry.UdtUnionV0.Name] = entry.UdtUnionV0
-			}
-		case xdr.ScSpecEntryKindScSpecEntryUdtEnumV0:
-			if entry.UdtEnumV0 != nil {
-				idx.enums[entry.UdtEnumV0.Name] = entry.UdtEnumV0
-			}
-		case xdr.ScSpecEntryKindScSpecEntryUdtErrorEnumV0:
-			if entry.UdtErrorEnumV0 != nil {
-				idx.errEnums[entry.UdtErrorEnumV0.Name] = entry.UdtErrorEnumV0
-			}
-		case xdr.ScSpecEntryKindScSpecEntryFunctionV0:
-			if entry.FunctionV0 != nil {
-				idx.functions[string(entry.FunctionV0.Name)] = entry.FunctionV0
-			}
-		}
-	}
-	return idx
+	return &specIndex{cs: cs}
 }
 
 // empty reports whether the specification names nothing at all, in which case
 // the caller is better off rendering values the way it always has.
 func (s *specIndex) empty() bool {
-	return s == nil ||
-		(len(s.events) == 0 && len(s.structs) == 0 && len(s.unions) == 0 &&
-			len(s.enums) == 0 && len(s.errEnums) == 0 && len(s.functions) == 0)
+	return s == nil || s.cs == nil ||
+		(len(s.cs.Events) == 0 && len(s.cs.Structs) == 0 && len(s.cs.Unions) == 0 &&
+			len(s.cs.Enums) == 0 && len(s.cs.ErrorEnums) == 0 && len(s.cs.Functions) == 0)
+}
+
+// functionCount is the number of functions the specification declares.
+func (s *specIndex) functionCount() int {
+	if s == nil || s.cs == nil {
+		return 0
+	}
+	return len(s.cs.Functions)
 }
 
 // event returns the specification entry for an event, by name.
 func (s *specIndex) event(name string) *xdr.ScSpecEventV0 {
-	if s == nil {
+	if s == nil || s.cs == nil {
 		return nil
 	}
-	return s.events[name]
+	if event, ok := s.cs.Events[name]; ok {
+		return &event
+	}
+	return nil
 }
 
 // findEvent returns the event a set of topics belongs to.
@@ -158,7 +138,7 @@ func (s *specIndex) findEvent(topics []xdr.ScVal) *xdr.ScSpecEventV0 {
 		if !ok {
 			continue
 		}
-		if event, ok := s.events[string(sym)]; ok {
+		if event := s.event(string(sym)); event != nil {
 			return event
 		}
 	}
@@ -167,10 +147,10 @@ func (s *specIndex) findEvent(topics []xdr.ScVal) *xdr.ScSpecEventV0 {
 
 // functionOutput returns the type of a function's return value.
 func (s *specIndex) functionOutput(name string) (xdr.ScSpecTypeDef, bool) {
-	if s == nil {
+	if s == nil || s.cs == nil {
 		return xdr.ScSpecTypeDef{}, false
 	}
-	fn, ok := s.functions[name]
+	fn, ok := s.cs.Functions[name]
 	if !ok || len(fn.Outputs) == 0 {
 		return xdr.ScSpecTypeDef{}, false
 	}
@@ -182,13 +162,38 @@ func (s *specIndex) functionOutput(name string) (xdr.ScSpecTypeDef, bool) {
 // It lets a caller leave the function name out when there is no ambiguity
 // about which one is meant.
 func (s *specIndex) onlyFunction() (string, bool) {
-	if s == nil || len(s.functions) != 1 {
+	if s.functionCount() != 1 {
 		return "", false
 	}
-	for name := range s.functions {
+	for name := range s.cs.Functions {
 		return name, true
 	}
 	return "", false
+}
+
+// structFields returns the fields of a struct or the cases of a union, by
+// name, as the named parts of a map-shaped value. A struct and a union are
+// both maps on the wire — a struct keyed by its field names, a union keyed
+// by its case name.
+func (s *specIndex) structFields(name string) ([]specField, bool) {
+	if s == nil || s.cs == nil {
+		return nil, false
+	}
+	if st, ok := s.cs.Structs[name]; ok {
+		fields := make([]specField, 0, len(st.Fields))
+		for _, f := range st.Fields {
+			fields = append(fields, specField{name: f.Name, def: &f.Type})
+		}
+		return fields, true
+	}
+	if union, ok := s.cs.Unions[name]; ok {
+		fields := make([]specField, 0, len(union.Cases))
+		for _, c := range union.Cases {
+			fields = append(fields, specField{name: unionCaseName(c), def: unionCaseType(c)})
+		}
+		return fields, true
+	}
+	return nil, false
 }
 
 // resolveType resolves a type definition into the shape of the value it
@@ -207,19 +212,7 @@ func (s *specIndex) resolveType(def *xdr.ScSpecTypeDef) specType {
 		if def.Udt == nil {
 			break
 		}
-		name := def.Udt.Name
-		if st, ok := s.structs[name]; ok {
-			fields := make([]specField, 0, len(st.Fields))
-			for _, f := range st.Fields {
-				fields = append(fields, specField{name: f.Name, def: &f.Type})
-			}
-			return specType{shape: shapeFields, fields: fields, def: def}
-		}
-		if union, ok := s.unions[name]; ok {
-			fields := make([]specField, 0, len(union.Cases))
-			for _, c := range union.Cases {
-				fields = append(fields, specField{name: unionCaseName(c), def: unionCaseType(c)})
-			}
+		if fields, ok := s.structFields(def.Udt.Name); ok {
 			return specType{shape: shapeFields, fields: fields, def: def}
 		}
 
@@ -449,10 +442,10 @@ func (s *specIndex) describeSpecLeaf(t specType, v xdr.ScVal) string {
 
 // enumCaseName returns the name of the enum case a value carries.
 func (s *specIndex) enumCaseName(enum string, v xdr.ScVal) (string, bool) {
-	if s == nil {
+	if s == nil || s.cs == nil {
 		return "", false
 	}
-	e, ok := s.enums[enum]
+	e, ok := s.cs.Enums[enum]
 	if !ok {
 		return "", false
 	}
@@ -928,21 +921,10 @@ func (s *specIndex) specScValDef(def *xdr.ScSpecTypeDef, want any) (xdr.ScVal, e
 			return xdr.ScVal{}, fmt.Errorf("want a value of %T, got %T", want, want)
 		}
 		name := def.Udt.Name
-		if st, ok := s.structs[name]; ok {
-			fields := make([]specField, 0, len(st.Fields))
-			for _, f := range st.Fields {
-				fields = append(fields, specField{name: f.Name, def: &f.Type})
-			}
+		if fields, ok := s.structFields(name); ok {
 			return s.specScVal(specType{shape: shapeFields, fields: fields}, want)
 		}
-		if union, ok := s.unions[name]; ok {
-			fields := make([]specField, 0, len(union.Cases))
-			for _, c := range union.Cases {
-				fields = append(fields, specField{name: unionCaseName(c), def: unionCaseType(c)})
-			}
-			return s.specScVal(specType{shape: shapeFields, fields: fields}, want)
-		}
-		if enum, ok := s.enums[name]; ok {
+		if enum, ok := s.cs.Enums[name]; ok {
 			str, ok := want.(string)
 			if !ok {
 				return xdr.ScVal{}, fmt.Errorf("want an enum case name, got %T", want)
@@ -1214,103 +1196,62 @@ func bigToInt128(n *big.Int) xdr.Int128Parts {
 //
 // A module without a specification section is not an error: it simply has no
 // specification, and an empty list is returned.
+//
+// The section is read by lens (lens.ExtractWasmContractSpec), the same
+// reader `lens decode --spec` uses, and holds the entries back to back as
+// the Soroban toolchain writes them. A section that starts with a big-endian
+// entry count, which earlier releases of this package wrote and read, is
+// still accepted when it decodes exactly.
 func ContractSpec(wasm []byte) ([]xdr.ScSpecEntry, error) {
-	payload, err := contractSpecPayload(wasm)
-	if err != nil {
-		return nil, err
+	payload, err := lens.ExtractWasmContractSpec(wasm)
+	switch {
+	case errors.Is(err, lens.ErrInvalidWasm):
+		if len(wasm) < 8 {
+			return nil, fmt.Errorf("the contract is %d bytes long, which is too short to be a WASM module: %w",
+				len(wasm), err)
+		}
+		return nil, fmt.Errorf("the contract does not start with the WASM magic number: %w", err)
+	case errors.Is(err, lens.ErrNoContractSpecSection):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("reading the contract's specification section: %w", err)
 	}
-	if payload == nil {
+	if len(payload) == 0 {
 		return nil, nil
 	}
-	return decodeSpecEntries(payload)
+	if entries, ok := countedSpecEntries(payload); ok {
+		return entries, nil
+	}
+	cs, err := lens.ParseContractSpec(payload)
+	if err != nil {
+		return nil, fmt.Errorf("decoding the contract's specification: %w", err)
+	}
+	return cs.Entries, nil
 }
 
-// contractSpecSection is the name of the custom section a contract's
-// specification is stored in.
-const contractSpecSection = "contractspec"
-
-// contractSpecPayload finds the specification section of a WASM module and
-// returns its payload.
-//
-// The module is walked rather than decoded, because the WebAssembly binary
-// format is simple enough to read directly and the section is the only part
-// of it that matters here.
-func contractSpecPayload(wasm []byte) ([]byte, error) {
-	if len(wasm) < 8 {
-		return nil, fmt.Errorf("the contract is %d bytes long, which is too short to be a WASM module", len(wasm))
-	}
-	if string(wasm[:4]) != "\x00asm" {
-		return nil, fmt.Errorf("the contract does not start with the WASM magic number")
-	}
-
-	rest := wasm[8:]
-	for len(rest) > 0 {
-		id := rest[0]
-		size, read, err := readLEB128(rest[1:])
-		if err != nil {
-			return nil, fmt.Errorf("reading the contract's section size: %w", err)
-		}
-		rest = rest[1+read:]
-		if uint64(len(rest)) < size {
-			return nil, fmt.Errorf("the contract's section claims %d bytes, but only %d are left", size, len(rest))
-		}
-		content := rest[:size]
-		rest = rest[size:]
-
-		if id != 0 {
-			continue
-		}
-		name, read, err := readLEB128(content)
-		if err != nil {
-			return nil, fmt.Errorf("reading the contract's section name: %w", err)
-		}
-		if uint64(len(content)) < uint64(read)+name {
-			return nil, fmt.Errorf("the contract's section name claims %d bytes, but only %d are left", name, len(content))
-		}
-		sectionName := string(content[read : uint64(read)+name])
-		if !strings.HasPrefix(sectionName, contractSpecSection) {
-			continue
-		}
-		return content[uint64(read)+name:], nil
-	}
-	return nil, nil
-}
-
-// readLEB128 reads an unsigned LEB128 integer, as the WebAssembly binary
-// format encodes lengths.
-func readLEB128(data []byte) (value uint64, read int, err error) {
-	for i := 0; i < len(data); i++ {
-		if i > 9 {
-			return 0, 0, fmt.Errorf("the integer is too long to be a length")
-		}
-		b := data[i]
-		value |= uint64(b&0x7f) << (7 * uint(i))
-		if b&0x80 == 0 {
-			return value, i + 1, nil
-		}
-	}
-	return 0, 0, fmt.Errorf("the integer is truncated")
-}
-
-// decodeSpecEntries decodes the XDR-encoded entries of a specification.
-func decodeSpecEntries(payload []byte) ([]xdr.ScSpecEntry, error) {
+// countedSpecEntries decodes a specification section that starts with an
+// entry count, reporting false unless the count and the entries account for
+// every byte: a section written the Soroban way is never read this way by
+// accident.
+func countedSpecEntries(payload []byte) ([]xdr.ScSpecEntry, bool) {
 	if len(payload) < 4 {
-		return nil, fmt.Errorf("the contract's specification is %d bytes long, which is too short to hold a count", len(payload))
+		return nil, false
 	}
-
 	count := binary.BigEndian.Uint32(payload[:4])
-	rest := payload[4:]
-
+	if uint64(count) > uint64(len(payload)) {
+		return nil, false
+	}
+	reader := bytes.NewReader(payload[4:])
 	entries := make([]xdr.ScSpecEntry, 0, count)
-	decoder := xdr.NewBytesDecoder()
 	for i := uint32(0); i < count; i++ {
 		var entry xdr.ScSpecEntry
-		n, err := decoder.DecodeBytes(&entry, rest)
-		if err != nil {
-			return nil, fmt.Errorf("decoding the contract's specification: %w", err)
+		if _, err := xdr.Unmarshal(reader, &entry); err != nil {
+			return nil, false
 		}
-		rest = rest[n:]
 		entries = append(entries, entry)
 	}
-	return entries, nil
+	if reader.Len() != 0 {
+		return nil, false
+	}
+	return entries, true
 }

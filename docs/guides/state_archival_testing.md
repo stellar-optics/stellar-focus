@@ -103,16 +103,19 @@ present) on failure:
 package archival_test
 
 import (
-    "os"
     "testing"
 
     "github.com/stellar/go-stellar-sdk/xdr"
     "github.com/stellar-optics/stellar-focus/pkg/focus"
+    "github.com/stellar-optics/stellar-focus/pkg/golden"
     "github.com/stellar-optics/stellar-focus/pkg/ledgerkey"
 )
 
 func TestExtendTTLChangesLiveUntilLedgerSeq(t *testing.T) {
-    metaXDR := os.Getenv("FOCUS_META_XDR")
+    // golden.Value loads a captured fixture (any format, compressed or not),
+    // fails the test if it cannot, and returns the payload decoded as the type
+    // the fixture records.
+    metaXDR := golden.Value(t, "testdata/extend_ttl.meta.golden.json")
     key, err := ledgerkey.ContractData("CBGSB...", "counter", xdr.ContractDataDurabilityPersistent)
     if err != nil {
         t.Fatalf("building key: %v", err)
@@ -208,7 +211,7 @@ against accidental size growth in the contract's storage footprint.
 
 ```go
 func TestRestoreFootprintChargesRentFee(t *testing.T) {
-    envelopeXDR := fixtureXDR(t, "restore_footprint.env.txt")
+    envelopeXDR := golden.Value(t, "testdata/restore_footprint.envelope.golden.json")
 
     // The resource fee must not exceed this budget (in stroops).
     // Tune the number to your contract's footprint.
@@ -229,10 +232,15 @@ the result XDR:
 
 ```go
 func TestRestoreFootprintResultFee(t *testing.T) {
-    resultXDR := fixtureXDR(t, "restore_footprint.result.txt")
+    // golden.Load gives the fixture itself, for code that wants the SDK type
+    // rather than an assertion input.
+    fixture, err := golden.Load("testdata/restore_footprint.result.golden.json")
+    if err != nil {
+        t.Fatalf("loading fixture: %v", err)
+    }
 
     var result xdr.TransactionResult
-    if err := xdr.SafeUnmarshalBase64(resultXDR, &result); err != nil {
+    if err := xdr.SafeUnmarshalBase64(fixture.XDR, &result); err != nil {
         t.Fatalf("decoding result: %v", err)
     }
 

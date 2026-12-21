@@ -1248,3 +1248,138 @@ func NewProvenance(networkName, endpoint string, ledger uint32, txHash string, a
 		Endpoint:          endpoint,
 	}
 }
+
+// Value loads the fixture at path and returns its payload as an assertion
+// input, failing the test when it cannot.
+//
+// It is the one-liner between a captured fixture file and an assertion:
+//
+//	meta := golden.Value(t, "testdata/restore.meta.golden.json")
+//	focus.AssertEventEmitted(t, meta, want)
+//
+// Every format Load reads works — JSON, YAML, text, TOML, compact — gzipped
+// or zstd-compressed or not. The payload is decoded as the type the fixture
+// records, and returned as a *lens.Value, so an assertion never has to guess
+// the type of a short or ambiguous payload. An unreadable file, or an XDR
+// that does not decode as its recorded type, fails the test with t.Fatalf
+// naming the path.
+func Value(t focus.TB, path string) focus.Value {
+	t.Helper()
+	f, err := Load(path)
+	if err != nil {
+		t.Fatalf("golden.Value: loading %s: %v", path, err)
+		return nil
+	}
+	decoded, err := decodeFixture(f)
+	if err != nil {
+		t.Fatalf("golden.Value: %s: %v", path, err)
+		return nil
+	}
+	return decoded
+}
+
+// Fixtures loads every fixture under dir whose file name matches glob, and
+// returns each payload keyed by its name: the path relative to dir, with
+// forward slashes and without the golden and compression suffixes.
+//
+// It is for table tests over a directory of captures:
+//
+//	for name, meta := range golden.Fixtures(t, "testdata", "*.meta.golden.json") {
+//		t.Run(name, func(t *testing.T) { focus.AssertSuccess(t, meta) })
+//	}
+//
+// glob is matched against the file name alone, with filepath.Match; an
+// empty glob matches every fixture. Payloads are decoded as Value decodes
+// them. A malformed glob, an unreadable fixture, or a directory with no
+// matching fixture fails the test: an empty table would pass without
+// checking anything.
+func Fixtures(t focus.TB, dir, glob string) map[string]focus.Value {
+	t.Helper()
+	if glob != "" {
+		if _, err := filepath.Match(glob, ""); err != nil {
+			t.Fatalf("golden.Fixtures: pattern %q: %v", glob, err)
+			return nil
+		}
+	}
+
+	out := map[string]focus.Value{}
+	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || !isFixtureFile(entry.Name()) {
+			return nil
+		}
+		if glob != "" {
+			// The pattern was checked before the walk, so Match cannot fail.
+			if ok, err := filepath.Match(glob, entry.Name()); err != nil || !ok {
+				return nil //nolint:nilerr // a malformed pattern was rejected above
+			}
+		}
+		f, err := Load(path)
+		if err != nil {
+			return fmt.Errorf("loading %s: %w", path, err)
+		}
+		decoded, err := decodeFixture(f)
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		out[fixtureName(filepath.ToSlash(rel))] = decoded
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("golden.Fixtures: %v", err)
+		return nil
+	}
+	if len(out) == 0 {
+		t.Fatalf("golden.Fixtures: no fixture in %s matches %q", dir, glob)
+		return nil
+	}
+	return out
+}
+
+// decodeFixture decodes a fixture's payload as the type it records.
+func decodeFixture(f *Fixture) (*lens.Value, error) {
+	if f.Type == "" {
+		return nil, fmt.Errorf("fixture records no XDR type")
+	}
+	decoded, err := lens.DecodeAs(f.XDR, f.Type)
+	if err != nil {
+		return nil, fmt.Errorf("decoding the payload as a %s: %w", f.Type, err)
+	}
+	return decoded, nil
+}
+
+// fixtureSuffixes are the file name endings of every fixture format, longest
+// first so a compact name is not read as plain JSON.
+var fixtureSuffixes = []string{
+	".min.json", ".compact.json",
+	JSON.DefaultSuffix(), YAML.DefaultSuffix(), Text.DefaultSuffix(), TOML.DefaultSuffix(),
+}
+
+// isFixtureFile reports whether name is a fixture file in any format, plain
+// or compressed.
+func isFixtureFile(name string) bool {
+	name = TrimCompressionSuffix(name)
+	for _, suffix := range fixtureSuffixes {
+		if strings.HasSuffix(name, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// fixtureName drops the compression and fixture suffixes from a path.
+func fixtureName(path string) string {
+	path = TrimCompressionSuffix(path)
+	for _, suffix := range fixtureSuffixes {
+		if strings.HasSuffix(path, suffix) {
+			return strings.TrimSuffix(path, suffix)
+		}
+	}
+	return path
+}

@@ -168,6 +168,7 @@ precedence.`,
 		newCacheCmd(cfg, stdout),
 		newGenCmd(cfg, stdout),
 		newMutateCmd(stdout),
+		newBundleCmd(cfg, stdout, stderr),
 	)
 	return root
 }
