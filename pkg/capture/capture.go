@@ -625,7 +625,14 @@ func Verify(ctx context.Context, src Source, path string, f *golden.Fixture) Ver
 		return result
 	}
 
-	if f.Captured == nil || f.Captured.TxHash == "" {
+	if f.Captured != nil && f.Captured.Mutated {
+		result.Err = fmt.Errorf("fixture is a deliberately corrupted negative fixture written by focus mutate, " +
+			"so there is nothing on the network to compare it with")
+		return result
+	}
+
+	header := IsLedgerHeaderFixture(f)
+	if f.Captured == nil || (f.Captured.TxHash == "" && !header) {
 		result.Err = fmt.Errorf(
 			"no capture provenance, so there is nothing to re-fetch (was this fixture written by hand?)")
 		return result
@@ -646,6 +653,10 @@ func Verify(ctx context.Context, src Source, path string, f *golden.Fixture) Ver
 				f.Captured.NetworkPassphrase, passphrase)
 			return result
 		}
+	}
+
+	if header {
+		return verifyLedgerHeader(ctx, src, result, f)
 	}
 
 	records, err := FetchTransaction(ctx, src, f.Captured.TxHash, f.Captured.Ledger)
@@ -704,6 +715,9 @@ type LedgerRangeOptions struct {
 	Backoff time.Duration
 	// KeepEndpoint records the endpoint verbatim instead of redacting it.
 	KeepEndpoint bool
+	// WithMeta also records each ledger's LedgerCloseMeta, which needs a
+	// source that implements LedgerMetaSource.
+	WithMeta bool
 }
 
 // recordedEndpoint returns the endpoint to store in provenance. Credentials
@@ -759,6 +773,12 @@ func CaptureLedgerRangeWithOptions(
 	if !ok {
 		return nil, fmt.Errorf("source %q cannot capture a ledger range: it does not serve ledger headers", src.Name())
 	}
+	var metaSource LedgerMetaSource
+	if opts.WithMeta {
+		if metaSource, ok = src.(LedgerMetaSource); !ok {
+			return nil, fmt.Errorf("source %q cannot capture ledger close metadata", src.Name())
+		}
+	}
 
 	defaults := defaultLedgerRangeOptions()
 	if opts.Interval <= 0 {
@@ -795,6 +815,18 @@ func CaptureLedgerRangeWithOptions(
 		if err != nil {
 			return nil, fmt.Errorf("capturing ledger %d: %w", sequence, err)
 		}
+		if metaSource != nil {
+			if err := wait(ctx, opts.Interval); err != nil {
+				return nil, err
+			}
+			meta, err := fetchWithRetry(ctx, opts, func() (Record, error) {
+				return metaSource.LedgerCloseMetaAt(ctx, sequence)
+			})
+			if err != nil {
+				return nil, fmt.Errorf("capturing close metadata of ledger %d: %w", sequence, err)
+			}
+			entry.MetaXDR = meta.XDR
+		}
 		bundle.Ledgers = append(bundle.Ledgers, entry)
 
 		if sequence == end || sequence == math.MaxUint32 {
@@ -812,6 +844,15 @@ func fetchLedgerHeader(
 	sequence uint32,
 	opts LedgerRangeOptions,
 ) (Record, error) {
+	return fetchWithRetry(ctx, opts, func() (Record, error) {
+		return src.LedgerHeaderAt(ctx, sequence)
+	})
+}
+
+// fetchWithRetry runs fetch, retrying with exponential backoff under opts.
+// A ledger the source does not have is not retried: asking again will not
+// make an expired ledger reappear.
+func fetchWithRetry(ctx context.Context, opts LedgerRangeOptions, fetch func() (Record, error)) (Record, error) {
 	var lastErr error
 	for attempt := 0; attempt <= opts.Retries; attempt++ {
 		if attempt > 0 {
@@ -824,13 +865,16 @@ func fetchLedgerHeader(
 			}
 		}
 
-		record, err := src.LedgerHeaderAt(ctx, sequence)
+		record, err := fetch()
 		if err == nil {
 			return record, nil
 		}
 		lastErr = err
 		if ctx.Err() != nil {
 			return Record{}, ctx.Err()
+		}
+		if errors.Is(err, ErrNotFound) {
+			break
 		}
 	}
 	return Record{}, lastErr

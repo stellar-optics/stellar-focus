@@ -138,8 +138,8 @@ func newVerifyCmd(cfg *config, stdout, stderr io.Writer) *cobra.Command {
 		Long: `Re-fetch each fixture from the network and report any that no longer match.
 
 Only fixtures carrying capture provenance can be checked; hand-written ones,
-and ones captured with --sanitize are skipped and reported as such rather
-than silently passing. Fixtures must have valid provenance (network, ledger, and transaction hash) to be re-fetched from the archive or history.
+ones captured with --sanitize, and negative fixtures written by focus mutate
+are skipped and reported as such rather than silently passing. Fixtures must have valid provenance (network, ledger, and transaction hash) to be re-fetched from the archive or history.
 
 Paths may be files, directories or patterns. A directory is searched all the
 way down, so fixtures kept in subdirectories are checked too; a pattern is
@@ -480,7 +480,7 @@ func checkFixture(
 		ch.line = fmt.Sprintf("%-40s GONE    %v\n", path, res.Err)
 		ch.target = stderr
 		ch.counted = true
-	case res.Err != nil && (f.Captured == nil || f.Captured.TxHash == "" || f.Captured.Sanitized):
+	case res.Err != nil && uncheckable(f):
 		// No capture provenance: there is nothing to re-fetch, so the
 		// fixture is skipped but it was still looked at.
 		ch.item.Status = statusSkipped
@@ -530,6 +530,22 @@ func checkFixture(
 		}
 	}
 	return ch
+}
+
+// uncheckable reports whether a fixture has nothing on the network to be
+// checked against: written by hand, captured with --sanitize, or a negative
+// fixture from focus mutate. Such a fixture is skipped, never counted as
+// drift.
+func uncheckable(f *golden.Fixture) bool {
+	switch {
+	case f.Captured == nil:
+		return true
+	case f.Captured.Sanitized, f.Captured.Mutated:
+		return true
+	case f.Captured.TxHash == "":
+		return !capture.IsLedgerHeaderFixture(f)
+	}
+	return false
 }
 
 // verifyFixtureSet checks every fixture with a bounded pool of workers.

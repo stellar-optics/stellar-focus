@@ -863,6 +863,38 @@ An archive holds envelopes and results, not meta. `focus verify` with
 `--archive-url` uses the ledger each fixture recorded, so no `--ledger` is
 needed there.
 
+### Capturing ledgers
+
+The ledger assertions — `AssertLedgerHeader`, `AssertFeePool`,
+`AssertFeePoolChanged`, `AssertLedgerCloseMetaProtocol` — read ledger headers
+and close metadata. `focus capture ledger-header` records one header, and
+`focus capture ledgers` a consecutive range:
+
+```sh
+# The latest ledger, or a named one
+focus capture ledger-header --out testdata/
+focus capture ledger-header 1234567 --out testdata/
+
+# Ledgers 1234560 through 1234569, with their LedgerCloseMeta
+focus capture ledgers --from 1234560 --to 1234569 --with-meta --out testdata/ledgers/
+```
+
+Each header becomes `ledger_<seq>_header.golden.json` (and, with `--with-meta`,
+`ledger_<seq>_meta.golden.json`), stamped with the ledger so `focus verify`
+re-checks it. A range also writes `ledgers_<from>-<to>.ledgers.json`, a
+`capture.LedgerBatchBundle` that `capture.VerifyLedgerBatch` re-checks as one
+ordered unit.
+
+A range is spaced out by `--rate` (100ms by default) and each ledger is retried
+with backoff (`--max-retries`, `--retry-delay`). RPC keeps only about the last
+seven days of ledgers on the public endpoints; a range that starts earlier is
+refused before anything is fetched, with a pointer to `--archive-url`.
+
+Ledger fixtures are large, so CI should re-check them against local dumps
+rather than a public RPC. With `--file-source`, ledgers are read from
+`ledger-<seq>.header.xdr` and `ledger-<seq>.meta.xdr` in that directory, both
+for capture and for `focus verify`.
+
 ### Verifying offline
 
 `--file-source <dir>` reads XDR dumps from a directory instead of the
@@ -1034,6 +1066,63 @@ keep their values; only the decoded section is rewritten. A fixture that is
 already current is not rewritten at all, so the command is safe to run over a
 whole `testdata` directory and leaves an empty pull request when there is
 nothing to fix.
+
+### Generating replay tests
+
+`focus gen test` turns fixtures into one table-driven Go test that loads each
+fixture and checks it against the payload that was captured — and, for a
+transaction envelope, its operation types. A fixture edited by hand, or a
+decoder that changed underneath it, fails as an ordinary test:
+
+```sh
+focus capture tx 2b2e276a… --out testdata/
+focus gen test testdata/ --package mypkg_test --out replay_test.go
+```
+
+`--require` makes each check fatal (through `pkg/focus/require`) and
+`--parallel` runs the fixtures with `t.Parallel`. The output is gofmt-clean and
+deterministic — the same fixtures in, byte-identical `_test.go` out — and its
+header names the command and focus version that produced it. In CI,
+`--check` writes nothing and exits with status 2 when the file is missing or
+stale, the way `gofmt -l` and `focus fmt --check` do:
+
+```sh
+focus gen test testdata/ --package mypkg_test --out replay_test.go --check
+```
+
+### Negative fixtures
+
+`focus mutate` writes deliberately corrupted copies of a fixture, for testing
+that a decoder or contract client rejects malformed input instead of
+misreading it:
+
+```sh
+focus mutate testdata/envelope.golden.json --seed 1 --steps 3 --count 20 \
+  --strategy discriminant --out testdata/negative/ --fuzz-corpus testdata/fuzz/FuzzDecode
+```
+
+The mutant is a pure function of the XDR, `--seed`, `--steps` and `--strategy`
+(`mixed`, `bitflip`, `zero`, `ones`, `truncate`, `length` or `discriminant`),
+so the same command always writes byte-identical files. Each fixture's
+description names the strategy, the seed and every byte offset that was
+corrupted, and its provenance is marked `mutated`, so `focus verify` reports it
+as skipped rather than drifted. `--fuzz-corpus` also writes each mutant as a
+Go fuzz seed.
+
+### Generating a CI workflow
+
+`focus gen ci` writes a GitHub Actions workflow that re-verifies fixtures on a
+schedule — with the verify cache restored, a JUnit report uploaded and a job
+summary — instead of a hand-copied one:
+
+```sh
+focus gen ci --provider github --schedule '0 6 * * 1' --paths testdata/ \
+  --network testnet --out .github/workflows/focus-verify.yml
+```
+
+Its actions are pinned by commit SHA and it asks only for `contents: read`.
+Like `focus gen test`, it is deterministic and supports `--check`. See the
+[CI integration playbook](docs/ci/integration_playbook.md).
 
 ## Snapshots
 
