@@ -3,6 +3,8 @@
 A Go testing toolkit for Stellar and Soroban: assert on XDR, manage golden fixtures, and capture real chain data as test data.
 
 [![CI](https://github.com/stellar-optics/stellar-focus/actions/workflows/ci.yml/badge.svg)](https://github.com/stellar-optics/stellar-focus/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/stellar-optics/stellar-focus/actions/workflows/codeql.yml/badge.svg)](https://github.com/stellar-optics/stellar-focus/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/stellar-optics/stellar-focus/badge)](https://scorecard.dev/viewer/?uri=github.com/stellar-optics/stellar-focus)
 [![Go Reference](https://pkg.go.dev/badge/github.com/stellar-optics/stellar-focus.svg)](https://pkg.go.dev/github.com/stellar-optics/stellar-focus)
 [![Go Report Card](https://goreportcard.com/badge/github.com/stellar-optics/stellar-focus)](https://goreportcard.com/report/github.com/stellar-optics/stellar-focus)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -54,9 +56,23 @@ command line.
 
 ## Install
 
+Use the library as a Go dependency:
+
 ```sh
 go get github.com/stellar-optics/stellar-focus
 ```
+
+Install the `focus` command with `go install`:
+
+```sh
+go install github.com/stellar-optics/stellar-focus/cmd/focus@latest
+```
+
+Or download a prebuilt binary for Linux, macOS or Windows (amd64 or arm64)
+from [GitHub Releases](https://github.com/stellar-optics/stellar-focus/releases).
+Each release publishes SHA-256 checksums, a CycloneDX SBOM and build
+provenance attestations. See [CHANGELOG.md](CHANGELOG.md) for changes between
+releases.
 
 Requires Go 1.25 or later.
 
