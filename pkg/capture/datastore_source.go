@@ -97,10 +97,7 @@ type datastoreLayout struct {
 // source reports NetworkCustom until .config.json supplies a passphrase the
 // library recognises, or ForNetwork names the network.
 func NewDatastoreSource(root string) *DatastoreSource {
-	raw := strings.TrimSpace(root)
-	if strings.HasPrefix(raw, "file://") {
-		raw = strings.TrimPrefix(raw, "file://")
-	}
+	raw := strings.TrimPrefix(strings.TrimSpace(root), "file://")
 	src := &DatastoreSource{
 		root:     strings.TrimRight(raw, "/"),
 		network:  NetworkCustom,
@@ -292,7 +289,7 @@ func datastoreNetworkName(passphrase string) string {
 	if passphrase == "" {
 		return NetworkCustom
 	}
-	for name, known := range golden.KnownPassphrases {
+	for name, known := range golden.KnownPassphrasesMap() {
 		if known == passphrase {
 			return name
 		}
@@ -506,8 +503,8 @@ func (s *DatastoreSource) ReadLedger(ctx context.Context, sequence uint32) (xdr.
 // loadBatch locates, reads and decodes the batch that holds sequence.
 func (s *DatastoreSource) loadBatch(ctx context.Context, cfg DatastoreConfig, sequence uint32) (string, *xdr.LedgerCloseMetaBatch, error) {
 	key := DatastoreKey(cfg, sequence)
-	candidates := []string{key}
 	alt := alternateExtension(key)
+	var candidates []string
 	if s.layout != nil && s.layout.legacy {
 		candidates = []string{alt, key}
 	} else {
@@ -601,7 +598,7 @@ func findLocalDatastoreBatch(root string, sequence uint32) (string, error) {
 	var found string
 	walkErr := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // skip unreadable entries and keep walking
 		}
 		if entry.IsDir() {
 			return nil
@@ -725,8 +722,8 @@ func (s *DatastoreSource) TransactionInLedger(ctx context.Context, hash string, 
 		if hex.EncodeToString(got[:]) != hash {
 			continue
 		}
-		copy := env
-		foundEnvelope = &copy
+		envCopy := env
+		foundEnvelope = &envCopy
 		break
 	}
 	if foundEnvelope == nil {

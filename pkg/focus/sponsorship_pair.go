@@ -28,12 +28,17 @@ import (
 // omits its own source account; pass "" if every operation in ops carries an
 // explicit source account.
 func AssertSponsoringPair(
-	t TestingT, ops []xdr.Operation, txSourceAccount string,
+	t TB, envelope Value, txSourceAccount string,
 	wantSponsor, wantSponsored string, wantEnclosed []int, opts ...Option,
 ) bool {
 	t.Helper()
 	const assertion = "AssertSponsoringPair"
 	_ = newConfig(opts...)
+
+	ops, ok := opsFromValue(t, assertion, envelope)
+	if !ok {
+		return false
+	}
 
 	sponsor, ok := resolveAccount(t, assertion, "wantSponsor", wantSponsor)
 	if !ok {
@@ -67,6 +72,30 @@ func AssertSponsoringPair(
 	t.Errorf("%s: no balanced sponsoring pair found with sponsor %s, sponsored %s, enclosing %v\n\n%s",
 		assertion, shorten(sponsor), shorten(sponsored), wantEnclosed, indent(describeSponsoringOps(ops)))
 	return false
+}
+
+// opsFromValue extracts []xdr.Operation from a Value. It accepts a direct
+// []xdr.Operation or any Value that resolves to a TransactionEnvelope.
+func opsFromValue(t TB, assertion string, v Value) ([]xdr.Operation, bool) {
+	t.Helper()
+	if ops, ok := v.([]xdr.Operation); ok {
+		return ops, true
+	}
+	env, _, ok := envelopeFrom(t, assertion, v)
+	if !ok {
+		return nil, false
+	}
+	switch env.Type {
+	case xdr.EnvelopeTypeEnvelopeTypeTx:
+		return env.V1.Tx.Operations, true
+	case xdr.EnvelopeTypeEnvelopeTypeTxV0:
+		return env.V0.Tx.Operations, true
+	case xdr.EnvelopeTypeEnvelopeTypeTxFeeBump:
+		return env.FeeBump.Tx.InnerTx.V1.Tx.Operations, true
+	default:
+		t.Errorf("%s: unsupported envelope type %v", assertion, env.Type)
+		return nil, false
+	}
 }
 
 // sponsoringFrame is one matched Begin/End pair.

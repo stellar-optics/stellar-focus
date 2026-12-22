@@ -128,7 +128,7 @@ func ContractAddressForAsset(asset Value, passphrase string) (string, error) {
 // each address came from. When wantAddress is what the same preimage gives on
 // another public network, the failure says so, since a mixed-up passphrase is
 // otherwise indistinguishable from a wrong salt.
-func AssertContractCreatedAt(t TestingT, envelopeOrMeta Value, wantAddress string, opts ...Option) bool {
+func AssertContractCreatedAt(t TB, envelopeOrMeta Value, wantAddress string, opts ...Option) bool {
 	t.Helper()
 	cfg := newConfig(opts...)
 	assertion := cfg.assertionName("AssertContractCreatedAt")

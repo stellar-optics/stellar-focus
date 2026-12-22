@@ -243,7 +243,7 @@ func TestAssertFeePool(t *testing.T) {
 
 		// What focus capture ledger-header records.
 		entry := xdr.LedgerHeaderHistoryEntry{Hash: xdr.Hash{9}, Header: header}
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertFeePool(tb, mustMarshal(t, entry), 987_0000000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}

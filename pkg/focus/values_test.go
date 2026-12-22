@@ -6,14 +6,14 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func TestOperation(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	envelope := buildEnvelope(t, paymentOp(t, 1), paymentOp(t, 2))
 	op := focus.Operation(tb, envelope, 1)
 	if tb.Failed() {
@@ -48,14 +48,14 @@ func TestScVal(t *testing.T) {
 		"integer": {uint32(7), "7", xdr.ScValTypeScvU32},
 		"base64":  {encoded, "transfer", xdr.ScValTypeScvSymbol},
 	} {
-		tb := faketb.New()
+		tb := focustest.New()
 		got := focus.ScVal(tb, tc.in)
 		if tb.Failed() || got.Type != tc.wantType || got.String() != tc.want {
 			t.Errorf("%s: ScVal = %s %s, want %s %s\n%s", name, got.Type, got.String(), tc.wantType, tc.want, tb.Output())
 		}
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if got := focus.ScVal(tb, struct{}{}); got.Type != xdr.ScValTypeScvVoid {
 		t.Errorf("an unreadable value gave a %s, want a void", got.Type)
 	}
@@ -78,7 +78,7 @@ func TestBalanceChangesAgreesWithTheAssertion(t *testing.T) {
 		updatedChange(accountEntryValue(t, testDest, 5, thresholds)),
 	})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	changes := focus.BalanceChanges(tb, meta)
 	want := focus.BalanceChange{Account: testSource, Asset: "native", Delta: -40}
 	if len(changes) != 1 || changes[0] != want {
@@ -93,7 +93,7 @@ func TestBalanceChangesAgreesWithTheAssertion(t *testing.T) {
 func TestAssertReturnValueReadsV4(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	returned := focus.ScVal(tb, uint32(7))
 	meta := errorReturnMetaV4(t, returned)
 	if !focus.AssertReturnValue(tb, meta, returned) {
@@ -130,7 +130,7 @@ func TestAssertFootprint(t *testing.T) {
 		ReadOnly: []xdr.LedgerKey{roKey}, ReadWrite: []xdr.LedgerKey{rwKey},
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertFootprintExact(tb, env, []string{ro}, []string{rw}) ||
 		!focus.AssertFootprintContains(tb, env, []string{ro}, nil) {
 		t.Fatalf("the transaction's own footprint was rejected:\n%s", tb.Output())
@@ -144,7 +144,7 @@ func TestAssertFootprint(t *testing.T) {
 		"extra":     {nil, []string{rw}, []string{"unexpected read-only key " + ro}},
 		"wrong set": {[]string{rw}, []string{ro}, []string{"missing read-only key " + rw, "unexpected read-write key " + rw}},
 	} {
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertFootprintExact(tb, env, tc.readOnly, tc.readWrite) {
 			t.Errorf("%s: the assertion passed, want a failure", name)
 		}

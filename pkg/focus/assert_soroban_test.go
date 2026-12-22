@@ -170,7 +170,7 @@ func TestAssertContractUpgraded(t *testing.T) {
 			deploy := build(t, created(instanceRunning(t, contract, h1)))
 			unrelated := build(t, created(persistent(t, contract, scSymbol("k"), scU32(1))))
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertContractUpgraded(tb, upgrade, contract, h1, h2) ||
 				!focus.AssertContractUpgraded(tb, upgrade, contract, [32]byte{}, h2) {
 				t.Fatalf("the upgrade was not recognised:\n%s", tb.Output())
@@ -199,7 +199,7 @@ func TestAssertContractUpgraded(t *testing.T) {
 				{"zero target", upgrade, h1, [32]byte{}, []string{"toHash is zero"}},
 			}
 			for _, tc := range cases {
-				tb := faketb.New()
+				tb := focustest.New()
 				if focus.AssertContractUpgraded(tb, tc.meta, contract, tc.from, tc.to) {
 					t.Errorf("%s: passed", tc.name)
 					continue
@@ -211,7 +211,7 @@ func TestAssertContractUpgraded(t *testing.T) {
 				}
 			}
 
-			tb = faketb.New()
+			tb = focustest.New()
 			if focus.AssertContractNotUpgraded(tb, upgrade, contract) {
 				t.Fatal("AssertContractNotUpgraded passed an upgrade")
 			}
@@ -231,11 +231,11 @@ func TestRequireContractUpgradeMirrors(t *testing.T) {
 	meta := metaV3WithTx(t, []xdr.LedgerEntryChange{
 		stateOf(instanceRunning(t, contract, h1)), updated(instanceRunning(t, contract, h2))})
 
-	for name, call := range map[string]func(*faketb.TB){
-		"ContractUpgraded":    func(tb *faketb.TB) { require.ContractUpgraded(tb, meta, contract, h2, h1) },
-		"ContractNotUpgraded": func(tb *faketb.TB) { require.ContractNotUpgraded(tb, meta, contract) },
+	for name, call := range map[string]func(*focustest.TB){
+		"ContractUpgraded":    func(tb *focustest.TB) { require.ContractUpgraded(tb, meta, contract, h2, h1) },
+		"ContractNotUpgraded": func(tb *focustest.TB) { require.ContractNotUpgraded(tb, meta, contract) },
 	} {
-		tb := faketb.New()
+		tb := focustest.New()
 		call(tb)
 		if tb.FatalCount() == 0 || tb.ErrorCount() != 0 {
 			t.Errorf("%s did not stop the test:\n%s", name, tb.Output())

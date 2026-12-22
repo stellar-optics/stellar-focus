@@ -613,11 +613,6 @@ talking about.`,
 	txCmd.Flags().Uint32Var(&ledger, "ledger", 0,
 		"ledger the transaction closed in; needed to find it in a history archive")
 
-	simCmd.Flags().StringVar(&authMode, "auth-mode", "",
-		"authMode to send with the simulation: enforce, record, or record_allow_nonroot")
-	simCmd.Flags().Uint64Var(&instructionLeeway, "instruction-leeway", 0,
-		"resourceConfig.instructionLeeway to send with the simulation")
-
 	cfg.bindCaptureFlags(cmd)
 	cfg.bindFilterFlags(txCmd)
 	cfg.bindBatchFlags(txCmd)

@@ -5,9 +5,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // requireCanFailCases calls every require mirror with a known-failing input.
@@ -161,7 +161,7 @@ var requireCanFailCases = map[string]func(tb focus.TB){
 func TestEveryRequireMirrorCallsFatalf(t *testing.T) {
 	for name, fn := range requireCanFailCases {
 		t.Run(name, func(t *testing.T) {
-			tb := faketb.New()
+			tb := focustest.New()
 			func() {
 				defer func() {
 					if r := recover(); r != nil {

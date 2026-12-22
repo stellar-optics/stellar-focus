@@ -36,7 +36,11 @@ func (s changedSinceSet) contains(fixturePath string) bool {
 	if err != nil {
 		return false
 	}
-	return s[filepath.Clean(abs)]
+	abs = filepath.Clean(abs)
+	if canon, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = canon
+	}
+	return s[abs]
 }
 
 // resolveChangedSince resolves --changed-since <ref> into the set of
@@ -91,7 +95,13 @@ func gitRepoRoot() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(out), nil
+	root := strings.TrimSpace(out)
+	// On Windows, git may return a path that resolves 8.3 short names
+	// differently than Go's os functions. EvalSymlinks canonicalises both.
+	if canon, err := filepath.EvalSymlinks(root); err == nil {
+		root = canon
+	}
+	return root, nil
 }
 
 // runGit runs git with the given arguments and returns its standard output.

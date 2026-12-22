@@ -19,6 +19,7 @@ import (
 var expectationTypes = map[string]string{
 	"Int64":                  "an amount",
 	"AccountFlags":           "a flag set",
+	"ConfigUpgradeSetKey":    "the expected upgrade key",
 	"ContractDataDurability": "an enum",
 	"ScErrorType":            "an enum",
 	"OperationType":          "an enum",

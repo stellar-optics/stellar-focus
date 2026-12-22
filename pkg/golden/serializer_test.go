@@ -645,7 +645,7 @@ func TestGoldenWithFormatMovesTheSuffix(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := golden.New(faketb.New(), tc.opts...).Path("env")
+			got, err := golden.New(focustest.New(), tc.opts...).Path("env")
 			if err != nil {
 				t.Fatalf("Path(env) error = %v", err)
 			}

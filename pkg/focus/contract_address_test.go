@@ -9,8 +9,8 @@ import (
 	"github.com/stellar/go-stellar-sdk/network"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -205,7 +205,7 @@ func TestAssertContractCreatedAtPasses(t *testing.T) {
 			envelope, meta := deployment(t, name+".envelope"), deployment(t, name+".meta")
 			want := createdIn(t, meta)
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertContractCreatedAt(tb, envelope.XDR, want,
 				focus.WithNetworkPassphrase(envelope.Passphrase())) {
 				t.Errorf("envelope: %s", tb.Output())
@@ -281,7 +281,7 @@ func TestAssertContractCreatedAtMessages(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertContractCreatedAt(tb, tc.value, tc.want, tc.opts...) {
 				t.Fatal("the assertion passed, want a failure")
 			}

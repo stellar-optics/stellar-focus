@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // pathPaymentStrictSendOpWithPath is pathPaymentStrictSendOp with an
@@ -37,7 +37,7 @@ func TestAssertPathPaymentStrictSend(t *testing.T) {
 
 	t.Run("matches", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertPathPaymentStrictSend(tb, env, 0,
 			usdc, 100_0000000, testDest, "native", 50_0000000, []string{btcAsset}) {
 			t.Errorf("AssertPathPaymentStrictSend() = false, want true; errors: %v", tb.Errors)
@@ -46,7 +46,7 @@ func TestAssertPathPaymentStrictSend(t *testing.T) {
 
 	t.Run("wrong send amount reports send amount", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPathPaymentStrictSend(tb, env, 0,
 			usdc, 1, testDest, "native", 50_0000000, []string{btcAsset}) {
 			t.Error("AssertPathPaymentStrictSend() = true, want false")
@@ -58,7 +58,7 @@ func TestAssertPathPaymentStrictSend(t *testing.T) {
 
 	t.Run("wrong dest min reports destination minimum", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPathPaymentStrictSend(tb, env, 0,
 			usdc, 100_0000000, testDest, "native", 1, []string{btcAsset}) {
 			t.Error("AssertPathPaymentStrictSend() = true, want false")
@@ -70,7 +70,7 @@ func TestAssertPathPaymentStrictSend(t *testing.T) {
 
 	t.Run("wrong path reports path", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPathPaymentStrictSend(tb, env, 0,
 			usdc, 100_0000000, testDest, "native", 50_0000000, nil) {
 			t.Error("AssertPathPaymentStrictSend() = true, want false")
@@ -82,7 +82,7 @@ func TestAssertPathPaymentStrictSend(t *testing.T) {
 
 	t.Run("wrong operation type", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		paymentEnv := buildEnvelope(t, paymentOp(t, 100))
 		if focus.AssertPathPaymentStrictSend(tb, paymentEnv, 0,
 			usdc, 100_0000000, testDest, "native", 50_0000000, nil) {
@@ -100,7 +100,7 @@ func TestAssertPathPaymentStrictReceive(t *testing.T) {
 
 	t.Run("matches", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertPathPaymentStrictReceive(tb, env, 0,
 			"native", 100_0000000, testDest, usdc, 50_0000000, []string{btcAsset}) {
 			t.Errorf("AssertPathPaymentStrictReceive() = false, want true; errors: %v", tb.Errors)
@@ -109,7 +109,7 @@ func TestAssertPathPaymentStrictReceive(t *testing.T) {
 
 	t.Run("wrong dest amount reports destination amount", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPathPaymentStrictReceive(tb, env, 0,
 			"native", 100_0000000, testDest, usdc, 1, []string{btcAsset}) {
 			t.Error("AssertPathPaymentStrictReceive() = true, want false")
@@ -121,7 +121,7 @@ func TestAssertPathPaymentStrictReceive(t *testing.T) {
 
 	t.Run("wrong send max reports send maximum", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPathPaymentStrictReceive(tb, env, 0,
 			"native", 1, testDest, usdc, 50_0000000, []string{btcAsset}) {
 			t.Error("AssertPathPaymentStrictReceive() = true, want false")
@@ -133,7 +133,7 @@ func TestAssertPathPaymentStrictReceive(t *testing.T) {
 
 	t.Run("wrong destination fails", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPathPaymentStrictReceive(tb, env, 0,
 			"native", 100_0000000, testSource, usdc, 50_0000000, []string{btcAsset}) {
 			t.Error("AssertPathPaymentStrictReceive() = true, want false")
@@ -210,7 +210,7 @@ func TestAssertPathPaymentStrictSendResult(t *testing.T) {
 	t.Run("success matches delivered amount", func(t *testing.T) {
 		t.Parallel()
 		result := buildResult(t, xdr.TransactionResultCodeTxSuccess, pathPaymentStrictSendResultOp(99_5000000))
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertPathPaymentStrictSendResult(tb, result, 0, 99_5000000) {
 			t.Errorf("AssertPathPaymentStrictSendResult() = false, want true; errors: %v", tb.Errors)
 		}
@@ -219,7 +219,7 @@ func TestAssertPathPaymentStrictSendResult(t *testing.T) {
 	t.Run("wrong delivered amount fails", func(t *testing.T) {
 		t.Parallel()
 		result := buildResult(t, xdr.TransactionResultCodeTxSuccess, pathPaymentStrictSendResultOp(99_5000000))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPathPaymentStrictSendResult(tb, result, 0, 1) {
 			t.Error("AssertPathPaymentStrictSendResult() = true, want false")
 		}
@@ -229,7 +229,7 @@ func TestAssertPathPaymentStrictSendResult(t *testing.T) {
 		t.Parallel()
 		result := buildResult(t, xdr.TransactionResultCodeTxFailed,
 			pathPaymentStrictSendFailedOp(xdr.PathPaymentStrictSendResultCodePathPaymentStrictSendTooFewOffers))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPathPaymentStrictSendResult(tb, result, 0, 1) {
 			t.Error("AssertPathPaymentStrictSendResult() = true, want false")
 		}
@@ -241,7 +241,7 @@ func TestAssertPathPaymentStrictSendResult(t *testing.T) {
 		// result assertions -- this is what the acceptance criteria mean by
 		// "failure result codes covered": nothing path-payment specific is
 		// needed to see them.
-		tb2 := faketb.New()
+		tb2 := focustest.New()
 		if !focus.AssertOperationFailed(tb2, result, 0, "path_payment_strict_send_too_few_offers") {
 			t.Errorf("AssertOperationFailed() = false, want true; errors: %v", tb2.Errors)
 		}
@@ -254,7 +254,7 @@ func TestAssertPathPaymentStrictReceiveResult(t *testing.T) {
 	t.Run("success matches actual send amount", func(t *testing.T) {
 		t.Parallel()
 		result := buildResult(t, xdr.TransactionResultCodeTxSuccess, pathPaymentStrictReceiveResultOp(104_2000000))
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertPathPaymentStrictReceiveResult(tb, result, 0, 104_2000000) {
 			t.Errorf("AssertPathPaymentStrictReceiveResult() = false, want true; errors: %v", tb.Errors)
 		}
@@ -263,7 +263,7 @@ func TestAssertPathPaymentStrictReceiveResult(t *testing.T) {
 	t.Run("wrong send amount fails", func(t *testing.T) {
 		t.Parallel()
 		result := buildResult(t, xdr.TransactionResultCodeTxSuccess, pathPaymentStrictReceiveResultOp(104_2000000))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPathPaymentStrictReceiveResult(tb, result, 0, 1) {
 			t.Error("AssertPathPaymentStrictReceiveResult() = true, want false")
 		}
@@ -281,7 +281,7 @@ func TestAssertPathPaymentStrictReceiveResult(t *testing.T) {
 			},
 		}
 		result := buildResult(t, xdr.TransactionResultCodeTxFailed, failedOp)
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPathPaymentStrictReceiveResult(tb, result, 0, 1) {
 			t.Error("AssertPathPaymentStrictReceiveResult() = true, want false")
 		}
@@ -289,7 +289,7 @@ func TestAssertPathPaymentStrictReceiveResult(t *testing.T) {
 			t.Fatalf("errors = %v, want exactly one", tb.Errors)
 		}
 
-		tb2 := faketb.New()
+		tb2 := focustest.New()
 		if !focus.AssertOperationFailed(tb2, result, 0, "path_payment_strict_receive_underfunded") {
 			t.Errorf("AssertOperationFailed() = false, want true; errors: %v", tb2.Errors)
 		}

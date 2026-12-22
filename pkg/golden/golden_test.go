@@ -1231,7 +1231,7 @@ func TestWithYAMLWrapWrapsTheXDRPayload(t *testing.T) {
 		"wrapped":  {golden.WithDir(dir), golden.WithFormat(golden.YAML), golden.WithYAMLWrap(76)},
 		"one-line": {golden.WithDir(dir), golden.WithFormat(golden.YAML)},
 	} {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !golden.New(tb, opts...).Assert(name, value) {
 			t.Fatalf("%s: recording failed: %s", name, tb.Output())
 		}
@@ -1266,7 +1266,7 @@ func TestWithYAMLWrapWrapsTheXDRPayload(t *testing.T) {
 	if err := flag.Set("focus.update", "false"); err != nil {
 		t.Fatal(err)
 	}
-	tb := faketb.New()
+	tb := focustest.New()
 	if !golden.New(tb, golden.WithDir(dir), golden.WithFormat(golden.YAML)).Assert("wrapped", value) {
 		t.Fatalf("wrapped fixture does not compare equal: %s", tb.Output())
 	}

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // exportedAssertions parses the non-test Go files in this package and returns
@@ -58,7 +58,7 @@ func TestEveryExportedAssertionCanFail(t *testing.T) {
 			if !ok {
 				t.Fatalf("%s has no failing-input case in canFailCases; add one in can_fail_cases_test.go", name)
 			}
-			tb := faketb.New()
+			tb := focustest.New()
 			var result bool
 			func() {
 				defer func() {

@@ -142,9 +142,8 @@ func WithInstructionLeeway(leeway uint64) Option {
 	}
 }
 
-// SimulateOptions configures optional parameters on a simulateTransaction
-// request.
-type SimulateOptions struct {
+// Options configures optional parameters on a simulateTransaction request.
+type Options struct {
 	AuthMode       string
 	ResourceConfig *protocol.ResourceConfig
 }
@@ -227,8 +226,8 @@ func Simulate(ctx context.Context, src Source, envelopeXDR string, opts ...Optio
 	return result, nil
 }
 
-// SimulateWithOptions runs a simulation with explicit options.
-func SimulateWithOptions(ctx context.Context, src Source, envelopeXDR string, opts SimulateOptions) (*SimulateResult, error) {
+// WithOptions runs a simulation with explicit options.
+func WithOptions(ctx context.Context, src Source, envelopeXDR string, opts Options) (*SimulateResult, error) {
 	var funcOpts []Option
 	if opts.AuthMode != "" {
 		funcOpts = append(funcOpts, WithAuthMode(opts.AuthMode))

@@ -8,8 +8,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -162,7 +162,7 @@ func TestOperationCandidates(t *testing.T) {
 		if c.snippet != want[i] {
 			t.Errorf("snippet %d = %s\nwant %s", i, c.snippet, want[i])
 		}
-		tb := faketb.New()
+		tb := focustest.New()
 		if !c.check(tb, encoded) {
 			t.Errorf("%s does not hold for its own transaction:\n%s", c.title, tb.Output())
 		}
@@ -216,7 +216,7 @@ func TestAddressCredentialsCandidate(t *testing.T) {
 	if want := `focus.AssertContractAuthValid(t, tx, "` + txDest + `", focus.ContractCall{})`; candidates[0].snippet != want {
 		t.Errorf("snippet = %s\nwant %s", candidates[0].snippet, want)
 	}
-	tb := faketb.New()
+	tb := focustest.New()
 	if !candidates[0].check(tb, mustEncodeTx(t, *env)) {
 		t.Errorf("the suggestion does not hold:\n%s", tb.Output())
 	}
@@ -227,7 +227,7 @@ func TestAddressCredentialsCandidate(t *testing.T) {
 func TestScValExprReadsBack(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	encoded, err := xdr.MarshalBase64(xdr.ScVal{Type: xdr.ScValTypeScvVoid})
 	if err != nil {
 		t.Fatal(err)
@@ -299,7 +299,7 @@ func TestAssertInputErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		"missing fixture":       {[]string{"no/such.golden.json"}, "reading the transaction: reading a TransactionEnvelope fixture"},
+		"missing fixture":       {[]string{"no/such.golden.json"}, "reading a TransactionEnvelope fixture"},
 		"directory":             {[]string{"testdata"}, "is a directory"},
 		"unreadable fixture":    {[]string{garbled}, "parsing"},
 		"fixture of other type": {[]string{captured("payment.meta")}, "holds a TransactionMeta, want a TransactionEnvelope"},

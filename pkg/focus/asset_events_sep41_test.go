@@ -6,8 +6,8 @@ import (
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // sep41ApproveEvent builds a synthetic SEP-41 "approve" event:
@@ -52,7 +52,7 @@ func TestAssertSEP41Transfer(t *testing.T) {
 	if !focus.AssertSEP41Transfer(t, meta, focus.TransferEvent{To: testDest}) {
 		t.Fatal("expected the transfer event to match")
 	}
-	rec := faketb.New()
+	rec := focustest.New()
 	if focus.AssertSEP41Transfer(rec, meta, focus.TransferEvent{To: testIssuer}) {
 		t.Fatal("expected the transfer event not to match an unrelated destination")
 	}
@@ -92,7 +92,7 @@ func TestAssertSEP41Approve(t *testing.T) {
 		t.Fatal("expected the approve event to match")
 	}
 
-	rec := faketb.New()
+	rec := focustest.New()
 	if focus.AssertSEP41Approve(rec, meta, focus.ApproveEvent{Amount: int64(1)}) {
 		t.Fatal("expected a wrong amount not to match")
 	}
@@ -100,7 +100,7 @@ func TestAssertSEP41Approve(t *testing.T) {
 		t.Fatal("expected a recorded failure")
 	}
 
-	rec2 := faketb.New()
+	rec2 := focustest.New()
 	if focus.AssertSEP41Approve(rec2, meta, focus.ApproveEvent{Spender: testIssuer}) {
 		t.Fatal("expected a wrong spender not to match")
 	}
@@ -128,7 +128,7 @@ func TestAssertSEP41Conservation(t *testing.T) {
 		t.Fatal("expected conservation to hold for the minted amount")
 	}
 
-	rec := faketb.New()
+	rec := focustest.New()
 	if focus.AssertSEP41Conservation(rec, meta, contractID, int64(1)) {
 		t.Fatal("expected a mismatched supply delta to fail")
 	}
@@ -136,7 +136,7 @@ func TestAssertSEP41Conservation(t *testing.T) {
 		t.Fatal("expected a recorded failure")
 	}
 
-	rec2 := faketb.New()
+	rec2 := focustest.New()
 	if focus.AssertSEP41Conservation(rec2, meta, "unused-contract", int64(0)) {
 		t.Fatal("expected a contract with no events to fail")
 	}

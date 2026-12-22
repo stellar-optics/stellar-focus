@@ -116,28 +116,6 @@ func decodeLedgerCloseMeta(v Value) (xdr.LedgerCloseMeta, error) {
 	return lcm, nil
 }
 
-// validateLedgerCloseMeta reports a ledger whose version arm is missing, which
-// a decoder will happily produce from a truncated value.
-func validateLedgerCloseMeta(lcm xdr.LedgerCloseMeta) error {
-	switch lcm.V {
-	case 0:
-		if lcm.V0 == nil {
-			return fmt.Errorf("LedgerCloseMeta V0 is empty")
-		}
-	case 1:
-		if lcm.V1 == nil {
-			return fmt.Errorf("LedgerCloseMeta V1 is empty")
-		}
-	case 2:
-		if lcm.V2 == nil {
-			return fmt.Errorf("LedgerCloseMeta V2 is empty")
-		}
-	default:
-		return fmt.Errorf("unsupported LedgerCloseMeta version %d", lcm.V)
-	}
-	return nil
-}
-
 // transactionHashFrom accepts a transaction hash as a hex string, an xdr.Hash,
 // a [32]byte or 32 raw bytes.
 func transactionHashFrom(v Value) (xdr.Hash, error) {

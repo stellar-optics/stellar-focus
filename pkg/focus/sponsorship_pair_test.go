@@ -5,8 +5,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func beginSponsoring(tb testing.TB, source, sponsored string) xdr.Operation {
@@ -48,7 +48,7 @@ func TestAssertSponsoringPair_UnmatchedBegin(t *testing.T) {
 		beginSponsoring(t, testSource, testDest),
 		paymentOp(t, 100),
 	}
-	rec := faketb.New()
+	rec := focustest.New()
 	if focus.AssertSponsoringPair(rec, ops, "", testSource, testDest, nil) {
 		t.Fatal("expected failure on an unmatched Begin")
 	}
@@ -62,7 +62,7 @@ func TestAssertSponsoringPair_UnmatchedEnd(t *testing.T) {
 		paymentOp(t, 100),
 		endSponsoring(t, testSource),
 	}
-	rec := faketb.New()
+	rec := focustest.New()
 	if focus.AssertSponsoringPair(rec, ops, "", testSource, testDest, nil) {
 		t.Fatal("expected failure on an unmatched End")
 	}
@@ -77,7 +77,7 @@ func TestAssertSponsoringPair_MismatchedSponsor(t *testing.T) {
 		paymentOp(t, 100),
 		endSponsoring(t, testSource),
 	}
-	rec := faketb.New()
+	rec := focustest.New()
 	if focus.AssertSponsoringPair(rec, ops, "", testDest, testDest, nil) {
 		t.Fatal("expected failure on a mismatched sponsor")
 	}
@@ -111,7 +111,7 @@ func TestAssertSponsoringPair_UnbalancedInterleaved(t *testing.T) {
 		beginSponsoring(t, testDest, testIssuer),
 		endSponsoring(t, testDest),
 	}
-	rec := faketb.New()
+	rec := focustest.New()
 	if focus.AssertSponsoringPair(rec, ops, "", testSource, testDest, nil) {
 		t.Fatal("expected failure on an unbalanced sequence")
 	}
