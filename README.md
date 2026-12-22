@@ -1396,6 +1396,8 @@ is documented in the [container image guide](docs/ci/container_image.md).
 
 ## Guides & Tutorials
 
+- [CLI Command Reference](docs/cli/reference.md) — Complete reference for every `focus` subcommand (`capture`, `verify`, `assert`, `encode`, `lint`, `fmt`, `golden resolve`, and more), flags, `.focus.yaml` configuration, environment variables, and shell examples.
+- [CLI Exit Code Specification](docs/cli/exitcodes.md) — Formal exit code contract (`0` success, `1` operational error, `2` drift/difference), precedence rules, per-command matrix, and CI branching examples.
 - [End-to-End Soroban Contract Testing Guide](docs/soroban_testing_guide.md) — Comprehensive tutorial covering contract deployment, `__constructor` state, return value assertions, event sequence matching, trap/panic inspection, diagnostic logs, and resource budget checks.
 - [Golden Fixtures & CI Integration Guide](docs/golden_fixtures_guide.md) — Complete guide on fixture anatomy, recording updates with `-focus.update`, interactive drift resolution via `focus golden resolve`, and GitHub Actions CI integration.
 - [Glossary of Terms](docs/reference/glossary.md) — Centralized definitions of Stellar XDR and Soroban testing vocabulary, with links to assertion helpers.
