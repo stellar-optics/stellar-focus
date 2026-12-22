@@ -1,13 +1,3 @@
-// Package require mirrors the assertions in pkg/focus with Fatalf semantics.
-//
-// focus assertions report through Errorf and let the test continue, which is
-// what you want in a table test that should report every problem in one run.
-// These stop the test at the first failure, which is what you want when
-// everything after the assertion would be meaningless — a decode that failed,
-// or a nil result there is no point inspecting further.
-//
-// The split, and the naming, follow the convention Go developers already know
-// from testify's assert and require packages.
 package require
 
 import (
