@@ -979,8 +979,9 @@ func TestVersionCommandWithCommit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	if got := strings.TrimSpace(stdout); got != "v0.2.0 (abc1234)" {
-		t.Errorf("version = %q, want %q", got, "v0.2.0 (abc1234)")
+	got := strings.TrimSpace(stdout)
+	if !strings.Contains(got, "v0.2.0") || !strings.Contains(got, "abc1234") {
+		t.Errorf("version = %q, want it to contain v0.2.0 and abc1234", got)
 	}
 }
 

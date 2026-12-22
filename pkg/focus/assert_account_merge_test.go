@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // accountMergeOp builds an AccountMerge operation merging into dest.
@@ -64,7 +64,7 @@ func TestAssertAccountMerge(t *testing.T) {
 		result := buildResult(t, xdr.TransactionResultCodeTxSuccess, accountMergeResultOp(
 			xdr.AccountMergeResultCodeAccountMergeSuccess, 5000))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertAccountMerge(tb, env, result, 0, testDest, 5000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -76,7 +76,7 @@ func TestAssertAccountMerge(t *testing.T) {
 		result := buildResult(t, xdr.TransactionResultCodeTxSuccess, accountMergeResultOp(
 			xdr.AccountMergeResultCodeAccountMergeSuccess, 5000))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountMerge(tb, env, result, 0, testDest, 5000) {
 			t.Fatal("assertion passed with the wrong destination")
 		}
@@ -91,7 +91,7 @@ func TestAssertAccountMerge(t *testing.T) {
 		result := buildResult(t, xdr.TransactionResultCodeTxSuccess, accountMergeResultOp(
 			xdr.AccountMergeResultCodeAccountMergeSuccess, 5000))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountMerge(tb, env, result, 0, testDest, 9999) {
 			t.Fatal("assertion passed with the wrong balance")
 		}
@@ -117,7 +117,7 @@ func TestAssertAccountMerge(t *testing.T) {
 				env := buildEnvelope(t, accountMergeOpTo(t, testDest))
 				result := buildResult(t, xdr.TransactionResultCodeTxFailed, accountMergeResultOp(code, 0))
 
-				tb := faketb.New()
+				tb := focustest.New()
 				// A failed merge moved no balance: wantSourceBalance 0 matches.
 				if !focus.AssertAccountMerge(tb, env, result, 0, testDest, 0) {
 					t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
@@ -131,7 +131,7 @@ func TestAssertAccountMerge(t *testing.T) {
 		env := buildEnvelope(t, paymentOp(t, 100))
 		result := buildResult(t, xdr.TransactionResultCodeTxSuccess, paymentResult(xdr.PaymentResultCodePaymentSuccess))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountMerge(tb, env, result, 0, testDest, 0) {
 			t.Fatal("assertion passed for a payment operation")
 		}
@@ -149,7 +149,7 @@ func TestAssertAccountMergeMeta(t *testing.T) {
 		entry := accountEntryValue(t, testSource, 0, xdr.NewThreshold(1, 0, 0, 0))
 		meta := metaV2(t, []xdr.LedgerEntryChange{removedChange(ledgerKeyOf(t, entry))})
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertAccountMergeMeta(tb, meta, testSource) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -160,7 +160,7 @@ func TestAssertAccountMergeMeta(t *testing.T) {
 		entry := accountEntryValue(t, testSource, 100, xdr.NewThreshold(1, 0, 0, 0))
 		meta := metaV2(t, []xdr.LedgerEntryChange{updatedChange(entry)})
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountMergeMeta(tb, meta, testSource) {
 			t.Fatal("assertion passed when the account was only updated")
 		}
@@ -173,7 +173,7 @@ func TestAssertAccountMergeMeta(t *testing.T) {
 		t.Parallel()
 		meta := metaV2(t, nil)
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountMergeMeta(tb, meta, testSource) {
 			t.Fatal("assertion passed with no account entry change")
 		}
@@ -192,7 +192,7 @@ func TestAssertBumpSequence(t *testing.T) {
 		result := buildResult(t, xdr.TransactionResultCodeTxSuccess,
 			bumpSequenceResultOp(xdr.BumpSequenceResultCodeBumpSequenceSuccess))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertBumpSequence(tb, env, result, 0, 100, "bump_sequence_success") {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -204,7 +204,7 @@ func TestAssertBumpSequence(t *testing.T) {
 		result := buildResult(t, xdr.TransactionResultCodeTxFailed,
 			bumpSequenceResultOp(xdr.BumpSequenceResultCodeBumpSequenceBadSeq))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertBumpSequence(tb, env, result, 0, 100, "bump_sequence_bad_seq") {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -216,7 +216,7 @@ func TestAssertBumpSequence(t *testing.T) {
 		result := buildResult(t, xdr.TransactionResultCodeTxSuccess,
 			bumpSequenceResultOp(xdr.BumpSequenceResultCodeBumpSequenceSuccess))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertBumpSequence(tb, env, result, 0, 200, "") {
 			t.Fatal("assertion passed with the wrong bump-to value")
 		}
@@ -231,7 +231,7 @@ func TestAssertBumpSequence(t *testing.T) {
 		result := buildResult(t, xdr.TransactionResultCodeTxSuccess,
 			bumpSequenceResultOp(xdr.BumpSequenceResultCodeBumpSequenceSuccess))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertBumpSequence(tb, env, result, 0, 100, "bump_sequence_bad_seq") {
 			t.Fatal("assertion passed with the wrong result code")
 		}
@@ -243,7 +243,7 @@ func TestAssertBumpSequence(t *testing.T) {
 		result := buildResult(t, xdr.TransactionResultCodeTxFailed,
 			bumpSequenceResultOp(xdr.BumpSequenceResultCodeBumpSequenceBadSeq))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertBumpSequence(tb, env, result, 0, 100, "") {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -254,7 +254,7 @@ func TestAssertBumpSequence(t *testing.T) {
 		env := buildEnvelope(t, paymentOp(t, 100))
 		result := buildResult(t, xdr.TransactionResultCodeTxSuccess, paymentResult(xdr.PaymentResultCodePaymentSuccess))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertBumpSequence(tb, env, result, 0, 100, "") {
 			t.Fatal("assertion passed for a payment operation")
 		}
@@ -273,7 +273,7 @@ func TestAssertBumpSequenceMeta(t *testing.T) {
 		entry.Data.Account.SeqNum = 100
 		meta := metaV2(t, []xdr.LedgerEntryChange{updatedChange(entry)})
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertBumpSequenceMeta(tb, meta, testSource, 100) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -285,7 +285,7 @@ func TestAssertBumpSequenceMeta(t *testing.T) {
 		entry.Data.Account.SeqNum = 50
 		meta := metaV2(t, []xdr.LedgerEntryChange{updatedChange(entry)})
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertBumpSequenceMeta(tb, meta, testSource, 100) {
 			t.Fatal("assertion passed with the wrong sequence number")
 		}

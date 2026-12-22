@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // archivedEnvelope builds a Soroban envelope whose footprint holds the given
@@ -53,7 +53,7 @@ func TestAssertArchivedEntries(t *testing.T) {
 	env := archivedEnvelope(t, nil, []xdr.LedgerKey{first, second}, 0, 1)
 
 	// A set comparison ignores order and duplicates.
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertArchivedEntries(tb, env, second, first, first) {
 		t.Fatalf("set comparison failed:\n%s", tb.Output())
 	}
@@ -63,7 +63,7 @@ func TestAssertArchivedEntries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encoding the key: %v", err)
 	}
-	tb = faketb.New()
+	tb = focustest.New()
 	if !focus.AssertArchivedEntries(tb, env, encoded, second) {
 		t.Fatalf("base64 key did not match:\n%s", tb.Output())
 	}
@@ -75,7 +75,7 @@ func TestAssertArchivedEntriesFailure(t *testing.T) {
 	first, second, readOnly := footprintKeys(t)
 	env := archivedEnvelope(t, nil, []xdr.LedgerKey{first, second}, 0)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertArchivedEntries(tb, env, readOnly) {
 		t.Fatal("expected a key that is not archived to fail")
 	}
@@ -114,7 +114,7 @@ func TestAssertArchivedEntriesRejectsMalformedIndices(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertArchivedEntries(tb, tc.env, first) {
 				t.Fatal("expected a malformed index to fail")
 			}
@@ -125,7 +125,7 @@ func TestAssertArchivedEntriesRejectsMalformedIndices(t *testing.T) {
 				t.Errorf("failure does not call the indices malformed:\n%s", tb.Output())
 			}
 
-			tb = faketb.New()
+			tb = focustest.New()
 			if focus.AssertNoArchivedEntries(tb, tc.env) {
 				t.Fatal("expected AssertNoArchivedEntries to reject a malformed index")
 			}
@@ -141,13 +141,13 @@ func TestAssertNoArchivedEntries(t *testing.T) {
 
 	first, _, _ := footprintKeys(t)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertNoArchivedEntries(tb, archivedEnvelope(t, nil, []xdr.LedgerKey{first})) {
 		t.Fatalf("an envelope with no indices should pass:\n%s", tb.Output())
 	}
 
 	env := archivedEnvelope(t, nil, []xdr.LedgerKey{first}, 0)
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertNoArchivedEntries(tb, env) {
 		t.Fatal("expected an archived entry to fail")
 	}
@@ -159,7 +159,7 @@ func TestAssertNoArchivedEntries(t *testing.T) {
 func TestAssertNoArchivedEntriesOnPlainEnvelope(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertNoArchivedEntries(tb, buildEnvelope(t, paymentOp(t, 100))) {
 		t.Fatalf("a transaction without Soroban data declares no archived entries:\n%s", tb.Output())
 	}
@@ -169,7 +169,7 @@ func TestAssertArchivedEntriesOnPlainEnvelope(t *testing.T) {
 	t.Parallel()
 
 	first, _, _ := footprintKeys(t)
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertArchivedEntries(tb, buildEnvelope(t, paymentOp(t, 100)), first) {
 		t.Fatal("expected an envelope without Soroban data to fail")
 	}
@@ -185,12 +185,12 @@ func TestAssertArchivedEntriesThroughFeeBump(t *testing.T) {
 	inner := archivedEnvelope(t, nil, []xdr.LedgerKey{first, second}, 1)
 	feeBump := feeBumpEnvelopeValue(t, inner, nil, nil)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertArchivedEntries(tb, feeBump, second) {
 		t.Fatalf("the inner transaction's archived entry was not read:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertNoArchivedEntries(tb, feeBump) {
 		t.Fatal("expected the fee bump's inner archived entry to be reported")
 	}

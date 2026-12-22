@@ -6,9 +6,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // Ledger entry change builders, in the shape the protocol records them: an
@@ -95,7 +95,7 @@ func TestAssertContractDataChangedPasses(t *testing.T) {
 					[]focus.Option{focus.WithDurability(xdr.ContractDataDurabilityTemporary)}},
 			}
 			for _, tc := range cases {
-				tb := faketb.New()
+				tb := focustest.New()
 				if !focus.AssertContractDataChanged(tb, tc.meta, contract, tc.key, tc.before, tc.after, tc.opts...) {
 					t.Errorf("%s: failed:\n%s", tc.name, tb.Output())
 				}
@@ -161,7 +161,7 @@ func TestAssertContractDataChangedFailures(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertContractDataChanged(tb, meta, contract, tc.key, tc.before, tc.after, tc.opts...) {
 				t.Fatal("passed")
 			}
@@ -173,7 +173,7 @@ func TestAssertContractDataChangedFailures(t *testing.T) {
 		})
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertContractDataChanged(tb, meta, "GABC", "counter", nil, 1) ||
 		!strings.Contains(tb.Output(), "not a valid strkey contract address") {
 		t.Errorf("a bad contract address was not reported:\n%s", tb.Output())
@@ -219,13 +219,13 @@ func TestAssertContractDataChangedNamesStructFields(t *testing.T) {
 		return map[string]any{"amount": amount, "owner": testSource}
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertContractDataChanged(tb, meta, contract, "pos", want(10), want(25),
 		focus.WithSpec(positionSpec())) {
 		t.Fatalf("the spec-aware comparison failed:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	focus.AssertContractDataChanged(tb, meta, contract, "pos", want(10), want(30), focus.WithSpec(positionSpec()))
 	for _, w := range []string{
 		"after: want {amount: i128(30), owner: GCJNH…ZST6}, got {amount: i128(25), owner: GCJNH…ZST6}",
@@ -241,7 +241,7 @@ func TestAssertContractDataChangedNamesStructFields(t *testing.T) {
 	}
 
 	// Without a spec the struct's fields are still named, from its symbols.
-	tb = faketb.New()
+	tb = focustest.New()
 	focus.AssertContractDataChanged(tb, meta, contract, "pos", want(10), want(30))
 	if !strings.Contains(tb.Output(), "amount: want i128(30), got i128(25)") ||
 		!strings.Contains(tb.Output(), `want map{"amount": i128(30)`) {
@@ -267,13 +267,13 @@ func TestAssertContractDataChangedInInstanceStorage(t *testing.T) {
 			t.Parallel()
 			meta := build(t, stateOf(before), updated(after))
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertContractDataChanged(tb, meta, contract, "Admin", oldAdmin, newAdmin, focus.InInstanceStorage()) ||
 				!focus.AssertContractDataChanged(tb, meta, contract, "Paused", nil, false, focus.InInstanceStorage()) {
 				t.Fatalf("instance storage changes were not found:\n%s", tb.Output())
 			}
 
-			tb = faketb.New()
+			tb = focustest.New()
 			if focus.AssertContractDataChanged(tb, meta, contract, "Fee", 30, 31, focus.InInstanceStorage()) {
 				t.Fatal("an unchanged instance key passed")
 			}
@@ -291,7 +291,7 @@ func TestRequireContractDataChanged(t *testing.T) {
 	contract := constructorContractID(t, 1)
 	meta := metaV4WithChanges(t, []xdr.LedgerEntryChange{created(persistent(t, contract, scSymbol("k"), scU32(1)))})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.ContractDataChanged(tb, meta, contract, "k", nil, uint32(2))
 	if tb.FatalCount() == 0 || tb.ErrorCount() != 0 {
 		t.Errorf("the require mirror did not stop the test:\n%s", tb.Output())

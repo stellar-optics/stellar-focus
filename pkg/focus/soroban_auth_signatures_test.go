@@ -11,9 +11,9 @@ import (
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 const sigTestPassphrase = "signature test network passphrase"
@@ -118,12 +118,12 @@ func TestAssertSorobanAuthSignaturesValidPasses(t *testing.T) {
 	envelope := invokeEnvelope(t, authOperation(invokeHostFunction(t, contract, "transfer"),
 		[]xdr.SorobanAuthorizationEntry{entry}))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertSorobanAuthSignaturesValid(tb, envelope, sigTestPassphrase, 1000) {
 		t.Fatalf("AssertSorobanAuthSignaturesValid() = false, want true; errors: %v", tb.Errors)
 	}
 
-	tb2 := faketb.New()
+	tb2 := focustest.New()
 	require.SorobanAuthSignaturesValid(tb2, envelope, sigTestPassphrase, 1000)
 	if tb2.Failed() {
 		t.Errorf("require.SorobanAuthSignaturesValid() failed: %v", tb2.Errors)
@@ -140,7 +140,7 @@ func TestAssertSorobanAuthSignaturesValidFailsOnWrongNetwork(t *testing.T) {
 	envelope := invokeEnvelope(t, authOperation(invokeHostFunction(t, contract, "transfer"),
 		[]xdr.SorobanAuthorizationEntry{entry}))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertSorobanAuthSignaturesValid(tb, envelope, "a different passphrase", 1000) {
 		t.Fatal("AssertSorobanAuthSignaturesValid() = true for a signature made for a different network")
 	}
@@ -163,7 +163,7 @@ func TestAssertSorobanAuthSignaturesValidFailsOnTamperedNonce(t *testing.T) {
 	envelope := invokeEnvelope(t, authOperation(invokeHostFunction(t, contract, "transfer"),
 		[]xdr.SorobanAuthorizationEntry{entry}))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertSorobanAuthSignaturesValid(tb, envelope, sigTestPassphrase, 1000) {
 		t.Fatal("AssertSorobanAuthSignaturesValid() = true for a tampered nonce")
 	}
@@ -179,7 +179,7 @@ func TestAssertSorobanAuthSignaturesValidFailsOnExpiredSignature(t *testing.T) {
 	envelope := invokeEnvelope(t, authOperation(invokeHostFunction(t, contract, "transfer"),
 		[]xdr.SorobanAuthorizationEntry{entry}))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertSorobanAuthSignaturesValid(tb, envelope, sigTestPassphrase, 1000) {
 		t.Fatal("AssertSorobanAuthSignaturesValid() = true for a signature already past its expiration ledger")
 	}
@@ -187,7 +187,7 @@ func TestAssertSorobanAuthSignaturesValidFailsOnExpiredSignature(t *testing.T) {
 		t.Errorf("failure does not mention expiration:\n%s", tb.Output())
 	}
 
-	tb2 := faketb.New()
+	tb2 := focustest.New()
 	if !focus.AssertSorobanAuthSignaturesValid(tb2, envelope, sigTestPassphrase, 1000, focus.WithIgnoreSorobanAuthExpiration()) {
 		t.Fatalf("AssertSorobanAuthSignaturesValid() with WithIgnoreSorobanAuthExpiration() = false, want true; errors: %v", tb2.Errors)
 	}
@@ -214,7 +214,7 @@ func TestAssertSorobanAuthSignaturesValidFailsOnUnrecognizedShape(t *testing.T) 
 	envelope := invokeEnvelope(t, authOperation(invokeHostFunction(t, contract, "transfer"),
 		[]xdr.SorobanAuthorizationEntry{entry}))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertSorobanAuthSignaturesValid(tb, envelope, sigTestPassphrase, 1000) {
 		t.Fatal("AssertSorobanAuthSignaturesValid() = true for an unrecognized Signature shape")
 	}
@@ -231,7 +231,7 @@ func TestAssertSorobanAuthSignaturesValidSkipsSourceAccountCredentials(t *testin
 	envelope := invokeEnvelope(t, authOperation(invokeHostFunction(t, contract, "transfer"),
 		[]xdr.SorobanAuthorizationEntry{entry}))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertSorobanAuthSignaturesValid(tb, envelope, sigTestPassphrase, 1000) {
 		t.Fatal("AssertSorobanAuthSignaturesValid() = true with only source-account credentials to check")
 	}
@@ -243,7 +243,7 @@ func TestAssertSorobanAuthSignaturesValidSkipsSourceAccountCredentials(t *testin
 func TestAssertSorobanAuthSignaturesValidNeverPanics(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	defer func() {
 		if r := recover(); r != nil {
 			t.Fatalf("AssertSorobanAuthSignaturesValid panicked: %v", r)

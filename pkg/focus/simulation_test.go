@@ -266,29 +266,29 @@ func TestAssertSimulatedAuthFeeRestoreAndWrites(t *testing.T) {
 	td := xdr.SorobanTransactionData{Resources: xdr.SorobanResources{Footprint: fp}}
 	sim := &simulate.SimulateResult{MinResourceFee: 123, Auth: []xdr.SorobanAuthorizationEntry{root}, TransactionData: &td, Footprint: &fp}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertSimulatedMinResourceFeeBelow(tb, sim, 124) {
 		t.Fatalf("min fee: %s", tb.Output())
 	}
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertSimulatedMinResourceFeeBelow(tb, sim, 123) {
 		t.Fatal("expected fail")
 	}
-	tb = faketb.New()
+	tb = focustest.New()
 	if !focus.AssertNoRestoreRequired(tb, sim) {
 		t.Fatalf("no restore: %s", tb.Output())
 	}
 	sim2 := *sim
 	sim2.RestorePreamble = &simulate.RestorePreamble{MinResourceFee: 1}
-	tb = faketb.New()
+	tb = focustest.New()
 	if !focus.AssertRestoreRequired(tb, &sim2) {
 		t.Fatalf("restore: %s", tb.Output())
 	}
-	tb = faketb.New()
+	tb = focustest.New()
 	if !focus.AssertSimulatedAuth(tb, &simulate.SimulateResult{Auth: []xdr.SorobanAuthorizationEntry{root}, MinResourceFee: 1}, testSource, focus.ContractCall{Contract: contractStr, Function: "transfer"}) {
 		t.Fatalf("auth: %s", tb.Output())
 	}
-	tb = faketb.New()
+	tb = focustest.New()
 	if !focus.AssertSimulatedWrites(tb, &simulate.SimulateResult{MinResourceFee: 1, Footprint: &fp, TransactionData: &td}, lk) {
 		t.Fatalf("writes: %s", tb.Output())
 	}

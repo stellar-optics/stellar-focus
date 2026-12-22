@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -17,7 +17,7 @@ func TestPathRejectsTraversalAndWindowsNames(t *testing.T) {
 		"../escape", "a/../../b", "/absolute", `a\b`, `C:/windows`,
 		"CON", "nul.txt", "COM1", "a\x00b", "",
 	} {
-		g := golden.New(faketb.New(), golden.WithDir(t.TempDir()))
+		g := golden.New(focustest.New(), golden.WithDir(t.TempDir()))
 		if _, err := g.Path(name); err == nil {
 			t.Errorf("Path(%q) accepted an unsafe name", name)
 		}

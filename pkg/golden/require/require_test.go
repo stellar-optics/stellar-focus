@@ -9,7 +9,6 @@ import (
 	"github.com/stellar/go-stellar-sdk/xdr"
 
 	"github.com/stellar-optics/stellar-focus/internal/audit"
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 	"github.com/stellar-optics/stellar-focus/pkg/golden/require"
@@ -269,7 +268,7 @@ func TestAssertAllStopsAfterReportingEveryCase(t *testing.T) {
 			{Name: "env", Value: envelope(t, 100), Description: "matches"},
 		}
 
-		tb := faketb.New()
+		tb := focustest.New()
 		g := require.New(tb, golden.WithDir(dir))
 		var ok bool
 		if parallel {
@@ -287,7 +286,7 @@ func TestAssertAllStopsAfterReportingEveryCase(t *testing.T) {
 			t.Errorf("parallel=%v: the table summary was lost:\n%s", parallel, tb.Output())
 		}
 
-		quiet := faketb.New()
+		quiet := focustest.New()
 		g = require.New(quiet, golden.WithDir(dir))
 		if !g.AssertAll(cases[1:]) || !g.AssertAllParallel(cases[1:]) || quiet.Failed() {
 			t.Errorf("parallel=%v: a matching table failed:\n%s", parallel, quiet.Output())

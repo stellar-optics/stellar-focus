@@ -535,6 +535,13 @@ func SorobanResources(t focus.TB, envelope focus.Value, maxInstructions uint32, 
 	focus.AssertSorobanResources(fatal(t), envelope, maxInstructions, readBytes, writeBytes)
 }
 
+// SorobanAuthSignatures is focus.AssertSorobanAuthSignatures, stopping the
+// test on failure.
+func SorobanAuthSignatures(t focus.TB, authEntries focus.Value, networkPassphrase string, opts ...focus.SorobanAuthSignatureOptions) {
+	t.Helper()
+	focus.AssertSorobanAuthSignatures(fatal(t), authEntries, networkPassphrase, opts...)
+}
+
 // SorobanAuthSignaturesValid is focus.AssertSorobanAuthSignaturesValid,
 // stopping the test on failure.
 func SorobanAuthSignaturesValid(t focus.TB, envelope focus.Value, networkPassphrase string, ledger uint32, opts ...focus.Option) {
@@ -645,7 +652,7 @@ func ContractInstanceOwner(t focus.TB, metaInput focus.Value, contractID, wantOw
 
 // ContractCreatedAt is focus.AssertContractCreatedAt, stopping the test on
 // failure.
-func ContractCreatedAt(t focus.TestingT, envelopeOrMeta focus.Value, wantAddress string, opts ...focus.Option) {
+func ContractCreatedAt(t focus.TB, envelopeOrMeta focus.Value, wantAddress string, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertContractCreatedAt(fatal(t), envelopeOrMeta, wantAddress, opts...)
 }
@@ -1268,54 +1275,54 @@ func OperationFailedOrSucceeded(t focus.TB, result focus.Value, opIndex int, wan
 }
 
 // LedgerUpgrades is focus.AssertLedgerUpgrades, stopping the test on failure.
-func LedgerUpgrades(t focus.TB, meta xdr.LedgerCloseMeta, want ...focus.Upgrade) {
+func LedgerUpgrades(t focus.TB, meta focus.Value, want ...focus.Upgrade) {
 	t.Helper()
 	focus.AssertLedgerUpgrades(fatal(t), meta, want...)
 }
 
 // LedgerUpgradesUnordered is focus.AssertLedgerUpgradesUnordered, stopping the test on failure.
-func LedgerUpgradesUnordered(t focus.TB, meta xdr.LedgerCloseMeta, want ...focus.Upgrade) {
+func LedgerUpgradesUnordered(t focus.TB, meta focus.Value, want ...focus.Upgrade) {
 	t.Helper()
 	focus.AssertLedgerUpgradesUnordered(fatal(t), meta, want...)
 }
 
 // LedgerUpgradeVersion is focus.AssertLedgerUpgradeVersion, stopping the test on failure.
-func LedgerUpgradeVersion(t focus.TB, meta xdr.LedgerCloseMeta, wantVersion uint32) {
+func LedgerUpgradeVersion(t focus.TB, meta focus.Value, wantVersion uint32) {
 	t.Helper()
 	focus.AssertLedgerUpgradeVersion(fatal(t), meta, wantVersion)
 }
 
 // LedgerUpgradeBaseFee is focus.AssertLedgerUpgradeBaseFee, stopping the test on failure.
-func LedgerUpgradeBaseFee(t focus.TB, meta xdr.LedgerCloseMeta, wantBaseFee uint32) {
+func LedgerUpgradeBaseFee(t focus.TB, meta focus.Value, wantBaseFee uint32) {
 	t.Helper()
 	focus.AssertLedgerUpgradeBaseFee(fatal(t), meta, wantBaseFee)
 }
 
 // LedgerUpgradeBaseReserve is focus.AssertLedgerUpgradeBaseReserve, stopping the test on failure.
-func LedgerUpgradeBaseReserve(t focus.TB, meta xdr.LedgerCloseMeta, wantBaseReserve uint32) {
+func LedgerUpgradeBaseReserve(t focus.TB, meta focus.Value, wantBaseReserve uint32) {
 	t.Helper()
 	focus.AssertLedgerUpgradeBaseReserve(fatal(t), meta, wantBaseReserve)
 }
 
 // LedgerUpgradeConfig is focus.AssertLedgerUpgradeConfig, stopping the test on failure.
-func LedgerUpgradeConfig(t focus.TB, meta xdr.LedgerCloseMeta, wantKey xdr.ConfigUpgradeSetKey) {
+func LedgerUpgradeConfig(t focus.TB, meta focus.Value, wantKey xdr.ConfigUpgradeSetKey) {
 	t.Helper()
 	focus.AssertLedgerUpgradeConfig(fatal(t), meta, wantKey)
 }
 
 // SetOptions is focus.AssertSetOptions, stopping the test on failure.
-func SetOptions(t focus.TestingT, opOrEntry any, want focus.SetOptionsWant, opts ...focus.Option) {
+func SetOptions(t focus.TB, opOrEntry focus.Value, want focus.SetOptionsWant, opts ...focus.Option) {
 	t.Helper()
 	focus.AssertSetOptions(fatal(t), opOrEntry, want, opts...)
 }
 
 // SponsoringPair is focus.AssertSponsoringPair, stopping the test on failure.
 func SponsoringPair(
-	t focus.TestingT, ops []xdr.Operation, txSourceAccount string,
+	t focus.TB, envelope focus.Value, txSourceAccount string,
 	wantSponsor, wantSponsored string, wantEnclosed []int, opts ...focus.Option,
 ) {
 	t.Helper()
-	focus.AssertSponsoringPair(fatal(t), ops, txSourceAccount, wantSponsor, wantSponsored, wantEnclosed, opts...)
+	focus.AssertSponsoringPair(fatal(t), envelope, txSourceAccount, wantSponsor, wantSponsored, wantEnclosed, opts...)
 }
 
 // SEP41Transfer is focus.AssertSEP41Transfer, stopping the test on failure.

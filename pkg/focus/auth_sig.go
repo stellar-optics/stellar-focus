@@ -23,9 +23,16 @@ type SorobanAuthSignatureOptions struct {
 // AssertSorobanAuthSignatures verifies that every address-based Soroban
 // authorization entry in authEntries has a valid Ed25519 signature over the
 // HashIDPreimageSorobanAuthorization for networkPassphrase, and has not expired.
-func AssertSorobanAuthSignatures(t TB, authEntries []xdr.SorobanAuthorizationEntry, networkPassphrase string, opts ...SorobanAuthSignatureOptions) bool {
+// authEntries may be a []xdr.SorobanAuthorizationEntry or any Value that
+// resolves to one.
+func AssertSorobanAuthSignatures(t TB, authEntries Value, networkPassphrase string, opts ...SorobanAuthSignatureOptions) bool {
 	if t != nil {
 		t.Helper()
+	}
+
+	entries, ok := authEntriesToSlice(authEntries)
+	if !ok {
+		return failMsg(t, "AssertSorobanAuthSignatures: authEntries must be a []xdr.SorobanAuthorizationEntry")
 	}
 
 	var opt SorobanAuthSignatureOptions
@@ -43,7 +50,7 @@ func AssertSorobanAuthSignatures(t TB, authEntries []xdr.SorobanAuthorizationEnt
 
 	netID := network.ID(networkPassphrase)
 
-	for i, entry := range authEntries {
+	for i, entry := range entries {
 		if entry.Credentials.Type != xdr.SorobanCredentialsTypeSorobanCredentialsAddress {
 			continue
 		}
@@ -136,6 +143,16 @@ func verifySorobanAuthCredsSignature(creds xdr.SorobanAddressCredentials, digest
 	default:
 		return fmt.Errorf("unsupported signature ScVal type %v", creds.Signature.Type)
 	}
+}
+
+func authEntriesToSlice(v Value) ([]xdr.SorobanAuthorizationEntry, bool) {
+	if v == nil {
+		return nil, true
+	}
+	if entries, ok := v.([]xdr.SorobanAuthorizationEntry); ok {
+		return entries, true
+	}
+	return nil, false
 }
 
 func failMsg(t TB, msg string) bool {
