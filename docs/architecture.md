@@ -68,6 +68,8 @@ pkg/focus/
   spec.go             contract specifications: field names, and ContractSpec
   traps.go            contract traps and the host diagnostics that explain them
   constructor.go      deployment state and owner binding (__constructor)
+  contract_address.go contract address derivation and deployment address checks
+  values.go           Operation and ScVal, for building assertion arguments
   diagnostic_order.go diagnostic stream order and timelines
   simulation.go       simulated resource budget assertions
   fees.go             consumed and refundable fee assertions
@@ -621,6 +623,43 @@ calls a generated accessor on a value that could panic; the guard runs over
 the expectation as well as the envelope, because an expected argument is
 usually a hand-built `xdr.ScVal` and the generated encoder dereferences
 unset union arms.
+
+### Verifying the signature the structural check leaves alone
+
+`AssertSorobanAuthSignaturesValid` (`soroban_auth_signatures.go`) is handed
+the network passphrase `AssertContractAuthValid` is not, and checks the
+half that leaves unchecked: that the named account's own Ed25519 key
+actually signed the entry's nonce, expiration ledger and invocation tree.
+It builds the CAP-46-11 preimage (`HashIdPreimageSorobanAuthorization`),
+hashes it, and verifies it against every signature in the credential's
+`Signature` value — read as a vector of `{public_key, signature}` maps, the
+convention the Soroban example and test account contracts use. A contract
+address is skipped (it has no key to check), and a `Signature` value in any
+other shape is reported as unrecognized rather than guessed at, since what
+a custom account contract accepts as proof is up to that contract. A
+fixture captured long enough ago that `SignatureExpirationLedger` has since
+passed fails that one check on its own; `WithIgnoreSorobanAuthExpiration`
+skips it while still verifying the cryptography.
+
+### SEP-10 challenge transactions
+
+`AssertSEP10Challenge` (`sep10.go`) checks that an envelope is a
+well-formed [SEP-10](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0010.md)
+web-authentication challenge: a zero sequence number, a first operation
+that is `manage_data` naming `"<home domain> auth"` with a 48-byte random
+value sourced from the client account, a sane time-bounded validity
+window, and the server account's signature verified against the
+transaction hash for the given network passphrase. `SEP10Option` values —
+not `focus.Option`, since they apply to nothing else — add the checks that
+only sometimes apply: `WithSEP10WebAuthDomain` for the second `manage_data`
+operation SEP-10 requires when the auth service's domain differs from the
+home domain, `WithSEP10ClientAccount` to additionally verify the client's
+own signature (the signed response a wallet sends back), `WithSEP10Now` to
+check the time bounds against a given instant instead of wall-clock time,
+and `WithSEP10MemoID` for the shared-custodial-account form. Each failure
+names the clause of the SEP it violates, so a reader can go straight to the
+spec rather than guess at intent.
+
 ## Revocation, sponsorship and fee-pool history
 
 Three subjects share a property: the operation is not the evidence, the meta
@@ -920,8 +959,10 @@ consumer, so the YAML here is written and read by this package instead.
 The supported subset is exactly what the writer emits — block mappings, block
 sequences, single-line scalars, and the flow forms `{}` and `[]` — plus the
 compact `- key: value` entry a hand-writer is likely to type, which is expanded
-to the block form before parsing. Anchors, aliases, tags, block scalars and
-multi-document streams are not read. Reading is deliberately strict: a tab
+to the block form before parsing, and literal (`|`) and folded (`>`) block
+scalars with their chomping and indentation indicators, so a long `xdr:` can
+be wrapped across lines; whitespace inside `xdr` is dropped on read. Anchors,
+aliases, tags and multi-document streams are not read. Reading is deliberately strict: a tab
 indent, an indentation jump, a duplicate key, or a path that is both a value
 and a container is an error naming the line, because a fixture that silently
 lost a field is a test that silently stopped checking something.
@@ -997,8 +1038,8 @@ rule holds:
   deployed contract code. `ContractCodeKey` turns a contract id into the
   base64 `LedgerKey` that names its WASM, and refuses an id that is not 32
   hex bytes rather than sending a malformed key that would come back "not
-  found" and read as "not deployed". The record keeps the whole
-  `LedgerEntryData` so verification re-checks the entry the network returns
+  found" and read as "not deployed". The record keeps the
+  `LedgerEntryData` of the entry so verification re-checks what the network returns
   rather than a projection of it; `ParseContractWASM` decodes the code hash
   and bytes for assertions, and reports `ErrNotContractCode` for an entry
   that turns out to hold something else. Before writing anything, the
@@ -1008,9 +1049,13 @@ rule holds:
   does not match the one the ledger names.
 - `capture.HorizonSource` (`pkg/capture/horizon.go`) serves Horizon's REST
   API, which reaches further back than a Soroban RPC endpoint's retention
-  window and covers every transaction type. It returns the same three
-  records per transaction — envelope, result, meta — so a fixture captured
-  from Horizon is indistinguishable from one captured from RPC. The CLI
+  window and covers every transaction type. It returns the same records
+  per transaction as RPC — envelope, result, meta — so a fixture captured
+  from Horizon is indistinguishable from one captured from RPC. Current
+  Horizon releases omit `result_meta_xdr`; `WithMetaSource` (the CLI's
+  `--meta-rpc-url`) reads the meta from an RPC source instead, and a
+  capture with no meta warns on stderr. It reports the network passphrase
+  from Horizon's root resource. The CLI
   chooses between them with `--source rpc|horizon`; each source has its own
   default endpoint per network, because an RPC endpoint and a Horizon
   endpoint are different services.
@@ -1036,13 +1081,23 @@ rule holds:
   fixture whose passphrase the source contradicts.
 - `capture.Sanitizer` (`pkg/capture/sanitize.go`) rewrites records before
   they become fixtures, masking text memos, data values and secret-key
-  shaped strings. `capture.Anonymize` / `capture.AnonymizeWithSeed`
-  (`pkg/capture/anonymize.go`) replace account addresses with deterministic,
-  valid checksummed mock accounts while preserving referential equality.
-  Sanitized and anonymized fixtures are marked in their provenance and are not
-  verified against the chain. See the
+  shaped strings. Sanitized and anonymized fixtures are marked in their
+  provenance and are not verified against the chain. See the
   [security and sanitization guide](security/sanitization.md) for masking
   rules, pseudonymization guarantees and the public-repository checklist.
+- `capture.AnonymizeWithOptions` (`pkg/capture/anonymize.go`) replaces
+  accounts with deterministic pseudonyms in a first pass over every record,
+  then rewrites signature hints to the pseudonyms' (filler for a signer seen
+  nowhere else), replaces signatures with filler and drops the hash, ledger,
+  ledger key and endpoint. `AnonymizeOptions` gives back signatures or
+  provenance; the zero value hides everything it can.
+- Sources return a ledger entry as a whole `LedgerEntry`
+  (`pkg/capture/ledger_entry.go`), reassembled from the data, the extension
+  and the last-modified ledger RPC and Horizon report separately, with the
+  key and TTL on the record. `Verify` fetches a ledger-entry fixture again by
+  its recorded key (or the key its data implies) and reports a TTL change as
+  `TTLChange`, separately from a data diff. `EntryDataRecords` reduces an
+  entry to its `LedgerEntryData` for code that reads only the data.
 
 ## The fuzz corpus
 
@@ -1168,7 +1223,9 @@ adapter's error is byte-identical to what the direct assertion reports to
 `focus assert <tx-xdr>` is a terminal assistant that turns a transaction
 someone already has into the assertions describing it: it decodes the base64
 with lens, offers one suggestion per field the transaction carries, and
-prints the kept ones as paste-ready Go (`cmd/focus/interactive.go`).
+prints the kept ones as paste-ready Go (`cmd/focus/interactive.go`). The
+per-operation suggestions, and those read from `--result` and `--meta`, are in
+`cmd/focus/candidates.go`.
 
 What it promises:
 
@@ -1179,9 +1236,10 @@ What it promises:
   summary the assertions compare against, optional fields (memo, fee-bump
   wrapper, time and ledger bounds) are offered only when the transaction
   carries them, and `--var` names the generated variable. Every suggestion
-  keeps the assertion behind it, so the tests can run each one against its
-  own transaction (passes) and against a different one (fails with a
-  descriptive diff) through `internal/faketb`.
+  keeps the assertion behind it. The command runs each one against the input
+  and leaves out, by name, any that does not hold; the tests also run them
+  against a different transaction (fails with a descriptive diff) through
+  `internal/faketb`, and compile and run the generated code end to end.
 - **End of input keeps the rest.** Answers are `y` or Enter, `n`, `a`, `q`;
   when stdin ends, the remaining suggestions are kept, so a short script
   never truncates the output.

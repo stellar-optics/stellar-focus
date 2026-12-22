@@ -39,7 +39,14 @@ Working and tested:
 - Ordered event sequences: `AssertEventsEqual` pins the whole list of contract
   events — the count, the order and each event's payload — and a failure prints
   the event that deviated beside the event that was wanted, with the options
-  that relaxed the comparison named
+  that relaxed the comparison named; `AssertEventsContainInOrder` checks a
+  subsequence instead, so unrelated events between the wanted ones do not fail
+  the test
+- Contract storage transitions: `AssertContractDataChanged` pins one storage
+  key's value before and after a transaction (created, updated or removed;
+  persistent, temporary or instance storage), naming the struct field that
+  differs; `AssertContractUpgraded` and `AssertContractNotUpgraded` check the
+  WASM hash a contract instance runs
 - Soroban resource budgets and the refundable resource fee, read from the
   transaction's `SorobanTransactionData`
 - Typed operation assertions: what a payment pays and to whom, what starting
@@ -207,7 +214,7 @@ Working and tested:
   `PrettyAs` functions for debugging and diagnostics, with enriched values
   (stroops+XLM, asset codes, memo types, result codes) and deterministic
   output matching assertion failure vocabulary
-- Enhanced `internal/faketb.TB` — count queries (`ErrorCount`, `FatalCount`, `TotalCount`),
+- Enhanced `pkg/focustest.TB` — count queries (`ErrorCount`, `FatalCount`, `TotalCount`),
   fatal detection (`FatalfCalled`), latest message accessors (`LastError`, `LastFatal`),
   substring filtering (`ErrorsContaining`, `FatalsContaining`), state management
   (`Reset`), and fluent assertion helpers (`AssertErrorCount`, `AssertFatalCount`,
@@ -227,20 +234,25 @@ Working and tested:
 
 Known limits, stated plainly:
 
-- **Contract-spec decoding lives here, not in lens.** A contract's
-  specification can be given to an assertion, and events and return values
-  are then matched and rendered by the field names the contract's author
-  chose. The decoding itself lives in `pkg/focus/spec.go` rather than in
-  [stellar-xdr-lens](https://github.com/stellar-optics/stellar-xdr-lens),
-  which is where it would also serve `lens decode` and `prism events`;
-  pushing it down there is still the better home for it.
+- **Contract-spec matching is focus's; the decoding is lens's.** A
+  contract's specification is read out of a compiled contract and indexed by
+  [stellar-xdr-lens](https://github.com/stellar-optics/stellar-xdr-lens)
+  (`lens.ExtractWasmContractSpec`, `lens.ContractSpec`), the same code
+  `lens decode --spec` uses, and a test pins that the two name a value's
+  parts identically. What stays in `pkg/focus/spec.go` is what only an
+  assertion needs: turning a test's map of field names into the value the
+  contract would produce, and naming the field that differs. Failure
+  messages keep focus's compact `{from: …, amount: u128(100)}` rendering
+  rather than lens's tree.
 - **YAML is a subset.** Write and read by `pkg/golden` itself, since a YAML
   library would be inherited by everyone who imports these test helpers. Block
   mappings, block sequences, single-line scalars, one-level flow collections
-  (`[a, b]`, `{k: v}`) and multi-document streams (`golden.LoadAll`) are
-  supported; anchors, aliases, tags, block scalars and nested flow collections
-  are rejected with a message naming the line. JSON remains the default and
-  the format every existing fixture is written in.
+  (`[a, b]`, `{k: v}`), literal (`|`) and folded (`>`) block scalars and
+  multi-document streams (`golden.LoadAll`) are supported, so a long `xdr:` can
+  be wrapped across lines (`golden.WithYAMLWrap(76)` writes it that way);
+  anchors, aliases, tags and nested flow collections are rejected with a message
+  naming the line. JSON remains the default and the format every existing
+  fixture is written in.
 - **A meta cannot fully describe a trade.** It records the offers that changed,
   so the amount a matched offer gave up is exact while what it was paid is not
   recorded at all, and an owner reducing their own offer is indistinguishable
@@ -255,25 +267,32 @@ Known limits, stated plainly:
   wall clock on a diagnostic event, so a stream is placed in time by the ledger
   it was applied in and that ledger's close time, which a test supplies from
   capture provenance, rather than by a timestamp on each event.
-- **Authorization signatures are not verified.** `AssertContractAuthValid`
-  checks the structure and identity of an authorization — who authorized
-  which call — from the envelope the test already holds. What a signature
-  signs derives from the network passphrase, which an offline assertion is
-  not given, so the nonce and expiration ledger are shown for a test to pin
-  rather than checked here.
+- **`AssertContractAuthValid` does not verify signatures.** It checks the
+  structure and identity of an authorization — who authorized which call —
+  from the envelope the test already holds, without the network passphrase,
+  so the nonce and expiration ledger are shown for a test to pin rather than
+  checked there. `AssertSorobanAuthSignaturesValid` is handed the passphrase
+  and verifies the cryptography instead: that the named account's own key
+  signed exactly that nonce, expiration ledger and invocation tree, on that
+  network. It recognizes the Soroban example and test "account" contracts'
+  signature convention (a vector of `{public_key, signature}` maps); a
+  custom account contract with its own convention is reported as
+  unrecognized rather than guessed at.
 - **The library API is not frozen.** Expect breaking changes before v1.0.
 
 ## Near term
 
 ### Contract-spec decoding in lens
 
-The decoding now lives in `pkg/focus/spec.go`: given a contract's
-`ScSpecEntry` definitions, events and return values are matched and
-rendered by field name instead of wire structure. It belongs in
-[stellar-xdr-lens](https://github.com/stellar-optics/stellar-xdr-lens)
-rather than here, since `lens decode` and `prism events` would benefit
-identically — but focus is where the ergonomic payoff is largest, so it is
-worth pushing down.
+Done: lens now has the contract-spec resolver (`lens.ContractSpec`,
+`lens.NewSpecResolver`, `lens.ExtractWasmContractSpec`), and
+`pkg/focus/spec.go` is built on it. Reading a specification out of a
+contract and indexing its entries happen in lens, so `focus.ContractSpec`
+reads contracts written the way the Soroban toolchain writes them, and
+`lens decode --spec` and focus agree on the names. Focus keeps the parts
+only an assertion needs. Lens has no tagged release with the resolver yet,
+so `go.mod` pins a lens pseudo-version; move it to the next tag when one is
+cut.
 
 ### Horizon as a capture source
 
@@ -282,7 +301,7 @@ rpc|horizon` chooses between the two in the CLI.
 
 ## Later, and less certain
 
-### More of the simulation response
+### More of the simulation response (done)
 
 Budget assertions cover CPU instructions and the ledger I/O bytes in the
 transaction's footprint. The rest of a simulate-transaction response — the
@@ -291,11 +310,11 @@ is still only visible through the decoded value.
 
 ### A wider YAML subset
 
-Flow sequences and mappings of scalars (`[a, b]`, `{k: v}`) and
-multi-document streams (`golden.LoadAll`) are now read; `Load` still rejects
-multiple documents with a pointer to `LoadAll`. Block scalars (`|`, `>`) and
-nested flow collections remain rejected with a message naming the line —
-rejecting is the safe default until a fixture needs them.
+Flow sequences and mappings of scalars (`[a, b]`, `{k: v}`), block scalars
+(`|`, `>`) and multi-document streams (`golden.LoadAll`) are read; `Load` still
+rejects multiple documents with a pointer to `LoadAll`. Nested flow collections
+remain rejected with a message naming the line — rejecting is the safe default
+until a fixture needs them.
 
 ### A `focus diff` command
 

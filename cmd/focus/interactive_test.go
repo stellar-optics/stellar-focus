@@ -12,7 +12,7 @@ import (
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // Real mainnet addresses (the same pair pkg/focus uses), so lens's strkey
@@ -286,12 +286,13 @@ func TestAssertAllPrintsEverySuggestion(t *testing.T) {
 		`focus.AssertSignatureCount(t, tx, 1)`,
 		`focus.AssertTimeboundsValid(t, tx, 1735689600, 1735776000)`,
 		`focus.AssertLedgerboundsValid(t, tx, 100, 200)`,
+		`focus.AssertPayment(t, tx, 0, "GAPB7YMUQ6MPQ23PTFDNBZP7HGGTZPI2DT5JJURUOIXNPLGHW2O3WYXZ", 1000000000, "native")`,
 	}, "\n") + "\n"
 
 	if stdout != want {
 		t.Errorf("stdout =\n%s\nwant\n%s", stdout, want)
 	}
-	for _, want := range []string{"9 suggestion(s)", "Generated 9 of 9"} {
+	for _, want := range []string{"10 suggestion(s)", "Generated 10 of 10"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr does not contain %q:\n%s", want, stderr)
 		}
@@ -322,7 +323,7 @@ func TestAssertInteractiveKeepsAndSkips(t *testing.T) {
 	t.Parallel()
 
 	stdout, stderr, err := runAssertForTest(t,
-		"y\nn\ny\ny\ny\ny\ny\ny\ny\n", originalTx(t))
+		"y\nn\ny\ny\ny\ny\ny\ny\ny\ny\n", originalTx(t))
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
@@ -330,14 +331,14 @@ func TestAssertInteractiveKeepsAndSkips(t *testing.T) {
 	if strings.Contains(stdout, "AssertFee(") {
 		t.Errorf("a skipped suggestion reached stdout:\n%s", stdout)
 	}
-	if want := 8; len(strings.Split(strings.TrimSpace(stdout), "\n")) != want {
+	if want := 9; len(strings.Split(strings.TrimSpace(stdout), "\n")) != want {
 		t.Errorf("kept %d suggestions, want %d:\n%s",
 			len(strings.Split(strings.TrimSpace(stdout), "\n")), want, stdout)
 	}
 	if !strings.HasPrefix(stdout, "focus.AssertSourceAccount(") {
 		t.Errorf("first kept suggestion is not the source account:\n%s", stdout)
 	}
-	for _, want := range []string{"[9/9]", "Generated 8 of 9"} {
+	for _, want := range []string{"[10/10]", "Generated 9 of 10"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr does not contain %q:\n%s", want, stderr)
 		}
@@ -357,10 +358,10 @@ func TestAssertInteractiveQuitStopsEarly(t *testing.T) {
 	if want := "focus.AssertSourceAccount(t, tx, \"GCJNHFXJEQEY54NPKU4DBMT5WOBJUHMYSFBDAQF4OMTEGJN4BQU7ZST6\")\n"; stdout != want {
 		t.Errorf("stdout =\n%s\nwant\n%s", stdout, want)
 	}
-	if strings.Contains(stderr, "[3/9]") {
+	if strings.Contains(stderr, "[3/10]") {
 		t.Errorf("questions were asked after quit:\n%s", stderr)
 	}
-	if !strings.Contains(stderr, "Generated 1 of 9") {
+	if !strings.Contains(stderr, "Generated 1 of 10") {
 		t.Errorf("stderr does not report the count:\n%s", stderr)
 	}
 }
@@ -374,11 +375,11 @@ func TestAssertEOFAcceptsTheRest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	if want := 9; len(strings.Split(strings.TrimSpace(stdout), "\n")) != want {
+	if want := 10; len(strings.Split(strings.TrimSpace(stdout), "\n")) != want {
 		t.Errorf("kept %d suggestions, want %d:\n%s",
 			len(strings.Split(strings.TrimSpace(stdout), "\n")), want, stdout)
 	}
-	if !strings.Contains(stderr, "Generated 9 of 9") {
+	if !strings.Contains(stderr, "Generated 10 of 10") {
 		t.Errorf("stderr does not report the count:\n%s", stderr)
 	}
 }
@@ -395,7 +396,7 @@ func TestAssertSkipThenEOFKeepsTheRest(t *testing.T) {
 	if strings.Contains(stdout, "AssertSourceAccount(") {
 		t.Errorf("the skipped suggestion reached stdout:\n%s", stdout)
 	}
-	if !strings.Contains(stderr, "Generated 8 of 9") {
+	if !strings.Contains(stderr, "Generated 9 of 10") {
 		t.Errorf("stderr does not report the count:\n%s", stderr)
 	}
 }
@@ -408,7 +409,7 @@ func TestAssertAllKeywordKeepsEverythingLeft(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	if want := 9; len(strings.Split(strings.TrimSpace(stdout), "\n")) != want {
+	if want := 10; len(strings.Split(strings.TrimSpace(stdout), "\n")) != want {
 		t.Errorf("kept %d suggestions, want %d:\n%s",
 			len(strings.Split(strings.TrimSpace(stdout), "\n")), want, stdout)
 	}
@@ -429,7 +430,7 @@ func TestAssertInvalidAnswerIsReprompted(t *testing.T) {
 	if strings.Contains(stdout, "AssertSourceAccount(") {
 		t.Errorf("the refused suggestion reached stdout:\n%s", stdout)
 	}
-	if !strings.Contains(stderr, "Generated 8 of 9") {
+	if !strings.Contains(stderr, "Generated 9 of 10") {
 		t.Errorf("stderr does not report the count:\n%s", stderr)
 	}
 }
@@ -444,11 +445,11 @@ func TestAssertPartialAnswerAtEOFKeepsRest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	if want := 9; len(strings.Split(strings.TrimSpace(stdout), "\n")) != want {
+	if want := 10; len(strings.Split(strings.TrimSpace(stdout), "\n")) != want {
 		t.Errorf("kept %d suggestions, want %d:\n%s",
 			len(strings.Split(strings.TrimSpace(stdout), "\n")), want, stdout)
 	}
-	if !strings.Contains(stderr, "Generated 9 of 9") {
+	if !strings.Contains(stderr, "Generated 10 of 10") {
 		t.Errorf("stderr does not report the count:\n%s", stderr)
 	}
 }
@@ -467,8 +468,8 @@ func TestAssertPromptsForMissingPayload(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Transaction base64 (paste and press Enter)",
-		"[1/9] source account",
-		"Generated 0 of 9",
+		"[1/10] source account",
+		"Generated 0 of 10",
 	} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr does not contain %q:\n%s", want, stderr)
@@ -615,7 +616,7 @@ func TestAssertHelp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	for _, want := range []string{"focus assert", "--all", "--var", "offline"} {
+	for _, want := range []string{"focus assert", "--all", "--var", "--result", "--meta", "offline"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("help does not mention %q:\n%s", want, stdout)
 		}
@@ -687,7 +688,7 @@ func TestBuildCandidatesOffersOnlyCarriedFields(t *testing.T) {
 }
 
 // TestGeneratedAssertionsHoldAndFailDescriptively is the proof the issue
-// asks for, via internal/faketb: every generated assertion passes against
+// asks for, via pkg/focustest: every generated assertion passes against
 // the transaction it was generated from, and against a different
 // transaction it fails with a message that names the assertion and shows
 // the wanted value — a descriptive diff, not a bare false.
@@ -706,7 +707,7 @@ func TestGeneratedAssertionsHoldAndFailDescriptively(t *testing.T) {
 		t.Run(c.title, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !c.check(tb, original) {
 				t.Errorf("generated assertion does not hold for its own transaction:\n%s",
 					tb.Output())

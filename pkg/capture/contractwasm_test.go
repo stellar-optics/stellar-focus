@@ -35,7 +35,7 @@ func wasmWithSpec(t *testing.T, entries []xdr.ScSpecEntry) []byte {
 		payload = append(payload, raw...)
 	}
 
-	name := []byte("contractspec")
+	name := []byte("contractspecv0")
 	content := append([]byte{byte(len(name))}, name...)
 	content = append(content, payload...)
 
@@ -200,5 +200,32 @@ func TestCaptureWASMWritesBothFiles(t *testing.T) {
 		if _, err := os.Stat(path); err != nil {
 			t.Errorf("%s was not written: %v", path, err)
 		}
+	}
+}
+
+// TestFetchContractWASMFromAWholeEntry covers sources that return the whole
+// LedgerEntry, as RPC and Horizon now do, rather than only its data.
+func TestFetchContractWASMFromAWholeEntry(t *testing.T) {
+	t.Parallel()
+
+	code := wasmWithSpec(t, nil)
+	var data xdr.LedgerEntryData
+	if err := xdr.SafeUnmarshalBase64(contractCodeEntry(t, code, false), &data); err != nil {
+		t.Fatal(err)
+	}
+	whole, err := xdr.MarshalBase64(xdr.LedgerEntry{LastModifiedLedgerSeq: 42, Data: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := contractSource(t, whole)
+	key, _ := capture.ContractCodeKey(testContractID)
+	src.Entries[key][0].Type = "LedgerEntry"
+
+	got, err := capture.FetchContractWASM(context.Background(), src, testContractID)
+	if err != nil {
+		t.Fatalf("FetchContractWASM() error = %v", err)
+	}
+	if got.Type != "ContractCode" {
+		t.Errorf("record type = %q, want ContractCode", got.Type)
 	}
 }

@@ -1,17 +1,17 @@
-package faketb_test
+package focustest_test
 
 import (
 	"os"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // TestNewTB tests that New returns a TB with default values.
 func TestNewTB(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if tb.TestName != "TestFake" {
 		t.Errorf("TestName = %q, want %q", tb.TestName, "TestFake")
 	}
@@ -33,7 +33,7 @@ func TestNewTB(t *testing.T) {
 func TestHelper(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	tb.Helper()
 	if tb.Helpers != 1 {
 		t.Errorf("Helpers = %d, want 1", tb.Helpers)
@@ -49,7 +49,7 @@ func TestHelper(t *testing.T) {
 func TestErrorf(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	tb.Errorf("error %d", 1)
 	tb.Errorf("error %s", "two")
 
@@ -71,7 +71,7 @@ func TestErrorf(t *testing.T) {
 func TestFatalf(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	tb.Fatalf("fatal %d", 1)
 	tb.Fatalf("fatal %s", "two")
 
@@ -96,7 +96,7 @@ func TestFatalf(t *testing.T) {
 func TestName(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if tb.Name() != "TestFake" {
 		t.Errorf("Name() = %q, want %q", tb.Name(), "TestFake")
 	}
@@ -106,7 +106,7 @@ func TestName(t *testing.T) {
 func TestOutput(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	tb.Errorf("error 1")
 	tb.Fatalf("fatal 1")
 	tb.Errorf("error 2")
@@ -123,7 +123,7 @@ func TestOutput(t *testing.T) {
 func TestMessageSingleError(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	tb.Errorf("single error")
 
 	msg, err := tb.Message()
@@ -139,7 +139,7 @@ func TestMessageSingleError(t *testing.T) {
 func TestMessageSingleFatal(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	tb.Fatalf("single fatal")
 
 	msg, err := tb.Message()
@@ -155,7 +155,7 @@ func TestMessageSingleFatal(t *testing.T) {
 func TestMessageNoFailures(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 
 	_, err := tb.Message()
 	if err == nil {
@@ -170,7 +170,7 @@ func TestMessageNoFailures(t *testing.T) {
 func TestMessageMultipleFailures(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	tb.Errorf("error 1")
 	tb.Errorf("error 2")
 
@@ -188,7 +188,7 @@ func TestMessageMultipleFailures(t *testing.T) {
 func TestErrorCount(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if tb.ErrorCount() != 0 {
 		t.Errorf("ErrorCount() = %d, want 0", tb.ErrorCount())
 	}
@@ -206,7 +206,7 @@ func TestErrorCount(t *testing.T) {
 func TestFatalCount(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if tb.FatalCount() != 0 {
 		t.Errorf("FatalCount() = %d, want 0", tb.FatalCount())
 	}
@@ -224,7 +224,7 @@ func TestFatalCount(t *testing.T) {
 func TestTotalCount(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if tb.TotalCount() != 0 {
 		t.Errorf("TotalCount() = %d, want 0", tb.TotalCount())
 	}
@@ -246,7 +246,7 @@ func TestTotalCount(t *testing.T) {
 func TestFatalfCalled(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if tb.FatalfCalled() {
 		t.Error("FatalfCalled() = true, want false initially")
 	}
@@ -264,7 +264,7 @@ func TestFatalfCalled(t *testing.T) {
 func TestLastError(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if tb.LastError() != "" {
 		t.Errorf("LastError() = %q, want empty string", tb.LastError())
 	}
@@ -282,7 +282,7 @@ func TestLastError(t *testing.T) {
 func TestLastFatal(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if tb.LastFatal() != "" {
 		t.Errorf("LastFatal() = %q, want empty string", tb.LastFatal())
 	}
@@ -300,7 +300,7 @@ func TestLastFatal(t *testing.T) {
 func TestErrorsContaining(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	tb.Errorf("error about payment")
 	tb.Errorf("error about trustline")
 	tb.Errorf("another payment error")
@@ -326,7 +326,7 @@ func TestErrorsContaining(t *testing.T) {
 func TestFatalsContaining(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	tb.Fatalf("fatal about payment")
 	tb.Fatalf("fatal about trustline")
 	tb.Fatalf("another payment fatal")
@@ -341,7 +341,7 @@ func TestFatalsContaining(t *testing.T) {
 func TestReset(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	tb.Errorf("error 1")
 	tb.Fatalf("fatal 1")
 	tb.Helper()
@@ -383,7 +383,7 @@ func TestReset(t *testing.T) {
 func TestAssertErrorCount(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if err := tb.AssertErrorCount(0); err != nil {
 		t.Errorf("AssertErrorCount(0) error: %v", err)
 	}
@@ -404,7 +404,7 @@ func TestAssertErrorCount(t *testing.T) {
 func TestAssertFatalCount(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if err := tb.AssertFatalCount(0); err != nil {
 		t.Errorf("AssertFatalCount(0) error: %v", err)
 	}
@@ -425,7 +425,7 @@ func TestAssertFatalCount(t *testing.T) {
 func TestAssertTotalCount(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if err := tb.AssertTotalCount(0); err != nil {
 		t.Errorf("AssertTotalCount(0) error: %v", err)
 	}
@@ -447,7 +447,7 @@ func TestAssertTotalCount(t *testing.T) {
 func TestAssertErrorContaining(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	tb.Errorf("error about payment")
 
 	if err := tb.AssertErrorContaining("payment"); err != nil {
@@ -466,7 +466,7 @@ func TestAssertErrorContaining(t *testing.T) {
 func TestAssertFatalContaining(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	tb.Fatalf("fatal about payment")
 
 	if err := tb.AssertFatalContaining("payment"); err != nil {
@@ -482,7 +482,7 @@ func TestAssertFatalContaining(t *testing.T) {
 func TestAssertNoErrors(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if err := tb.AssertNoErrors(); err != nil {
 		t.Errorf("AssertNoErrors() error: %v", err)
 	}
@@ -500,7 +500,7 @@ func TestAssertNoErrors(t *testing.T) {
 func TestAssertNoFatals(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if err := tb.AssertNoFatals(); err != nil {
 		t.Errorf("AssertNoFatals() error: %v", err)
 	}
@@ -515,7 +515,7 @@ func TestAssertNoFatals(t *testing.T) {
 func TestAssertNoFailures(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if err := tb.AssertNoFailures(); err != nil {
 		t.Errorf("AssertNoFailures() error: %v", err)
 	}
@@ -536,7 +536,7 @@ func TestAssertNoFailures(t *testing.T) {
 func TestConcurrentAccess(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	done := make(chan bool, 100)
 
 	// Write from multiple goroutines
@@ -574,7 +574,7 @@ func TestConcurrentAccess(t *testing.T) {
 func TestCleanupRunsLastInFirstOut(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	var order []string
 	tb.Cleanup(func() { order = append(order, "first") })
 	tb.Cleanup(func() {
@@ -606,7 +606,7 @@ func TestCleanupRunsLastInFirstOut(t *testing.T) {
 func TestTempDirCreatesAndResetRemoves(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	one, two := tb.TempDir(), tb.TempDir()
 	if one == "" || two == "" || one == two {
 		t.Fatalf("TempDir returned %q and %q, want two distinct directories", one, two)

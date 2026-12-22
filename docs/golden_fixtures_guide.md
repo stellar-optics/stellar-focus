@@ -125,6 +125,48 @@ func TestTransactionVariants(t *testing.T) {
 
 ---
 
+## Using a Fixture as an Assertion Input: `golden.Value`
+
+A captured fixture is also the input to an assertion. `golden.Value` loads it
+and returns the payload, so no project needs its own loader:
+
+```go
+func TestRestoreEmitsEvent(t *testing.T) {
+    meta := golden.Value(t, "testdata/restore.meta.golden.json")
+    focus.AssertEventEmitted(t, meta, focus.Event{Topics: []any{"restore"}})
+}
+```
+
+It reads every fixture format — JSON, YAML, text, TOML, compact — plain or
+`.gz`/`.zst` compressed. The payload is decoded as the type the fixture
+records and returned as a `*lens.Value`, so an assertion never has to guess
+the type of a short or ambiguous payload. A missing file, or an XDR that does
+not decode as its recorded type, fails the test with `t.Fatalf` naming the
+path.
+
+For a table test over a directory, `golden.Fixtures` returns every matching
+fixture keyed by its name (its path relative to the directory, without
+suffixes):
+
+```go
+func TestEveryResultSucceeded(t *testing.T) {
+    for name, result := range golden.Fixtures(t, "testdata", "*.result.golden.json") {
+        t.Run(name, func(t *testing.T) {
+            focus.AssertSucceeded(t, result)
+        })
+    }
+}
+```
+
+The pattern is matched against the file name with `filepath.Match`; an empty
+pattern matches every fixture. A directory with no match fails the test rather
+than producing a table that checks nothing.
+
+When the code under test wants the fixture itself — its description, its
+provenance, or the SDK type — use `golden.Load` instead.
+
+---
+
 ## Updating Fixtures with `-focus.update`
 
 When your code changes intentionally and golden files need updating, pass `-focus.update`:
@@ -161,6 +203,37 @@ When run with `-focus.update`:
 
 ---
 
+## Generating Replay Tests with `focus gen test`
+
+A captured fixture can also become a standalone Go test. `focus gen test`
+writes one table-driven test that loads every fixture and checks it against
+the payload that was captured, and for a transaction envelope also asserts
+its operation types:
+
+```sh
+focus capture tx 2b2e276a… --out testdata/
+focus gen test testdata/ --package mypkg_test --out replay_test.go
+```
+
+| Flag | Meaning |
+|---|---|
+| `--package` | Package clause of the generated file (required) |
+| `--out` | The `_test.go` file to write, or a directory to write `focus_replay_test.go` into (required) |
+| `--require` | Make each check fatal, through `pkg/focus/require` |
+| `--parallel` | Run the test and each fixture with `t.Parallel()` |
+| `--check` | Write nothing; exit with status 2 if the file is missing or stale |
+
+Fixture paths in the generated file are relative to its directory. The output
+is gofmt-clean and deterministic — the same fixtures and flags always produce
+byte-identical source — and the header names the command and focus version
+that produced it, so regenerating is a copy-paste. Negative fixtures written
+by `focus mutate` are left out, since they are corrupt on purpose.
+
+Run it with `--check` in CI to catch a replay test that no longer matches the
+fixtures beside it, just as `focus fmt --check` catches unformatted fixtures.
+
+---
+
 ## Interactive Drift Resolution with `focus golden resolve`
 
 When updating multiple fixtures, reviewing proposed changes one by one prevents accidental test corruption.
@@ -180,6 +253,57 @@ focus golden resolve --candidate updates/ testdata/
 - **`[n] reject`**: Keeps the current golden file and discards the proposal.
 - **`[a] accept all`**: Accepts this and all remaining candidate fixtures.
 - **`[q] quit`**: Aborts resolution, leaving remaining fixtures untouched.
+
+---
+
+## Semantic Comparison with `focus diff`
+
+`focus diff` compares two fixtures, or two directories of them, over their
+*decoded* XDR trees rather than the raw file bytes, so a reviewer sees only
+the fields that actually changed instead of every formatting or field-order
+difference a re-capture can introduce:
+
+```sh
+focus diff testdata/payment.golden.json updates/payment.golden.json
+focus diff testdata/ updates/               # directories, matched by file name
+focus diff testdata/ updates/ --json        # structured output for tooling
+focus diff testdata/ updates/ --ignore-path Decoded.V1.Tx.SeqNum
+```
+
+`--ignore-path` may be repeated; a difference is dropped when its path
+contains any of the given substrings, which is the way to silence a
+volatile field (a timestamp, a sequence number) that changes on every
+capture without it ever meaning anything to review. Exit code `0` means no
+unignored differences, `2` means at least one was found — the same
+convention `focus verify` uses — so the command can gate CI, and `1` means
+the command itself failed (an unreadable path, for instance).
+
+---
+
+## Format Versioning and `focus migrate`
+
+Every golden fixture carries a `format` field (`golden.FormatVersion`,
+currently `focus/v1`) identifying its on-disk layout. A reader accepts the
+current version and exactly one version back (N-1) — today that is the
+implicit version a fixture written before the `format` field existed
+carries, which unmarshals as an empty string — logging a warning rather than
+failing. Anything older than that is rejected with an error pointing here.
+
+Run `focus migrate` to clear the warning, or to recover a fixture that is
+too old to read at all:
+
+```sh
+focus migrate testdata/          # upgrade every fixture under testdata/
+focus migrate --dry-run testdata/  # report what would change; write nothing
+```
+
+Migrating is idempotent — a fixture already at the current version is left
+untouched — so it is always safe to run over a directory where only some
+fixtures are stale, and safe to run twice.
+
+See `pkg/golden/versioning.go` for the migration registry: each future
+format change registers one `Migration` there, and the reader's N-1 window,
+`focus migrate` and this guide all follow from that one registration.
 
 ---
 
@@ -254,7 +378,7 @@ jobs:
           go test -race ./...
 
       - name: Install focus CLI
-        run: go install ./cmd/focus
+        run: go install github.com/stellar-optics/stellar-focus/cmd/focus@latest
 
       - name: Verify Live Fixture Drift
         run: |

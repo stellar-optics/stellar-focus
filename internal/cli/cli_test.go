@@ -8,6 +8,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +105,45 @@ func TestCaptureSimulateWritesTheResponse(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "wrote") {
 		t.Errorf("simulate printed nothing useful:\n%s", stdout)
+	}
+}
+
+func TestCaptureSimulateSendsAuthModeAndInstructionLeeway(t *testing.T) {
+	src := fakesource.New(capture.NetworkTestnet, "https://fake.example")
+	src.Simulations["envelopeXDR"] = &protocol.SimulateTransactionResponse{LatestLedger: 777}
+	withFake(t, src)
+	dir := t.TempDir()
+
+	_, _, err := run(t, "capture", "simulate", "envelopeXDR",
+		"--out", dir, "--auth-mode", "record", "--instruction-leeway", "1000000")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+
+	loaded, err := capture.LoadCaptureSimulation(filepath.Join(dir, "simulation.json"))
+	if err != nil {
+		t.Fatalf("LoadCaptureSimulation: %v", err)
+	}
+	if loaded.Request == nil || loaded.Request.AuthMode != "record" {
+		t.Errorf("recorded request authMode is wrong: %+v", loaded.Request)
+	}
+	if loaded.Request.ResourceConfig == nil || loaded.Request.ResourceConfig.InstructionLeeway != 1_000_000 {
+		t.Errorf("recorded request resourceConfig is wrong: %+v", loaded.Request.ResourceConfig)
+	}
+}
+
+func TestCaptureSimulateRejectsInvalidAuthMode(t *testing.T) {
+	src := fakesource.New(capture.NetworkTestnet, "https://fake.example")
+	src.Simulations["envelopeXDR"] = &protocol.SimulateTransactionResponse{LatestLedger: 777}
+	withFake(t, src)
+	dir := t.TempDir()
+
+	_, stderr, err := run(t, "capture", "simulate", "envelopeXDR", "--out", dir, "--auth-mode", "bogus")
+	if err == nil {
+		t.Fatal("Execute() accepted an invalid --auth-mode")
+	}
+	if !strings.Contains(stderr, "auth-mode") && !strings.Contains(err.Error(), "auth-mode") {
+		t.Errorf("the error does not mention --auth-mode: stderr=%q err=%v", stderr, err)
 	}
 }
 
@@ -244,6 +286,55 @@ func TestCaptureMasksAddressesWhenRequested(t *testing.T) {
 	}
 	if fixture.XDR == fixtureXDR(t, "tx_failed.env.txt") {
 		t.Fatal("--mask-addresses did not change the captured XDR")
+	}
+}
+
+// TestCaptureMaskingFlags checks what --mask-addresses drops from a fixture
+// by default and what --keep-provenance and --mask-signatures=false keep.
+func TestCaptureMaskingFlags(t *testing.T) {
+	tests := []struct {
+		name         string
+		flags        []string
+		wantHash     bool
+		wantSigsMask bool
+	}{
+		{name: "defaults", wantSigsMask: true},
+		{name: "keep provenance", flags: []string{"--keep-provenance"}, wantHash: true, wantSigsMask: true},
+		{name: "keep signatures", flags: []string{"--mask-signatures=false"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			withFake(t, sourceWithTx(t))
+			dir := t.TempDir()
+			args := append([]string{"capture", "tx", testHash, "--out", dir, "--mask-addresses"}, tc.flags...)
+			if _, _, err := run(t, args...); err != nil {
+				t.Fatalf("Execute() error = %v", err)
+			}
+			path := filepath.Join(dir, "envelope.golden.json")
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(string(raw), testHash); got != tc.wantHash {
+				t.Errorf("transaction hash in the fixture = %v, want %v", got, tc.wantHash)
+			}
+			fixture, err := golden.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fixture.Captured.SignaturesMasked != tc.wantSigsMask {
+				t.Errorf("signaturesMasked = %v, want %v", fixture.Captured.SignaturesMasked, tc.wantSigsMask)
+			}
+			if problems := golden.Lint(path); len(problems) > 0 {
+				t.Errorf("the anonymized fixture does not lint clean: %v", problems)
+			}
+
+			// verify skips it and says why, rather than reporting an error.
+			stdout, _, _ := run(t, "verify", path)
+			if !strings.Contains(stdout, "SKIP") || !strings.Contains(stdout, "fixture was anonymized") {
+				t.Errorf("verify output does not explain the skip:\n%s", stdout)
+			}
+		})
 	}
 }
 
@@ -755,8 +846,127 @@ func TestVersionCommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	if strings.TrimSpace(stdout) == "" {
-		t.Error("version printed nothing")
+	if !strings.HasPrefix(stdout, "focus ") || !strings.Contains(stdout, "lens ") {
+		t.Errorf("version = %q, want focus <version> (... lens <version>)", stdout)
+	}
+}
+
+// stubBuildInfo makes buildVersion see bi, as a binary built that way would.
+func stubBuildInfo(t *testing.T, bi *debug.BuildInfo) {
+	t.Helper()
+	original, originalVersion := readBuildInfo, Version
+	readBuildInfo = func() (*debug.BuildInfo, bool) { return bi, bi != nil }
+	Version = "dev"
+	t.Cleanup(func() { readBuildInfo, Version = original, originalVersion })
+}
+
+func lensDep(version string) *debug.Module {
+	return &debug.Module{Path: lensModule, Version: version}
+}
+
+func TestVersionFromGoInstallTag(t *testing.T) {
+	// go install github.com/stellar-optics/stellar-focus/cmd/focus@v0.3.0
+	stubBuildInfo(t, &debug.BuildInfo{
+		GoVersion: "go1.25.4",
+		Main:      debug.Module{Path: "github.com/stellar-optics/stellar-focus", Version: "v0.3.0"},
+		Deps:      []*debug.Module{{Path: "github.com/spf13/cobra", Version: "v1.9.1"}, lensDep("v0.2.1")},
+	})
+	stdout, _, err := run(t, "version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "focus v0.3.0 (go1.25.4, lens v0.2.1)\n"; stdout != want {
+		t.Errorf("version = %q, want %q", stdout, want)
+	}
+}
+
+func TestVersionFromVCSWhenDevel(t *testing.T) {
+	stubBuildInfo(t, &debug.BuildInfo{
+		GoVersion: "go1.26.1",
+		Main:      debug.Module{Path: "github.com/stellar-optics/stellar-focus", Version: "(devel)"},
+		Deps:      []*debug.Module{lensDep("v0.2.0")},
+		Settings: []debug.BuildSetting{
+			{Key: "vcs", Value: "git"},
+			{Key: "vcs.revision", Value: "0123456789abcdef0123456789abcdef01234567"},
+			{Key: "vcs.modified", Value: "true"},
+		},
+	})
+	stdout, _, err := run(t, "version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "focus dev (commit 0123456789ab, modified, go1.26.1, lens v0.2.0)\n"; stdout != want {
+		t.Errorf("version = %q, want %q", stdout, want)
+	}
+}
+
+func TestVersionLdflagsWinsAndReplacedLens(t *testing.T) {
+	stubBuildInfo(t, &debug.BuildInfo{
+		GoVersion: "go1.25.4",
+		Main:      debug.Module{Path: "github.com/stellar-optics/stellar-focus", Version: "v0.0.0-20261201000000-abcdef123456"},
+		Deps: []*debug.Module{{
+			Path: lensModule, Version: "v0.2.1",
+			Replace: &debug.Module{Path: "../stellar-xdr-lens"},
+		}},
+	})
+	Version = "v1.0.0"
+	stdout, _, err := run(t, "version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "focus v1.0.0 (go1.25.4, lens replaced by ../stellar-xdr-lens)\n"; stdout != want {
+		t.Errorf("version = %q, want %q", stdout, want)
+	}
+}
+
+func TestVersionWithoutBuildInfo(t *testing.T) {
+	stubBuildInfo(t, nil)
+	stdout, _, err := run(t, "version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "focus dev (" + runtime.Version() + ", lens unknown)\n"; stdout != want {
+		t.Errorf("version = %q, want %q", stdout, want)
+	}
+}
+
+func TestVersionJSONHasStableKeys(t *testing.T) {
+	stubBuildInfo(t, &debug.BuildInfo{
+		GoVersion: "go1.25.4",
+		Main:      debug.Module{Version: "v0.3.0"},
+		Deps:      []*debug.Module{lensDep("v0.2.1")},
+	})
+	stdout, _, err := run(t, "version", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("version --json is not JSON: %v\n%s", err, stdout)
+	}
+	want := map[string]any{
+		"version": "v0.3.0", "commit": "", "modified": false,
+		"go": "go1.25.4", "lens": "v0.2.1",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("version --json = %v, want %v", got, want)
+	}
+}
+
+func TestDoctorPrintsTheVersionLine(t *testing.T) {
+	clearFocusEnv(t)
+	stubBuildInfo(t, &debug.BuildInfo{
+		GoVersion: "go1.25.4",
+		Main:      debug.Module{Version: "v0.3.0"},
+		Deps:      []*debug.Module{lensDep("v0.2.1")},
+	})
+	t.Chdir(t.TempDir())
+	// An unknown network and a closed port keep every probe offline.
+	stdout, _, _ := run(t, "doctor", "--network", "wonderland",
+		"--rpc-url", "http://127.0.0.1:1", "--timeout", "1s")
+	first, _, _ := strings.Cut(stdout, "\n")
+	if want := "focus v0.3.0 (go1.25.4, lens v0.2.1)"; first != want {
+		t.Errorf("doctor first line = %q, want %q\n%s", first, want, stdout)
 	}
 }
 
@@ -1321,5 +1531,58 @@ func TestFmtReportsABrokenFixture(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "ERROR") {
 		t.Errorf("the broken fixture was not reported:\n%s", stderr)
+	}
+}
+
+// TestCaptureWarnsWhenTheSourceReturnsNoMeta checks that a capture without
+// transaction meta says so on stderr, since every meta assertion would have
+// nothing to run on.
+func TestCaptureWarnsWhenTheSourceReturnsNoMeta(t *testing.T) {
+	withFake(t, sourceWithTx(t))
+
+	_, stderr, err := run(t, "capture", "tx", testHash, "--out", t.TempDir())
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if !strings.Contains(stderr, "warning: tx 2b2e276a") ||
+		!strings.Contains(stderr, "fake returned no transaction meta, so no meta fixture was written") {
+		t.Errorf("no missing-meta warning on stderr:\n%s", stderr)
+	}
+}
+
+func TestCaptureBatchWarnsWhenTheSourceReturnsNoMeta(t *testing.T) {
+	withFake(t, sourceWithBatch(t))
+	batch := writeBatchFile(t, strings.Join(batchHashes, "\n")+"\n")
+
+	_, stderr, err := run(t, "capture", "tx", "--batch", batch, "--out", t.TempDir())
+	if err != nil {
+		t.Fatalf("capture --batch: %v", err)
+	}
+	if !strings.Contains(stderr, "[1/2] warning: tx 2b2e276a: fake returned no transaction meta") {
+		t.Errorf("no missing-meta warning for the batch entry:\n%s", stderr)
+	}
+}
+
+func TestMissingMetaWarning(t *testing.T) {
+	horizon := capture.NewHorizonSource(capture.NetworkTestnet, "https://horizon.example", 0)
+	envelope := capture.Record{Type: "TransactionEnvelope"}
+	meta := capture.Record{Type: "TransactionMeta"}
+
+	if got := missingMetaWarning(horizon, testHash, []capture.Record{envelope, meta}); got != "" {
+		t.Errorf("warning with meta present: %q", got)
+	}
+	got := missingMetaWarning(horizon, testHash, []capture.Record{envelope})
+	if !strings.Contains(got, "horizon returned no transaction meta") || !strings.Contains(got, "--meta-rpc-url") {
+		t.Errorf("Horizon warning does not point at --meta-rpc-url: %q", got)
+	}
+}
+
+func TestMetaRPCURLNeedsTheHorizonSource(t *testing.T) {
+	clearFocusEnv(t)
+	withFake(t, sourceWithTx(t))
+
+	_, _, err := run(t, "capture", "tx", testHash, "--out", t.TempDir(), "--meta-rpc-url", "https://rpc.example")
+	if err == nil || !strings.Contains(err.Error(), "--meta-rpc-url needs --source horizon") {
+		t.Fatalf("Execute() error = %v, want a usage error naming --source horizon", err)
 	}
 }

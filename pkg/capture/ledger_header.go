@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 
+	"github.com/stellar/go-stellar-sdk/clients/rpcclient"
 	protocol "github.com/stellar/go-stellar-sdk/protocols/rpc"
 	"github.com/stellar/go-stellar-sdk/xdr"
 )
@@ -100,7 +101,7 @@ func ParseLedgerHeader(b64 string) (LedgerHeaderFields, error) {
 // transaction and entry captures on Source so one configured source serves
 // all of them.
 func (s *RPCSource) LedgerHeader(ctx context.Context) (*protocol.GetLatestLedgerResponse, error) {
-	resp, err := s.client.GetLatestLedger(ctx)
+	resp, err := rpcDo(ctx, s, (*rpcclient.Client).GetLatestLedger)
 	if err != nil {
 		return nil, fmt.Errorf("rpc getLatestLedger: %w", err)
 	}
@@ -111,9 +112,11 @@ func (s *RPCSource) LedgerHeader(ctx context.Context) (*protocol.GetLatestLedger
 // sequence. RPC reports headers with their close metadata, so one request
 // fills a ledger batch entry.
 func (s *RPCSource) LedgerHeaderAt(ctx context.Context, sequence uint32) (Record, error) {
-	resp, err := s.client.GetLedgers(ctx, protocol.GetLedgersRequest{
-		StartLedger: sequence,
-		Pagination:  &protocol.LedgerPaginationOptions{Limit: 1},
+	resp, err := rpcDo(ctx, s, func(c *rpcclient.Client, ctx context.Context) (protocol.GetLedgersResponse, error) {
+		return c.GetLedgers(ctx, protocol.GetLedgersRequest{
+			StartLedger: sequence,
+			Pagination:  &protocol.LedgerPaginationOptions{Limit: 1},
+		})
 	})
 	if err != nil {
 		return Record{}, fmt.Errorf("rpc getLedgers(%d): %w", sequence, err)

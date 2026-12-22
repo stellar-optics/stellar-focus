@@ -396,7 +396,7 @@ func TestSourceSelectsTheEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("endpoint() error = %v", err)
 	}
-	if endpoint != capture.DefaultEndpoints[capture.NetworkTestnet] {
+	if endpoint != capture.DefaultEndpointsMap()[capture.NetworkTestnet] {
 		t.Errorf("endpoint = %q, want the RPC endpoint", endpoint)
 	}
 
@@ -409,7 +409,7 @@ func TestSourceSelectsTheEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("endpoint() error = %v", err)
 	}
-	if endpoint != capture.DefaultHorizonEndpoints[capture.NetworkTestnet] {
+	if endpoint != capture.DefaultHorizonEndpointsMap()[capture.NetworkTestnet] {
 		t.Errorf("endpoint = %q, want the Horizon endpoint", endpoint)
 	}
 }

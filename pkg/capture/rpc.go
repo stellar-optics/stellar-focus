@@ -15,7 +15,8 @@ import (
 //
 // This is the only type in stellar-focus that opens a network connection.
 type RPCSource struct {
-	client     *rpcclient.Client
+	transport  http.RoundTripper
+	timeout    time.Duration
 	network    string
 	endpoint   string
 	mu         sync.RWMutex
@@ -28,9 +29,10 @@ func NewRPCSource(network, endpoint string, timeout time.Duration) *RPCSource {
 		timeout = 30 * time.Second
 	}
 	return &RPCSource{
-		client:   rpcclient.NewClient(endpoint, &http.Client{Timeout: timeout}),
-		network:  network,
-		endpoint: endpoint,
+		transport: http.DefaultTransport,
+		timeout:   timeout,
+		network:   network,
+		endpoint:  endpoint,
 	}
 }
 
@@ -44,10 +46,36 @@ func NewRPCSourceWithRetry(network, endpoint string, timeout time.Duration, cfg 
 		timeout = 30 * time.Second
 	}
 	return &RPCSource{
-		client:   rpcclient.NewClient(endpoint, RetryHTTPClient(timeout, cfg)),
-		network:  network,
-		endpoint: endpoint,
+		transport: NewRetryTransport(nil, cfg),
+		timeout:   timeout,
+		network:   network,
+		endpoint:  endpoint,
 	}
+}
+
+// rpcDo runs one RPC call that stops when ctx ends or the timeout passes.
+//
+// rpcclient sends its HTTP requests without a context, and after a failed call
+// waits for them to finish, so a cancelled capture would sit out the whole
+// retry backoff. A client per call lets the transport attach ctx; connections
+// are still pooled by the shared transport.
+func rpcDo[T any](ctx context.Context, s *RPCSource, call func(*rpcclient.Client, context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	client := rpcclient.NewClient(s.endpoint, &http.Client{Transport: contextTransport{ctx, s.transport}})
+	//nolint:errcheck // closing only releases this call's client; its result is already in hand.
+	defer client.Close()
+	return call(client, ctx)
+}
+
+// contextTransport sends every request under ctx.
+type contextTransport struct {
+	ctx  context.Context
+	base http.RoundTripper
+}
+
+func (t contextTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return t.base.RoundTrip(req.WithContext(t.ctx))
 }
 
 // Name implements Source.
@@ -68,7 +96,7 @@ func (s *RPCSource) NetworkPassphrase(ctx context.Context) (string, error) {
 	if passphrase != "" {
 		return passphrase, nil
 	}
-	response, err := s.client.GetNetwork(ctx)
+	response, err := rpcDo(ctx, s, (*rpcclient.Client).GetNetwork)
 	if err != nil {
 		return "", fmt.Errorf("rpc getNetwork: %w", err)
 	}
@@ -84,18 +112,16 @@ func (s *RPCSource) NetworkPassphrase(ctx context.Context) (string, error) {
 	return passphrase, nil
 }
 
-// Close releases the underlying HTTP resources.
-func (s *RPCSource) Close() error {
-	if err := s.client.Close(); err != nil {
-		return fmt.Errorf("closing rpc client: %w", err)
-	}
-	return nil
-}
+// Close releases the underlying HTTP resources. Each call closes its own
+// client, so there is nothing left to do.
+func (s *RPCSource) Close() error { return nil }
 
 // Transaction implements Source, returning the envelope, result and meta as
 // separate records so each can become its own fixture.
 func (s *RPCSource) Transaction(ctx context.Context, hash string) ([]Record, error) {
-	resp, err := s.client.GetTransaction(ctx, protocol.GetTransactionRequest{Hash: hash})
+	resp, err := rpcDo(ctx, s, func(c *rpcclient.Client, ctx context.Context) (protocol.GetTransactionResponse, error) {
+		return c.GetTransaction(ctx, protocol.GetTransactionRequest{Hash: hash})
+	})
 	if err != nil {
 		return nil, fmt.Errorf("rpc getTransaction: %w", err)
 	}
@@ -185,7 +211,9 @@ func (s *RPCSource) LedgerEntries(ctx context.Context, keys []string) (map[strin
 			end = len(keys)
 		}
 		chunk := keys[start:end]
-		resp, err := s.client.GetLedgerEntries(ctx, protocol.GetLedgerEntriesRequest{Keys: chunk})
+		resp, err := rpcDo(ctx, s, func(c *rpcclient.Client, ctx context.Context) (protocol.GetLedgerEntriesResponse, error) {
+			return c.GetLedgerEntries(ctx, protocol.GetLedgerEntriesRequest{Keys: chunk})
+		})
 		if err != nil {
 			return nil, fmt.Errorf("rpc getLedgerEntries: %w", err)
 		}
@@ -213,7 +241,9 @@ func (s *RPCSource) LedgerEntries(ctx context.Context, keys []string) (map[strin
 
 // LedgerEntry implements Source, fetching one entry by its base64 LedgerKey.
 func (s *RPCSource) LedgerEntry(ctx context.Context, key string) ([]Record, error) {
-	resp, err := s.client.GetLedgerEntries(ctx, protocol.GetLedgerEntriesRequest{Keys: []string{key}})
+	resp, err := rpcDo(ctx, s, func(c *rpcclient.Client, ctx context.Context) (protocol.GetLedgerEntriesResponse, error) {
+		return c.GetLedgerEntries(ctx, protocol.GetLedgerEntriesRequest{Keys: []string{key}})
+	})
 	if err != nil {
 		return nil, fmt.Errorf("rpc getLedgerEntries: %w", err)
 	}
@@ -227,13 +257,15 @@ func (s *RPCSource) LedgerEntry(ctx context.Context, key string) ([]Record, erro
 		if len(resp.Entries) > 1 {
 			name = fmt.Sprintf("entry-%d", i)
 		}
-		out = append(out, Record{
-			Name:        name,
-			Type:        "LedgerEntryData",
-			XDR:         e.DataXDR,
-			Ledger:      e.LastModifiedLedger,
-			Description: "ledger entry " + key,
-		})
+		entryKey := key
+		if e.KeyXDR != "" {
+			entryKey = e.KeyXDR
+		}
+		record, err := ledgerEntryRecord(name, entryKey, e.DataXDR, e.ExtensionXDR, e.LastModifiedLedger, e.LiveUntilLedgerSeq)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, record)
 	}
 	return out, nil
 }

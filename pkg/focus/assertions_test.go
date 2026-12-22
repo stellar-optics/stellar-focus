@@ -12,9 +12,9 @@ import (
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func TestFieldAssertionsPass(t *testing.T) {
@@ -40,7 +40,7 @@ func TestFieldAssertionsPass(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			tb := faketb.New()
+			tb := focustest.New()
 			if !tc.fn(tb) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -97,7 +97,7 @@ func TestFieldAssertionMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if tc.fn(tb) {
 				t.Fatal("assertion returned true when it should have failed")
 			}
@@ -124,49 +124,49 @@ func TestResultAssertions(t *testing.T) {
 		paymentResult(xdr.PaymentResultCodePaymentUnderfunded))
 
 	t.Run("succeeded", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSucceeded(tb, success) {
 			t.Errorf("AssertSucceeded failed:\n%s", tb.Output())
 		}
 	})
 
 	t.Run("failed", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertFailed(tb, failed) {
 			t.Errorf("AssertFailed failed:\n%s", tb.Output())
 		}
 	})
 
 	t.Run("result code", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertResultCode(tb, failed, "tx_failed") {
 			t.Errorf("AssertResultCode failed:\n%s", tb.Output())
 		}
 	})
 
 	t.Run("operation succeeded", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertOperationSucceeded(tb, failed, 0) {
 			t.Errorf("AssertOperationSucceeded failed:\n%s", tb.Output())
 		}
 	})
 
 	t.Run("operation failed with code", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertOperationFailed(tb, failed, 1, "payment_underfunded") {
 			t.Errorf("AssertOperationFailed failed:\n%s", tb.Output())
 		}
 	})
 
 	t.Run("operation failed without a code", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertOperationFailed(tb, failed, 1, "") {
 			t.Errorf("AssertOperationFailed failed:\n%s", tb.Output())
 		}
 	})
 
 	t.Run("failed operation indexes", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertFailedOperations(tb, failed, 1) {
 			t.Errorf("AssertFailedOperations failed:\n%s", tb.Output())
 		}
@@ -184,7 +184,7 @@ func TestResultFailureMessagesExplainInPlainEnglish(t *testing.T) {
 		paymentResult(xdr.PaymentResultCodePaymentNoTrust))
 
 	t.Run("wrong operation code", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertOperationFailed(tb, failed, 1, "payment_underfunded") {
 			t.Fatal("assertion passed with the wrong code")
 		}
@@ -205,7 +205,7 @@ func TestResultFailureMessagesExplainInPlainEnglish(t *testing.T) {
 	})
 
 	t.Run("expected success", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertOperationSucceeded(tb, failed, 1) {
 			t.Fatal("assertion passed for a failed operation")
 		}
@@ -219,7 +219,7 @@ func TestResultFailureMessagesExplainInPlainEnglish(t *testing.T) {
 	})
 
 	t.Run("wrong transaction code", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertResultCode(tb, failed, "tx_bad_seq") {
 			t.Fatal("assertion passed with the wrong code")
 		}
@@ -240,7 +240,7 @@ func TestSorobanAssertionsOnNonSorobanMeta(t *testing.T) {
 
 	classic := mustMarshal(t, xdr.TransactionMeta{V: 0, Operations: &[]xdr.OperationMeta{}})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEventCount(tb, classic, 1) {
 		t.Fatal("assertion passed on a meta with no Soroban section")
 	}
@@ -264,28 +264,28 @@ func TestSorobanEventAssertions(t *testing.T) {
 	)
 
 	t.Run("matches by topic symbol", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertEventEmitted(tb, meta, focus.Event{Topics: []any{"transfer"}}) {
 			t.Errorf("event not matched:\n%s", tb.Output())
 		}
 	})
 
 	t.Run("matches any event", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertEventEmitted(tb, meta, focus.Event{}) {
 			t.Errorf("wildcard match failed:\n%s", tb.Output())
 		}
 	})
 
 	t.Run("counts events", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertEventCount(tb, meta, 2) {
 			t.Errorf("count failed:\n%s", tb.Output())
 		}
 	})
 
 	t.Run("no match lists what was there", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEventEmitted(tb, meta, focus.Event{Topics: []any{"burn"}}) {
 			t.Fatal("matched an event that is not present")
 		}
@@ -301,7 +301,7 @@ func TestSorobanEventAssertions(t *testing.T) {
 	})
 
 	t.Run("return value", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		want := xdr.ScVal{Type: xdr.ScValTypeScvU32, U32: u32ptr(7)}
 		if !focus.AssertReturnValue(tb, meta, want) {
 			t.Errorf("return value did not match:\n%s", tb.Output())
@@ -309,7 +309,7 @@ func TestSorobanEventAssertions(t *testing.T) {
 	})
 
 	t.Run("wrong return value", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertReturnValue(tb, meta, xdr.ScVal{Type: xdr.ScValTypeScvU32, U32: u32ptr(9)}) {
 			t.Fatal("assertion passed with the wrong return value")
 		}
@@ -320,7 +320,7 @@ func TestSorobanEventAssertions(t *testing.T) {
 	})
 
 	t.Run("Events escape hatch", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		got := focus.Events(tb, meta)
 		if len(got) != 2 {
 			t.Fatalf("Events returned %d events, want 2", len(got))
@@ -333,14 +333,14 @@ func TestAssertContractTrapped(t *testing.T) {
 
 	trapped := fixture(t, "tx_failed.res")
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertContractTrapped(tb, trapped) {
 		t.Errorf("AssertContractTrapped failed on a real trapped transaction:\n%s", tb.Output())
 	}
 
 	notTrapped := buildResult(t, xdr.TransactionResultCodeTxFailed,
 		paymentResult(xdr.PaymentResultCodePaymentUnderfunded))
-	tb2 := faketb.New()
+	tb2 := focustest.New()
 	if focus.AssertContractTrapped(tb2, notTrapped) {
 		t.Error("AssertContractTrapped passed for a non-Soroban failure")
 	}
@@ -361,7 +361,7 @@ func TestUnorderedSignatureComparison(t *testing.T) {
 	t.Run("order alone is a difference", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEnvelopeEqual(tb, want, got) {
 			t.Fatal("envelopes with reordered signatures compared equal")
 		}
@@ -377,7 +377,7 @@ func TestUnorderedSignatureComparison(t *testing.T) {
 	t.Run("unordered wrapper passes", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertEnvelopeEqualUnordered(tb, want, got) {
 			t.Errorf("reordered signatures were reported as a difference:\n%s", tb.Output())
 		}
@@ -386,7 +386,7 @@ func TestUnorderedSignatureComparison(t *testing.T) {
 	t.Run("SortPath does the same", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertEnvelopeEqual(tb, want, got, focus.SortPath("**.Signatures")) {
 			t.Errorf("SortPath did not treat the signatures as a set:\n%s", tb.Output())
 		}
@@ -396,7 +396,7 @@ func TestUnorderedSignatureComparison(t *testing.T) {
 		t.Parallel()
 
 		other := envelopeWithSignatures(t, sigA, []byte{9, 9, 9, 9})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEnvelopeEqualUnordered(tb, want, other) {
 			t.Fatal("a missing signature was reported as equal")
 		}
@@ -417,7 +417,7 @@ func TestUnorderedSignatureComparison(t *testing.T) {
 	t.Run("a sort pattern that matches nothing is reported", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEnvelopeEqual(tb, want, want, focus.SortPath("**.SignaturesTypo")) {
 			t.Fatal("a sort pattern that matched nothing was accepted silently")
 		}
@@ -442,7 +442,7 @@ func TestUnorderedSignatureComparison(t *testing.T) {
 		}
 		before := fmt.Sprintf("%v", decoded.Node.Child("V1").Child("Signatures").Children[0].Child("Signature").Value)
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertEnvelopeEqualUnordered(tb, decoded, decoded) {
 			t.Errorf("a value compared with itself failed:\n%s", tb.Output())
 		}
@@ -464,7 +464,7 @@ func TestSorobanSpecAwareAssertions(t *testing.T) {
 	meta := buildSorobanMeta(t, transferEvent(t, testSource, 100))
 
 	t.Run("matches a payload by field name", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		want := focus.Event{
 			Topics: []any{"transfer"},
 			Data:   map[string]any{"from": testSource, "amount": 100},
@@ -476,7 +476,7 @@ func TestSorobanSpecAwareAssertions(t *testing.T) {
 	})
 
 	t.Run("names the field that differs", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		want := focus.Event{
 			Topics: []any{"transfer"},
 			Data:   map[string]any{"from": testSource, "amount": 200},
@@ -504,7 +504,7 @@ func TestSorobanSpecAwareAssertions(t *testing.T) {
 	})
 
 	t.Run("a missing field is named", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		want := focus.Event{
 			Topics: []any{"transfer"},
 			Data:   map[string]any{"from": testSource, "amount": 100, "memo": "hi"},
@@ -520,7 +520,7 @@ func TestSorobanSpecAwareAssertions(t *testing.T) {
 	})
 
 	t.Run("without a specification the payload is compared as it is", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		want := focus.Event{
 			Topics: []any{"transfer"},
 			Data:   map[string]any{"from": testSource, "amount": 100},
@@ -535,7 +535,7 @@ func TestSorobanSpecAwareAssertions(t *testing.T) {
 	})
 
 	t.Run("a specification does not change what matches", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		want := focus.Event{Topics: []any{"transfer"}}
 		if !focus.AssertEventEmitted(tb, meta, want) {
 			t.Errorf("wildcard match failed:\n%s", tb.Output())
@@ -587,7 +587,7 @@ func TestSorobanSpecNamesTopics(t *testing.T) {
 	}
 	meta := buildSorobanMeta(t, event)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	want := focus.Event{
 		Topics: []any{"approve", testSource},
 		Spec:   spec,
@@ -643,7 +643,7 @@ func TestAssertReturnValueWithSpec(t *testing.T) {
 	})
 
 	t.Run("matches by field name", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		want := map[string]any{"amount": 42}
 		if !focus.AssertReturnValueWithSpec(tb, meta, want, "withdraw", spec) {
 			t.Errorf("spec-aware return value did not match:\n%s", tb.Output())
@@ -651,7 +651,7 @@ func TestAssertReturnValueWithSpec(t *testing.T) {
 	})
 
 	t.Run("names the field that differs", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		want := map[string]any{"amount": 43}
 		if focus.AssertReturnValueWithSpec(tb, meta, want, "withdraw", spec) {
 			t.Fatal("matched a return value with the wrong amount")
@@ -665,7 +665,7 @@ func TestAssertReturnValueWithSpec(t *testing.T) {
 	})
 
 	t.Run("an unknown function is reported", func(t *testing.T) {
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertReturnValueWithSpec(tb, meta, map[string]any{"amount": 42}, "nope", spec) {
 			t.Fatal("matched a function the contract does not declare")
 		}
@@ -771,14 +771,14 @@ func TestRequireUsesFatalf(t *testing.T) {
 	want := buildEnvelopeSeq(t, 1, paymentOp(t, 100))
 	got := buildEnvelopeSeq(t, 1, paymentOp(t, 200))
 
-	assertTB := faketb.New()
+	assertTB := focustest.New()
 	focus.AssertEnvelopeEqual(assertTB, want, got)
 	if len(assertTB.Errors) != 1 || len(assertTB.Fatals) != 0 {
 		t.Errorf("focus reported via Fatalf; want Errorf (errors=%d fatals=%d)",
 			len(assertTB.Errors), len(assertTB.Fatals))
 	}
 
-	requireTB := faketb.New()
+	requireTB := focustest.New()
 	require.EnvelopeEqual(requireTB, want, got)
 	if len(requireTB.Fatals) != 1 || len(requireTB.Errors) != 0 {
 		t.Errorf("require reported via Errorf; want Fatalf (errors=%d fatals=%d)",
@@ -802,7 +802,7 @@ func TestAssertionsNeverPanic(t *testing.T) {
 	}
 
 	for _, v := range hostile {
-		tb := faketb.New()
+		tb := focustest.New()
 		// Each of these must report rather than panic.
 		focus.AssertEnvelopeEqual(tb, v, v)
 		focus.AssertEnvelopeEqualUnordered(tb, v, v)
@@ -910,6 +910,12 @@ func TestAssertionsNeverPanic(t *testing.T) {
 		})
 		focus.AssertContractOwner(tb, v, "CAAAA", testSource)
 		focus.AssertContractInstanceOwner(tb, v, "CAAAA", testSource)
+		focus.AssertContractCreatedAt(tb, v, "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+			focus.WithNetworkPassphrase("Test SDF Network ; September 2015"))
+		focus.AssertFootprintExact(tb, v, nil, nil)
+		focus.Operation(tb, v, 0)
+		focus.ScVal(tb, v)
+		focus.BalanceChanges(tb, v)
 		focus.AssertContractAuthValid(tb, v, testSource, focus.ContractCall{Args: []any{v}})
 		focus.AssertContractAuthValid(tb, v, testSource, focus.ContractCall{})
 		focus.AssertContractAuthValid(tb, v, "not-a-strkey", focus.ContractCall{})

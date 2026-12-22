@@ -46,6 +46,8 @@ type batchOutcome struct {
 	skipped bool
 	// err is why the capture failed, when it did.
 	err error
+	// warning is printed after a successful capture, such as missing meta.
+	warning string
 }
 
 // batchReporter prints the progress of a batch as it goes.
@@ -84,6 +86,9 @@ func (r *batchReporter) report(outcome batchOutcome) {
 		}
 		fmt.Fprintf(r.stdout, "[%d/%d] captured tx %s -> %s\n",
 			entry.index, r.total, shortHash(entry.hash), target)
+		if outcome.warning != "" {
+			fmt.Fprintf(r.stderr, "[%d/%d] %s\n", entry.index, r.total, outcome.warning)
+		}
 	case errors.Is(outcome.err, capture.ErrNotFound):
 		r.missing++
 		fmt.Fprintf(r.stderr, "[%d/%d] not found tx %s: %v\n",
@@ -289,7 +294,7 @@ func captureBatchEntry(
 	prefix := batchPrefix(cfg.prefix(), entry.prefix, entry.hash)
 
 	written, err := writeRecords(ctx, src, records, cfg.outDir(), prefix,
-		cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), cfg.keepEndpoint())
+		cfg.force(), cfg.anonymize(), cfg.sanitizer(), cfg.keepEndpoint())
 	if err != nil {
 		outcome.err = err
 		return outcome
@@ -297,6 +302,7 @@ func captureBatchEntry(
 	for _, w := range written {
 		outcome.paths = append(outcome.paths, w.path)
 	}
+	outcome.warning = missingMetaWarning(src, entry.hash, records)
 	return outcome
 }
 

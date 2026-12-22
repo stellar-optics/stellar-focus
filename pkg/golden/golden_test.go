@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/fuzz"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
@@ -43,7 +43,7 @@ func TestWithCustomNormalizerRedactsByPath(t *testing.T) {
 		}
 		return value
 	})
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir), normalizer)
 	if !g.Assert("env", buildEnvelope(t, 100)) {
 		t.Fatalf("recording normalized fixture failed: %s", tb.Output())
@@ -60,7 +60,7 @@ func TestWithCustomNormalizerRedactsByPath(t *testing.T) {
 	if err := flag.Set("focus.update", "false"); err != nil {
 		t.Fatal(err)
 	}
-	tb = faketb.New()
+	tb = focustest.New()
 	if !golden.New(tb, golden.WithDir(dir), normalizer).Assert("env", buildEnvelope(t, 200)) {
 		t.Fatalf("custom normalizer was not used during comparison: %s", tb.Output())
 	}
@@ -159,7 +159,7 @@ func TestAssertPassesAgainstMatchingGolden(t *testing.T) {
 		t.Fatalf("Save() error = %v", err)
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir))
 	if !g.Assert("env", env) {
 		t.Errorf("Assert() failed against a matching golden file:\n%s", tb.Output())
@@ -184,7 +184,7 @@ func TestAssertFailureShowsDiffAndRemedy(t *testing.T) {
 		t.Fatalf("Save() error = %v", err)
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir))
 	if g.Assert("env", actual) {
 		t.Fatal("Assert() passed against a stale golden file")
@@ -224,7 +224,7 @@ func TestWithCustomNormalizerRedactsAMatchingPath(t *testing.T) {
 		return value
 	})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir), redactAmounts)
 	if !g.Assert("env", actual) {
 		t.Errorf("custom normalizer did not redact the differing amount:\n%s", tb.Output())
@@ -256,7 +256,7 @@ func TestWithCustomNormalizerStillCatchesOtherDifferences(t *testing.T) {
 		return value
 	})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir), redactSequence)
 	if g.Assert("env", actual) {
 		t.Fatal("Assert() passed even though the amount, which the normalizer does not touch, differs")
@@ -282,7 +282,7 @@ func TestRequireStopsTheTestOnFailure(t *testing.T) {
 		t.Fatalf("Save() error = %v", err)
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir))
 	if g.Require("env", actual) {
 		t.Fatal("Require() passed against a stale golden file")
@@ -319,7 +319,7 @@ func TestRequirePassesAgainstAMatchingGolden(t *testing.T) {
 		t.Fatalf("Save() error = %v", err)
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !golden.New(tb, golden.WithDir(dir)).Require("env", env) {
 		t.Errorf("Require() failed against a matching golden file:\n%s", tb.Output())
 	}
@@ -333,7 +333,7 @@ func TestRequirePassesAgainstAMatchingGolden(t *testing.T) {
 func TestAssertMissingFileExplainsHowToCreateIt(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(t.TempDir()))
 	if g.Assert("absent", envelope(t)) {
 		t.Fatal("Assert() passed against a missing golden file")
@@ -366,7 +366,7 @@ func TestAssertHonoursIgnoreOptions(t *testing.T) {
 		t.Fatalf("Save() error = %v", err)
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir), golden.WithNoiseSuppression(false),
 		golden.WithOptions(focus.IgnoreSequence()))
 	if !g.Assert("env", actual) {
@@ -388,7 +388,7 @@ func TestAssertSuppressesSequenceNoiseByDefault(t *testing.T) {
 		t.Fatalf("Save() error = %v", err)
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !golden.New(tb, golden.WithDir(dir)).Assert("env", actual) {
 		t.Errorf("default noise suppression did not normalize sequence number:\n%s", tb.Output())
 	}
@@ -403,7 +403,7 @@ func TestWithDiffContextControlsFailureContext(t *testing.T) {
 	dir := t.TempDir()
 	writeGolden(t, dir, "env", buildEnvelope(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir), golden.WithDiffContext(1))
 	if g.Assert("env", buildEnvelope(t, 200)) {
 		t.Fatal("Assert() passed against a stale golden file")
@@ -420,7 +420,7 @@ func TestWithDiffContextControlsFailureContext(t *testing.T) {
 		t.Errorf("the message does not note the omitted context:\n%s", out)
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	g = golden.New(tb, golden.WithDir(dir), golden.WithDiffContext(0))
 	if g.Assert("env", buildEnvelope(t, 200)) {
 		t.Fatal("Assert() passed against a stale golden file")
@@ -437,7 +437,7 @@ func TestWithDiffContextControlsFailureContext(t *testing.T) {
 func TestPath(t *testing.T) {
 	t.Parallel()
 
-	g := golden.New(faketb.New(), golden.WithDir("fixtures"), golden.WithSuffix(".gold"))
+	g := golden.New(focustest.New(), golden.WithDir("fixtures"), golden.WithSuffix(".gold"))
 
 	tests := []struct{ name, want string }{
 		{"payment", filepath.Join("fixtures", "payment.gold")},
@@ -478,7 +478,7 @@ func TestAssertAllPassesWhenEveryCaseMatches(t *testing.T) {
 	writeGolden(t, dir, "payment_v1", buildEnvelope(t, 100))
 	writeGolden(t, dir, "payment_v2", buildEnvelope(t, 200))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir))
 
 	cases := []golden.Case{
@@ -504,7 +504,7 @@ func TestAssertAllReportsTheFailingCaseWithItsIndexAndDescription(t *testing.T) 
 	writeGolden(t, dir, "payment_v2", buildEnvelope(t, 100))
 	writeGolden(t, dir, "payment_v3", buildEnvelope(t, 300))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir))
 
 	cases := []golden.Case{
@@ -545,7 +545,7 @@ func TestAssertAllRunsEveryCaseAfterAFailure(t *testing.T) {
 	writeGolden(t, dir, "payment_v2", buildEnvelope(t, 100))
 	writeGolden(t, dir, "payment_v3", buildEnvelope(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir))
 
 	cases := []golden.Case{
@@ -581,7 +581,7 @@ func TestAssertAllMergesCaseOptionsWithSuiteOptions(t *testing.T) {
 	writeGolden(t, dir, "volatile", buildEnvelopeSeq(t, 111, 100))
 	writeGolden(t, dir, "strict", buildEnvelopeSeq(t, 111, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir), golden.WithNoiseSuppression(false))
 
 	cases := []golden.Case{
@@ -615,7 +615,7 @@ func TestAssertAllKeepsTheSuiteOptions(t *testing.T) {
 	dir := t.TempDir()
 	writeGolden(t, dir, "env", buildEnvelopeWith(t, 111, 100, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir), golden.WithNoiseSuppression(false),
 		golden.WithOptions(focus.IgnoreSequence()))
 
@@ -639,7 +639,7 @@ func TestAssertAllReportsAMissingFixturePerCase(t *testing.T) {
 	dir := t.TempDir()
 	writeGolden(t, dir, "present", buildEnvelope(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir))
 
 	cases := []golden.Case{
@@ -683,7 +683,7 @@ func TestAssertAllSkipsFocusignoredFixtures(t *testing.T) {
 
 	// Every ignored fixture would fail if it were checked, so a table that
 	// passes is a table that left them out.
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir))
 	if !g.AssertAll([]golden.Case{
 		{Name: "payment_v1", Value: buildEnvelope(t, 100)},
@@ -700,7 +700,7 @@ func TestAssertAllSkipsFocusignoredFixtures(t *testing.T) {
 
 	// The fixtures that are not ignored are still verified, and the ignored
 	// ones do not even take up a place in the table's summary.
-	tb = faketb.New()
+	tb = focustest.New()
 	g = golden.New(tb, golden.WithDir(dir))
 	if g.AssertAll([]golden.Case{
 		{Name: "payment_v1", Value: buildEnvelope(t, 200)},
@@ -722,7 +722,7 @@ func TestAssertAllSkipsFocusignoredFixtures(t *testing.T) {
 func TestAssertAllOnAnEmptyTable(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(t.TempDir()))
 
 	if !g.AssertAll(nil) {
@@ -1040,7 +1040,7 @@ func TestAssertAllSummaryTableOnFailure(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir))
 
 	env := buildEnvelope(t, 100)
@@ -1120,7 +1120,7 @@ func TestAssertAllParallelTracksIgnoreRulesConcurrently(t *testing.T) {
 	const casesCount = 16
 
 	dir := t.TempDir()
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir),
 		golden.WithNoiseSuppression(false),
 		golden.WithIgnorePaths("**.SeqNum"))
@@ -1153,7 +1153,7 @@ func TestAssertAllParallelSummaryTableOnFailure(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir))
 
 	env := buildEnvelope(t, 100)
@@ -1193,7 +1193,7 @@ func TestWithAutoCompressWritesAndReadsCompressedFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir), golden.WithAutoCompress(16, golden.AutoCompressZstd))
 	if !g.Assert("env", env) {
 		t.Fatalf("recording compressed fixture failed: %s", tb.Output())
@@ -1209,8 +1209,65 @@ func TestWithAutoCompressWritesAndReadsCompressedFixture(t *testing.T) {
 	if err := flag.Set("focus.update", "false"); err != nil {
 		t.Fatal(err)
 	}
-	tb = faketb.New()
+	tb = focustest.New()
 	if !golden.New(tb, golden.WithDir(dir)).Assert("env", env) {
 		t.Fatalf("reading compressed fixture failed: %s", tb.Output())
+	}
+}
+
+// TestWithYAMLWrapWrapsTheXDRPayload checks that WithYAMLWrap writes a long
+// payload as a wrapped block scalar that reads back, and that without it the
+// payload stays on one line.
+func TestWithYAMLWrapWrapsTheXDRPayload(t *testing.T) {
+	wasUpdating := golden.Update()
+	if err := flag.Set("focus.update", "true"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = flag.Set("focus.update", strconv.FormatBool(wasUpdating)) }()
+
+	dir := t.TempDir()
+	value := buildEnvelope(t, 100)
+	for name, opts := range map[string][]golden.Opt{
+		"wrapped":  {golden.WithDir(dir), golden.WithFormat(golden.YAML), golden.WithYAMLWrap(76)},
+		"one-line": {golden.WithDir(dir), golden.WithFormat(golden.YAML)},
+	} {
+		tb := faketb.New()
+		if !golden.New(tb, opts...).Assert(name, value) {
+			t.Fatalf("%s: recording failed: %s", name, tb.Output())
+		}
+	}
+
+	wrapped, err := os.ReadFile(filepath.Join(dir, "wrapped.golden.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(wrapped), "\nxdr: |-\n  ") {
+		t.Fatalf("wrapped fixture has no xdr block scalar:\n%s", wrapped)
+	}
+	for _, line := range strings.Split(string(wrapped), "\n") {
+		if strings.HasPrefix(line, "  ") && !strings.Contains(line, ":") && len(line) > 2+76 {
+			t.Errorf("xdr line is %d columns, want at most 78: %q", len(line), line)
+		}
+	}
+	oneLine, err := os.ReadFile(filepath.Join(dir, "one-line.golden.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(oneLine), "xdr: |") {
+		t.Fatalf("default YAML wrapped the payload:\n%s", oneLine)
+	}
+
+	// Both read back as the same fixture, and compare equal to the value.
+	a, errA := golden.Load(filepath.Join(dir, "wrapped.golden.yaml"))
+	b, errB := golden.Load(filepath.Join(dir, "one-line.golden.yaml"))
+	if errA != nil || errB != nil || a.XDR != b.XDR {
+		t.Fatalf("wrapped and one-line fixtures differ: %v, %v", errA, errB)
+	}
+	if err := flag.Set("focus.update", "false"); err != nil {
+		t.Fatal(err)
+	}
+	tb := faketb.New()
+	if !golden.New(tb, golden.WithDir(dir), golden.WithFormat(golden.YAML)).Assert("wrapped", value) {
+		t.Fatalf("wrapped fixture does not compare equal: %s", tb.Output())
 	}
 }

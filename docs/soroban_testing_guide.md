@@ -6,6 +6,11 @@ Testing Soroban contracts with raw XDR strings or generic equality libraries pro
 
 A complete runnable test suite demonstrating all patterns in this guide is available in [`examples/soroban_test.go`](../examples/soroban_test.go).
 
+> **Protocol 23 / V4 metadata:** Protocol 23 changed the shape of
+> `TransactionMeta` and `LedgerCloseMeta`. See the
+> [Protocol 23 Migration Guide](guides/protocol_23_migration.md) for the
+> version support table and migration steps before re-capturing fixtures.
+
 ---
 
 ## Architecture of a Soroban Test
@@ -115,6 +120,78 @@ func TestTransferEvent(t *testing.T) {
 - Topics can be strings, symbols, addresses, or wildcards.
 - Any discrepancy reports the exact event index and the mismatched topic or data payload.
 
+### Events in Order, with Others Interleaved
+
+`AssertEventsEqual` pins the whole list. When the test cares that some events
+happened in a given order, but not about unrelated events between them — a
+token contract's own bookkeeping, or a CAP-67 classic event in a V4 meta — use
+`focus.AssertEventsContainInOrder`. It matches the wanted events as a
+subsequence, with the same matcher rules and `EventOption`s:
+
+```go
+focus.AssertEventsContainInOrder(t, meta, []focus.Event{
+    {Topics: []any{"approve"}},
+    {Topics: []any{"transfer", from, to}},
+    {Topics: []any{"burn"}},
+})
+```
+
+A failure says how far matching got and lists the events after the last match:
+
+```text
+AssertEventsContainInOrder: matched 2 of 3 wanted event(s) in order; next wanted (#3): topics["burn"]
+  wanted #1 matched event [1]
+  wanted #2 matched event [3]
+
+  events after the last match (event [3]) (2):
+    [4] CAIRC…DB3V  topics["log"]  data u32(7)
+    [5] CAIRC…DB3V  topics["mint"]  data u32(1)
+```
+
+---
+
+## Step 3b: Pinning Contract Storage Before and After
+
+`focus.AssertContractDataChanged` checks what an invocation did to one storage
+key: the value before and the value after. `nil` before means the key was
+created; `nil` after means it was removed.
+
+```go
+// DataKey::Balance(alice) went from 100 to 40. Go integers take the stored
+// value's width, so 100 compares equal to an i128 holding 100.
+focus.AssertContractDataChanged(t, meta, token, []any{"Balance", alice}, 100, 40)
+
+// A struct value, compared by field name through the contract's spec.
+focus.AssertContractDataChanged(t, meta, vault, "pos",
+    map[string]any{"amount": 10, "owner": alice},
+    map[string]any{"amount": 25, "owner": alice},
+    focus.WithSpec(spec))
+
+// Temporary storage, and a key in instance storage.
+focus.AssertContractDataChanged(t, meta, contract, "nonce", nil, uint64(1),
+    focus.WithDurability(xdr.ContractDataDurabilityTemporary))
+focus.AssertContractDataChanged(t, meta, contract, "Admin", oldAdmin, newAdmin,
+    focus.InInstanceStorage())
+```
+
+A failure shows the actual before and after values, names the struct field that
+differs, and lists the contract's other storage the transaction changed.
+
+### Contract Upgrades
+
+`update_current_contract_wasm` rewrites the contract instance's executable.
+`focus.AssertContractUpgraded` checks the WASM hash moved from one value to
+another (a zero `fromHash` accepts any), and `focus.AssertContractNotUpgraded`
+proves a path that must not upgrade left it alone:
+
+```go
+focus.AssertContractUpgraded(t, adminMeta, contract, oldHash, newHash)
+focus.AssertContractNotUpgraded(t, strangerMeta, contract)
+```
+
+Both hashes are printed in hex on failure, with each WASM's code size when the
+meta carries its ContractCode entry.
+
 ---
 
 ## Step 4: Testing Trapped Calls & Panic Reasons
@@ -223,6 +300,29 @@ func TestFeeEvents(t *testing.T) {
 
 ---
 
+## Step 8: Verifying Authorization Signatures
+
+`focus.AssertContractAuthValid` (used to build authorization fixtures in earlier steps) checks who authorized a call and what they authorized, but — deliberately — not the signature itself: that needs the network passphrase, which an assertion checking only structure is never handed. `focus.AssertSorobanAuthSignaturesValid` is the assertion that is handed it, and it verifies the cryptography: that the named account's own key signed exactly that nonce, expiration ledger and invocation tree, for that network.
+
+```go
+func TestAuthorizationSignatureValid(t *testing.T) {
+    focus.AssertSorobanAuthSignaturesValid(t, envelope, network.TestNetworkPassphrase, latestLedger)
+}
+```
+
+The `ledger` argument is the ledger a test means to evaluate the transaction at — often the ledger a captured simulation ran against — and is compared against each entry's `SignatureExpirationLedger`. A fixture captured long enough ago that this has since passed is expected, not a bug; pass `focus.WithIgnoreSorobanAuthExpiration()` to verify only the cryptography:
+
+```go
+func TestAuthorizationSignatureValidIgnoringExpiration(t *testing.T) {
+    focus.AssertSorobanAuthSignaturesValid(t, envelope, network.TestNetworkPassphrase, 0,
+        focus.WithIgnoreSorobanAuthExpiration())
+}
+```
+
+The assertion recognizes one signature convention — a `Signature` that is a vector of `{public_key, signature}` maps, the shape the Soroban example and test "account" contracts use. A custom account contract with its own convention is reported as unrecognized rather than guessed at, since what such a contract accepts as proof is up to it, not something an offline assertion can know. An entry naming a contract address, rather than an account, is skipped for the same reason: a contract has no Ed25519 key of its own.
+
+---
+
 ## Using `pkg/focus/require` for Fatal Assertions
 
 Every assertion in `pkg/focus` has an identical mirror in `pkg/focus/require` that calls `t.Fatalf` on failure, stopping execution immediately when a prerequisite step fails:
@@ -252,3 +352,20 @@ Check out [`examples/soroban_test.go`](../examples/soroban_test.go) to see a com
 ```sh
 go test -v ./examples/...
 ```
+
+## Step 7: Simulated Auth, Fee Floor, and Restore
+
+Simulation results (from `pkg/simulate` or captured RPC responses) can be asserted without re-simulating:
+
+```go
+focus.AssertSimulatedAuth(t, sim, "G...", focus.ContractCall{Contract: "C...", Function: "transfer"})
+focus.AssertSimulatedMinResourceFeeBelow(t, sim, 500_000)
+focus.AssertRestoreRequired(t, sim) // or AssertNoRestoreRequired
+focus.AssertSimulatedWrites(t, sim, expectedLedgerKey)
+```
+
+These check shapes/budgets (not exact volatile snapshots). Auth shape is exact because signer changes are breaking.
+
+See the [Protocol 23 Migration Guide](guides/protocol_23_migration.md) for the
+version 4 metadata shapes, assertion support table, and fixture re-capture
+workflow.

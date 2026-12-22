@@ -19,6 +19,10 @@ import (
 	"github.com/stellar-optics/stellar-focus/pkg/capture"
 )
 
+// testTimeout bounds HTTP calls to the local test servers: generous, since
+// tests assert behaviour, not latency.
+const testTimeout = 30 * time.Second
+
 const archiveLedger = 100
 
 // archivedTx is one transaction stored in a fake archive.
@@ -123,7 +127,7 @@ func TestArchivalSourceReadsATransactionFromItsCheckpoint(t *testing.T) {
 	t.Parallel()
 
 	archive, url, legacy, _ := archiveWithTx(t)
-	src := capture.NewArchivalSource(capture.NetworkTestnet, url+"/", time.Second)
+	src := capture.NewArchivalSource(capture.NetworkTestnet, url+"/", testTimeout)
 
 	records, err := src.TransactionInLedger(context.Background(), legacy.hash, archiveLedger)
 	if err != nil {
@@ -158,7 +162,7 @@ func TestArchivalSourceReadsAGeneralizedParallelTransactionSet(t *testing.T) {
 	t.Parallel()
 
 	_, url, _, soroban := archiveWithTx(t)
-	src := capture.NewArchivalSource(capture.NetworkTestnet, url, time.Second)
+	src := capture.NewArchivalSource(capture.NetworkTestnet, url, testTimeout)
 
 	records, err := src.TransactionInLedger(context.Background(), soroban.hash, archiveLedger+1)
 	if err != nil {
@@ -173,7 +177,7 @@ func TestArchivalSourceReportsWhatItCannotFind(t *testing.T) {
 	t.Parallel()
 
 	_, url, legacy, _ := archiveWithTx(t)
-	src := capture.NewArchivalSource(capture.NetworkTestnet, url, time.Second)
+	src := capture.NewArchivalSource(capture.NetworkTestnet, url, testTimeout)
 	ctx := context.Background()
 
 	missing := strings.Repeat("ab", 32)
@@ -197,7 +201,7 @@ func TestArchivalSourceNeedsALedger(t *testing.T) {
 	t.Parallel()
 
 	_, url, legacy, _ := archiveWithTx(t)
-	src := capture.NewArchivalSource(capture.NetworkTestnet, url, time.Second)
+	src := capture.NewArchivalSource(capture.NetworkTestnet, url, testTimeout)
 
 	for _, fetch := range []func() error{
 		func() error { _, err := src.Transaction(context.Background(), legacy.hash); return err },
@@ -212,7 +216,7 @@ func TestArchivalSourceNeedsALedger(t *testing.T) {
 func TestArchivalSourceDoesNotReadLedgerEntries(t *testing.T) {
 	t.Parallel()
 
-	src := capture.NewArchivalSource(capture.NetworkTestnet, "http://127.0.0.1:1", time.Second)
+	src := capture.NewArchivalSource(capture.NetworkTestnet, "http://127.0.0.1:1", testTimeout)
 	if _, err := src.LedgerEntry(context.Background(), "AAAA"); !errors.Is(err, errors.ErrUnsupported) {
 		t.Errorf("LedgerEntry() error = %v, want ErrUnsupported", err)
 	}
@@ -222,7 +226,7 @@ func TestArchivalSourceReadsALedgerHeader(t *testing.T) {
 	t.Parallel()
 
 	_, url, _, _ := archiveWithTx(t)
-	src := capture.NewArchivalSource(capture.NetworkTestnet, url, time.Second)
+	src := capture.NewArchivalSource(capture.NetworkTestnet, url, testTimeout)
 
 	record, err := src.LedgerHeader(context.Background(), archiveLedger)
 	if err != nil {
@@ -260,7 +264,7 @@ func TestArchivalSourceReadsALocalArchiveDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	src := capture.NewArchiveSource(capture.NetworkTestnet, dir, time.Second)
+	src := capture.NewArchiveSource(capture.NetworkTestnet, dir, testTimeout)
 	record, err := src.LedgerHeaderAt(context.Background(), archiveLedger)
 	if err != nil {
 		t.Fatalf("LedgerHeaderAt() error = %v", err)
@@ -282,7 +286,7 @@ func TestArchivalSourceReadsAndCachesThePassphrase(t *testing.T) {
 	t.Parallel()
 
 	archive := fakearchive.New("Standalone Network ; February 2017")
-	src := capture.NewArchivalSource("standalone", archive.Serve(t), time.Second)
+	src := capture.NewArchivalSource("standalone", archive.Serve(t), testTimeout)
 
 	for range 2 {
 		got, err := src.NetworkPassphrase(context.Background())
@@ -302,7 +306,7 @@ func TestArchivalSourceFallsBackToAKnownPassphrase(t *testing.T) {
 	t.Parallel()
 
 	archive := fakearchive.New("")
-	src := capture.NewArchivalSource(capture.NetworkMainnet, archive.Serve(t), time.Second)
+	src := capture.NewArchivalSource(capture.NetworkMainnet, archive.Serve(t), testTimeout)
 
 	got, err := src.NetworkPassphrase(context.Background())
 	if err != nil {
@@ -320,7 +324,7 @@ func TestArchivalSourceRejectsACorruptStream(t *testing.T) {
 	// A record that claims to be 2 GiB long.
 	archive.SetFile(fakearchive.Path("results", archiveLedger), gzipBytes(t, []byte{0xff, 0xff, 0xff, 0xff}))
 
-	src := capture.NewArchivalSource(capture.NetworkTestnet, url, time.Second)
+	src := capture.NewArchivalSource(capture.NetworkTestnet, url, testTimeout)
 	_, err := src.TransactionInLedger(context.Background(), legacy.hash, archiveLedger)
 	if err == nil || !strings.Contains(err.Error(), "exceeds") {
 		t.Errorf("error = %v, want an oversized record rejected", err)
@@ -332,7 +336,7 @@ func TestFallbackSourceUsesTheArchiveForOldTransactions(t *testing.T) {
 
 	archive, url, legacy, _ := archiveWithTx(t)
 	rpc := sourceWithTransaction(t, "recent")
-	src := capture.NewFallbackSource(rpc, capture.NewArchivalSource(capture.NetworkTestnet, url, time.Second))
+	src := capture.NewFallbackSource(rpc, capture.NewArchivalSource(capture.NetworkTestnet, url, testTimeout))
 	ctx := context.Background()
 
 	// RPC still has it: the archive is not asked.
@@ -366,7 +370,7 @@ func TestVerifyUsesTheRecordedLedgerWithAnArchive(t *testing.T) {
 	t.Parallel()
 
 	_, url, legacy, _ := archiveWithTx(t)
-	archival := capture.NewArchivalSource(capture.NetworkTestnet, url, time.Second)
+	archival := capture.NewArchivalSource(capture.NetworkTestnet, url, testTimeout)
 	records, err := archival.TransactionInLedger(context.Background(), legacy.hash, archiveLedger)
 	if err != nil {
 		t.Fatalf("TransactionInLedger() error = %v", err)
@@ -389,7 +393,7 @@ func TestWithPassphraseKeepsTheLedgerHint(t *testing.T) {
 
 	_, url, legacy, _ := archiveWithTx(t)
 	fallback := capture.NewFallbackSource(sourceWithTransaction(t, "recent"),
-		capture.NewArchivalSource(capture.NetworkTestnet, url, time.Second))
+		capture.NewArchivalSource(capture.NetworkTestnet, url, testTimeout))
 	src := capture.WithPassphrase(fallback, network.TestNetworkPassphrase)
 
 	records, err := capture.FetchTransaction(context.Background(), src, legacy.hash, archiveLedger)

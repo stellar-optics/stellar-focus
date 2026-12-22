@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -127,7 +127,7 @@ func TestGoldenAssertInterpolatesStoredXDR(t *testing.T) {
 	if err := golden.Save(filepath.Join(dir, "env.golden.json"), fixture); err != nil {
 		t.Fatal(err)
 	}
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir), golden.WithVariables(map[string]string{"Envelope": actual}))
 	if !g.Assert("env", actual) {
 		t.Fatalf("Assert() rejected the rendered golden XDR: %s", tb.Output())
@@ -146,7 +146,7 @@ func TestGoldenAssertReportsMissingInterpolationVariable(t *testing.T) {
 	if err := golden.Save(filepath.Join(dir, "env.golden.json"), fixture); err != nil {
 		t.Fatal(err)
 	}
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir), golden.WithVariables(map[string]string{}))
 	if g.Assert("env", buildEnvelope(t, 100)) {
 		t.Fatal("Assert() passed with a missing template variable")
@@ -248,5 +248,29 @@ func TestExportToFuzzCorpusWritesDeterministicGoSeedFiles(t *testing.T) {
 	// A second export is idempotent: the same payloads produce the same names.
 	if count, err := golden.ExportToFuzzCorpus(fixtureDir, corpusDir); err != nil || count != len(payloads) {
 		t.Fatalf("second ExportToFuzzCorpus() = %d, %v; want %d, nil", count, err, len(payloads))
+	}
+}
+
+func TestFixturePassphrase(t *testing.T) {
+	t.Parallel()
+
+	var none *golden.Fixture
+	for name, tc := range map[string]struct {
+		fixture *golden.Fixture
+		want    string
+	}{
+		"nil fixture":  {none, ""},
+		"hand-written": {&golden.Fixture{}, ""},
+		"recorded passphrase wins": {
+			&golden.Fixture{Captured: &golden.Provenance{Network: "testnet", NetworkPassphrase: "my fork"}}, "my fork",
+		},
+		"older fixture falls back to the network": {
+			&golden.Fixture{Captured: &golden.Provenance{Network: "testnet"}}, golden.PassphraseFor("testnet"),
+		},
+		"unknown network": {&golden.Fixture{Captured: &golden.Provenance{Network: "staging"}}, ""},
+	} {
+		if got := tc.fixture.Passphrase(); got != tc.want {
+			t.Errorf("%s: Passphrase() = %q, want %q", name, got, tc.want)
+		}
 	}
 }

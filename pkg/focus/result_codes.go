@@ -75,7 +75,7 @@ func describeWantedCode(want string) string {
 //
 // Both outer and inner codes are cleanly reported, and the failure output includes
 // lens plain-English explanations and remediations.
-func AssertFeeBumpInnerResultCode(t TestingT, resultInput any, wantInnerCode string, opts ...Option) bool {
+func AssertFeeBumpInnerResultCode(t TB, resultInput Value, wantInnerCode string, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertFeeBumpInnerResultCode"
 	_ = newConfig(opts...)

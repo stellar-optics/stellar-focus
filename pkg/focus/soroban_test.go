@@ -8,9 +8,9 @@ import (
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // eventWithTopics builds a contract event carrying the given symbol topics
@@ -116,7 +116,7 @@ func TestAssertEventsEqualPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertEventsEqual(tb, meta, tc.want, tc.opts...) {
 				t.Errorf("the sequence did not match:\n%s", tb.Output())
 			}
@@ -132,14 +132,47 @@ func TestAssertEventsEqualOnAnEmptySequence(t *testing.T) {
 
 	empty := buildSorobanMeta(t)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertEventsEqual(tb, empty, nil) {
 		t.Errorf("an empty sequence did not match:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertEventsEqual(tb, empty, []focus.Event{{Topics: []any{"init"}}}) {
 		t.Error("a transaction with no events matched a wanted event")
+	}
+}
+
+// TestAssertEventsEqualV4 checks that protocol 23 operation-level events are
+// read like V3 Soroban events, while transaction-level fee events stay out of
+// the contract event list.
+func TestAssertEventsEqualV4(t *testing.T) {
+	t.Parallel()
+
+	meta := mustMarshal(t, xdr.TransactionMeta{
+		V: 4,
+		V4: &xdr.TransactionMetaV4{
+			Operations: []xdr.OperationMetaV2{
+				{Events: []xdr.ContractEvent{eventWithTopics(t, 1, "init")}},
+				{Events: []xdr.ContractEvent{eventWithTopics(t, 2, "deposit")}},
+			},
+			Events: []xdr.TransactionEvent{{
+				Stage: xdr.TransactionEventStageTransactionEventStageBeforeAllTxs,
+				Event: eventWithTopics(t, 100, "fee"),
+			}},
+		},
+	})
+
+	tb := faketb.New()
+	want := []focus.Event{
+		{Topics: []any{"init"}, Data: scU32(1)},
+		{Topics: []any{"deposit"}, Data: scU32(2)},
+	}
+	if !focus.AssertEventsEqual(tb, meta, want) {
+		t.Errorf("V4 operation events did not match:\n%s", tb.Output())
+	}
+	if !focus.AssertEventCount(tb, meta, 2) {
+		t.Errorf("V4 operation event count did not match:\n%s", tb.Output())
 	}
 }
 
@@ -226,7 +259,7 @@ func TestAssertEventsEqualFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertEventsEqual(tb, meta, tc.want, tc.opts...) {
 				t.Fatal("the assertion passed when the sequence did not match")
 			}
@@ -255,7 +288,7 @@ func TestAssertEventsEqualShowsBothSides(t *testing.T) {
 		eventWithTopics(t, 2, "deposit", "GCJNHFXJEQEY54NPKU4DBMT5WOBJUHMYSFBDAQF4OMTEGJN4BQU7ZST6"),
 	)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	focus.AssertEventsEqual(tb, meta, []focus.Event{
 		{Topics: []any{"init"}},
 		{Topics: []any{"withdraw", nil}},
@@ -300,7 +333,7 @@ func TestAssertSorobanResources(t *testing.T) {
 	t.Run("within the budget", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSorobanResources(tb, env, 1000, 200, 300) {
 			t.Errorf("the resources were reported as over budget:\n%s", tb.Output())
 		}
@@ -309,7 +342,7 @@ func TestAssertSorobanResources(t *testing.T) {
 	t.Run("a zero budget is not checked", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSorobanResources(tb, env, 0, 0, 0) {
 			t.Errorf("an unchecked dimension was reported:\n%s", tb.Output())
 		}
@@ -318,7 +351,7 @@ func TestAssertSorobanResources(t *testing.T) {
 	t.Run("the instructions are over budget", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSorobanResources(tb, env, 999, 200, 300) {
 			t.Fatal("the assertion passed with the instructions over budget")
 		}
@@ -333,7 +366,7 @@ func TestAssertSorobanResources(t *testing.T) {
 	t.Run("every dimension over budget is named", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertSorobanResources(tb, env, 1, 1, 1)
 		msg, _ := tb.Message()
 		for _, want := range []string{
@@ -350,7 +383,7 @@ func TestAssertSorobanResources(t *testing.T) {
 	t.Run("the limits are shown", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertSorobanResources(tb, env, 1, 200, 300)
 		msg, _ := tb.Message()
 		if !strings.Contains(msg, "1000 CPU instructions") {
@@ -361,7 +394,7 @@ func TestAssertSorobanResources(t *testing.T) {
 	t.Run("a transaction with no Soroban data", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSorobanResources(tb, buildEnvelope(t), 1, 1, 1) {
 			t.Fatal("the assertion passed on a transaction with no Soroban data")
 		}
@@ -422,7 +455,7 @@ func TestAssertInvokeHostFunctionArgs(t *testing.T) {
 
 	t.Run("coerces Go argument types", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		op := makeOperation(t, makeValues(t)...)
 		want := []any{uint64(17), "hello", []byte{1, 2}, true}
 		if !focus.AssertInvokeHostFunctionArgs(tb, op, contractAddress, "run", want) {
@@ -440,7 +473,7 @@ func TestAssertInvokeHostFunctionArgs(t *testing.T) {
 			{strkey.MustEncode(strkey.VersionByteContract, make([]byte, len(contractID))), "run", "contract ID is"},
 			{contractAddress, "other", `function is "run", want "other"`},
 		} {
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertInvokeHostFunctionArgs(tb, op, tc.contract, tc.function, []any{uint64(17), "hello", []byte{1, 2}, true}) {
 				t.Fatal("assertion passed for a mismatch")
 			}
@@ -452,7 +485,7 @@ func TestAssertInvokeHostFunctionArgs(t *testing.T) {
 
 	t.Run("reports the mismatched argument index and values", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		op := makeOperation(t, makeValues(t)...)
 		if focus.AssertInvokeHostFunctionArgs(tb, op, contractAddress, "run", []any{uint64(17), "hello", []byte{9}, true}) {
 			t.Fatal("assertion passed with a mismatched argument")
@@ -473,7 +506,7 @@ func TestAssertResourceFee(t *testing.T) {
 	t.Run("the fee matches", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertResourceFee(tb, env, 100_000_000) {
 			t.Errorf("the resource fee did not match:\n%s", tb.Output())
 		}
@@ -482,7 +515,7 @@ func TestAssertResourceFee(t *testing.T) {
 	t.Run("the fee differs", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertResourceFee(tb, env, 50_000_000) {
 			t.Fatal("the assertion passed with the wrong resource fee")
 		}
@@ -501,7 +534,7 @@ func TestAssertResourceFee(t *testing.T) {
 	t.Run("a transaction with no Soroban data", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertResourceFee(tb, buildEnvelope(t), 1) {
 			t.Fatal("the assertion passed on a transaction with no Soroban data")
 		}
@@ -657,7 +690,7 @@ func TestAssertContractErrorPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertContractError(tb, tc.value, tc.want, tc.code) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -811,7 +844,7 @@ func TestAssertContractErrorFailureMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if tc.call(tb) {
 				t.Fatal("assertion passed, want a failure")
 			}
@@ -887,7 +920,7 @@ func TestAssertDiagnosticEventEmittedPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertDiagnosticEventEmitted(tb, tc.meta, tc.want) {
 				t.Errorf("diagnostic event was not matched:\n%s", tb.Output())
 			}
@@ -908,7 +941,7 @@ func TestAssertDiagnosticEventEmittedFailureMessage(t *testing.T) {
 		logEvent("transferring 10", false),
 	)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertDiagnosticEventEmitted(tb, meta, focus.Event{
 		Topics: []any{"fn_call", nil, "withdraw"},
 	}) {
@@ -943,7 +976,7 @@ func TestDiagnosticEventsReturnsMatcherEvents(t *testing.T) {
 		contractEventInDiag(false),
 	)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	events := focus.DiagnosticEvents(tb, meta)
 	if len(events) != 2 {
 		t.Fatalf("DiagnosticEvents returned %d events, want 2:\n%s", len(events), tb.Output())
@@ -973,7 +1006,7 @@ func TestDiagnosticEventEmittedRequiresFatalf(t *testing.T) {
 
 	meta := diagnosticMeta(t, pinChanges(t, testDiagnosticLedger), fnCall("transfer", true))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.DiagnosticEventEmitted(tb, meta, focus.Event{Topics: []any{"withdraw"}})
 	if len(tb.Fatals) != 1 || len(tb.Errors) != 0 {
 		t.Fatalf("require reported through Errorf; want one Fatalf (errors=%d fatals=%d)",
@@ -988,7 +1021,7 @@ func TestContractErrorRequiresFatalf(t *testing.T) {
 
 	meta := errorReturnMeta(t, hostErrorVal(101))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.ContractError(tb, meta, xdr.ScErrorTypeSceContract, 404)
 	if len(tb.Fatals) != 1 || len(tb.Errors) != 0 {
 		t.Fatalf("require reported through Errorf; want one Fatalf (errors=%d fatals=%d)",
@@ -1088,7 +1121,7 @@ func TestAssertContractDataDurabilityPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertContractDataDurability(tb, tc.meta, contractID, tc.key, tc.want, tc.opts...) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -1194,7 +1227,7 @@ func TestAssertContractDataDurabilityFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if tc.call(tb) {
 				t.Fatal("assertion passed, want a failure")
 			}
@@ -1221,7 +1254,7 @@ func TestContractDataDurabilityRequiresFatalf(t *testing.T) {
 		createdChange(contractDataEntry(t, contractID, counter, scU32(1), xdr.ContractDataDurabilityPersistent)),
 	})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.ContractDataDurability(tb, meta, contractID, counter, xdr.ContractDataDurabilityTemporary)
 	if len(tb.Fatals) != 1 || len(tb.Errors) != 0 {
 		t.Fatalf("require reported through Errorf; want one Fatalf (errors=%d fatals=%d)",
@@ -1234,5 +1267,259 @@ func TestContractDataDurabilityRequiresFatalf(t *testing.T) {
 	}
 	if !strings.Contains(msg, "has persistent durability, want temporary") {
 		t.Errorf("require lost the durability comparison:\n%s", msg)
+	}
+}
+
+// buildV4Meta wraps per-operation events in the version 4 meta protocol 23
+// produces, one OperationMetaV2 per argument.
+func buildV4Meta(tb testing.TB, ops ...[]xdr.ContractEvent) string {
+	tb.Helper()
+	meta := xdr.TransactionMetaV4{}
+	for _, events := range ops {
+		meta.Operations = append(meta.Operations, xdr.OperationMetaV2{Events: events})
+	}
+	return mustMarshal(tb, xdr.TransactionMeta{V: 4, V4: &meta})
+}
+
+// depositRefundMeta is a three-operation transaction: operation 0 deposits,
+// operation 1 emits nothing and operation 2 refunds.
+func depositRefundMeta(t *testing.T) string {
+	t.Helper()
+	return buildV4Meta(t,
+		[]xdr.ContractEvent{contractEvent(t, "deposit", 1)},
+		nil,
+		[]xdr.ContractEvent{contractEvent(t, "refund", 2)},
+	)
+}
+
+func TestOperationEventAssertions(t *testing.T) {
+	t.Parallel()
+
+	v4 := depositRefundMeta(t)
+	v3 := buildSorobanMeta(t, contractEvent(t, "refund", 2))
+	refund := focus.Event{Topics: []any{"refund"}}
+
+	t.Run("an event matches the operation that emitted it", func(t *testing.T) {
+		t.Parallel()
+		tb := faketb.New()
+		if !focus.AssertOperationEventEmitted(tb, v4, 2, refund) {
+			t.Fatalf("refund not found in operation 2: %s", tb.Output())
+		}
+		if !focus.AssertOperationEventCount(tb, v4, 1, 0) || !focus.AssertOperationEventCount(tb, v4, 0, 1) {
+			t.Fatalf("operation counts are wrong: %s", tb.Output())
+		}
+		// Without an operation, a V4 meta is searched across every operation.
+		if !focus.AssertEventEmitted(tb, v4, refund) || !focus.AssertEventCount(tb, v4, 2) {
+			t.Fatalf("V4 events are not read: %s", tb.Output())
+		}
+	})
+
+	t.Run("the wrong operation fails and names positions", func(t *testing.T) {
+		t.Parallel()
+		tb := faketb.New()
+		if focus.AssertOperationEventEmitted(tb, v4, 0, refund) {
+			t.Fatal("the refund matched the deposit operation")
+		}
+		msg, err := tb.Message()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"AssertOperationEventEmitted: no event matched", "op[0] event[0]", "op[2] event[0]"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("message does not contain %q:\n%s", want, msg)
+			}
+		}
+	})
+
+	t.Run("a wrong count names the operation", func(t *testing.T) {
+		t.Parallel()
+		tb := faketb.New()
+		if focus.AssertOperationEventCount(tb, v4, 0, 2) {
+			t.Fatal("the count passed")
+		}
+		msg, _ := tb.Message()
+		if !strings.Contains(msg, "operation 0 emitted 1 event(s), want 2") {
+			t.Errorf("message does not give the operation's count:\n%s", msg)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		meta string
+		op   int
+		want string
+	}{
+		{"past the last V4 operation", v4, 3, "operation 3 is out of range: the meta records 3 operation(s)"},
+		{"a negative index", v4, -1, "operation -1 is out of range"},
+		{"a V3 meta has only operation 0", v3, 1, "operation 1 is out of range: the meta records 1 operation(s)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			for name, check := range map[string]func(*faketb.TB) bool{
+				"emitted": func(tb *faketb.TB) bool { return focus.AssertOperationEventEmitted(tb, tc.meta, tc.op, refund) },
+				"count":   func(tb *faketb.TB) bool { return focus.AssertOperationEventCount(tb, tc.meta, tc.op, 0) },
+			} {
+				tb := faketb.New()
+				if check(tb) {
+					t.Fatalf("%s: out-of-range operation passed", name)
+				}
+				if msg, _ := tb.Message(); !strings.Contains(msg, tc.want) {
+					t.Errorf("%s: message does not contain %q:\n%s", name, tc.want, msg)
+				}
+			}
+		})
+	}
+
+	t.Run("V3 events belong to operation 0", func(t *testing.T) {
+		t.Parallel()
+		tb := faketb.New()
+		if !focus.AssertOperationEventEmitted(tb, v3, 0, refund) {
+			t.Fatalf("V3 event not in operation 0: %s", tb.Output())
+		}
+		events := focus.Events(tb, v3)
+		if len(events) != 1 || events[0].OperationIndex == nil || *events[0].OperationIndex != 0 {
+			t.Fatalf("Events(V3) = %+v, want one event of operation 0", events)
+		}
+	})
+
+	t.Run("Events reports each V4 event's operation", func(t *testing.T) {
+		t.Parallel()
+		events := focus.Events(faketb.New(), v4)
+		if len(events) != 2 || *events[0].OperationIndex != 0 || *events[1].OperationIndex != 2 {
+			t.Fatalf("Events(V4) operations are wrong: %+v", events)
+		}
+	})
+}
+
+func TestAssertEventsEqualNamesOperationPositions(t *testing.T) {
+	t.Parallel()
+
+	v4 := depositRefundMeta(t)
+	op0, op2 := 0, 2
+
+	tb := faketb.New()
+	if !focus.AssertEventsEqual(tb, v4, []focus.Event{
+		{Topics: []any{"deposit"}, OperationIndex: &op0},
+		{Topics: []any{"refund"}, OperationIndex: &op2},
+	}) {
+		t.Fatalf("matching per-operation events failed: %s", tb.Output())
+	}
+
+	tb = faketb.New()
+	if focus.AssertEventsEqual(tb, v4, []focus.Event{
+		{Topics: []any{"deposit"}},
+		{Topics: []any{"withdraw"}},
+	}) {
+		t.Fatal("a wrong topic passed")
+	}
+	msg, _ := tb.Message()
+	for _, want := range []string{"op[2] event[0]: event 1 of 2 does not match", "  op[0] event[0] ", "  op[2] event[0] "} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message does not contain %q:\n%s", want, msg)
+		}
+	}
+
+	tb = faketb.New()
+	if focus.AssertEventsEqual(tb, v4, []focus.Event{
+		{Topics: []any{"deposit"}},
+		{Topics: []any{"refund"}, OperationIndex: &op0},
+	}) {
+		t.Fatal("an event from the wrong operation passed")
+	}
+	msg, _ = tb.Message()
+	if !strings.Contains(msg, "operation: emitted by operation 2, want operation 0") {
+		t.Errorf("message does not name the operation mismatch:\n%s", msg)
+	}
+}
+
+func TestAssertEventsContainInOrder(t *testing.T) {
+	t.Parallel()
+
+	// approve, transfer and burn, with unrelated events interleaved.
+	meta := buildSorobanMeta(t,
+		eventWithTopics(t, 1, "mint"),
+		eventWithTopics(t, 2, "approve"),
+		eventWithTopics(t, 3, "log"),
+		eventWithTopics(t, 4, "transfer"),
+		eventWithTopics(t, 5, "transfer"),
+		eventWithTopics(t, 6, "burn"),
+		eventWithTopics(t, 7, "log"),
+	)
+	wanted := func(topics ...string) []focus.Event {
+		out := make([]focus.Event, 0, len(topics))
+		for _, tpc := range topics {
+			out = append(out, focus.Event{Topics: []any{tpc}})
+		}
+		return out
+	}
+
+	passing := map[string][]focus.Event{
+		"interleaved events are skipped": wanted("approve", "transfer", "burn"),
+		"a repeated event matches twice": wanted("transfer", "transfer"),
+		"the empty list":                 nil,
+		"payloads are matched":           {{Topics: []any{"transfer"}, Data: scU32(5)}, {Topics: []any{"burn"}}},
+	}
+	for name, want := range passing {
+		tb := faketb.New()
+		if !focus.AssertEventsContainInOrder(tb, meta, want) {
+			t.Errorf("%s: failed:\n%s", name, tb.Output())
+		}
+	}
+	tb := faketb.New()
+	if !focus.AssertEventsContainInOrder(tb, meta,
+		[]focus.Event{{Topics: []any{"approve"}, Data: scU32(99)}, {Topics: []any{"burn"}}},
+		focus.IgnoreEventData()) {
+		t.Errorf("IgnoreEventData did not apply:\n%s", tb.Output())
+	}
+
+	failing := []struct {
+		name string
+		want []focus.Event
+		out  []string
+	}{
+		{"wrong order", wanted("burn", "approve"), []string{
+			"matched 1 of 2 wanted event(s) in order; next wanted (#2): topics[\"approve\"]",
+			"wanted #1 matched event [5]",
+			"wanted #2 was emitted at event [1], before the event wanted #1 matched; the events are out of order",
+			"events after the last match (event [5]) (1):",
+			"[6] ",
+		}},
+		{"missing event", wanted("approve", "refund"), []string{
+			"matched 1 of 2", `next wanted (#2): topics["refund"]`,
+			"events after the last match (event [1]) (5):", "[2] ", "[6] ",
+		}},
+		{"nothing matched", wanted("refund"), []string{
+			"matched 0 of 1", "events searched (7):", "[0] ",
+		}},
+		{"nothing after the last match", wanted("log", "log", "log"), []string{
+			"matched 2 of 3", "no events were emitted after the last match (event [6])",
+		}},
+	}
+	for _, tc := range failing {
+		tb := faketb.New()
+		if focus.AssertEventsContainInOrder(tb, meta, tc.want) {
+			t.Errorf("%s: passed", tc.name)
+			continue
+		}
+		for _, w := range tc.out {
+			if !strings.Contains(tb.Output(), w) {
+				t.Errorf("%s: output lacks %q:\n%s", tc.name, w, tb.Output())
+			}
+		}
+		if strings.Contains(tc.name, "missing") && strings.Contains(tb.Output(), "[0] ") {
+			t.Errorf("%s: events before the last match were listed:\n%s", tc.name, tb.Output())
+		}
+	}
+
+	tb = faketb.New()
+	if focus.AssertEventsContainInOrder(tb, buildSorobanMeta(t), wanted("approve")) ||
+		!strings.Contains(tb.Output(), "the transaction emitted no contract events") {
+		t.Errorf("an empty meta was not described:\n%s", tb.Output())
+	}
+
+	tb = faketb.New()
+	require.EventsContainInOrder(tb, meta, wanted("burn", "approve"))
+	if tb.FatalCount() == 0 || tb.ErrorCount() != 0 {
+		t.Errorf("the require mirror did not stop the test:\n%s", tb.Output())
 	}
 }

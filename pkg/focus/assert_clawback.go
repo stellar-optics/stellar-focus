@@ -1,14 +1,21 @@
 package focus
 
-import "github.com/stellar/go-stellar-sdk/xdr"
-
 // AssertClawbackClaimableBalanceMeta verifies that meta records removal of
 // the specified claimable balance as part of a clawback.
-func AssertClawbackClaimableBalanceMeta(t TB, meta xdr.TransactionMeta, wantBalanceID xdr.ClaimableBalanceId, opts ...Option) bool {
+//
+// meta accepts the transaction meta in any Value form, and wantBalanceID the
+// balance id as an xdr.ClaimableBalanceId or in any form the other claimable
+// balance assertions accept.
+func AssertClawbackClaimableBalanceMeta(t TB, meta Value, wantBalanceID Value, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertClawbackClaimableBalanceMeta"
 	name := newConfig(opts...).assertionName(assertion)
-	keyID, err := claimableBalanceKeyID(wantBalanceID)
+	balanceID, err := coerceClaimableBalanceID(wantBalanceID)
+	if err != nil {
+		t.Errorf("%s: wantBalanceID could not be read: %v", name, err)
+		return false
+	}
+	keyID, err := claimableBalanceKeyID(balanceID)
 	if err != nil {
 		t.Errorf("%s: encoding the claimable balance key: %v", name, err)
 		return false
@@ -23,10 +30,10 @@ func AssertClawbackClaimableBalanceMeta(t TB, meta xdr.TransactionMeta, wantBala
 	}
 	if len(matching) == 0 {
 		t.Errorf("%s: the transaction made no ledger change to claimable balance %s\n\n%s",
-			name, describeClaimableBalanceID(wantBalanceID), indent(describeChanges(changes)))
+			name, describeClaimableBalanceID(balanceID), indent(describeChanges(changes)))
 		return false
 	}
 	t.Errorf("%s: claimable balance %s was not revoked; the transaction left it present\n\n%s",
-		name, describeClaimableBalanceID(wantBalanceID), indent(describeChanges(matching)))
+		name, describeClaimableBalanceID(balanceID), indent(describeChanges(matching)))
 	return false
 }

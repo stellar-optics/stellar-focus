@@ -21,22 +21,15 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/stellar/go-stellar-sdk/xdr"
 
 	protocol "github.com/stellar/go-stellar-sdk/protocols/rpc"
-	"github.com/stellar/go-stellar-sdk/xdr"
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 
 	"github.com/stellar-optics/stellar-focus/pkg/capture"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
-
-// Version is the build version, overridden at release time via ldflags.
-var Version = "dev"
-
-// Commit is the source revision, set at release time via ldflags. It is empty
-// for development builds, where the version output stays just the version.
-var Commit = ""
 
 // currentRetryConfig is the retry policy applied by default when creating network sources.
 var currentRetryConfig = capture.DefaultRetryConfig
@@ -51,6 +44,8 @@ var newSource = func(kind, network, endpoint string, timeout time.Duration) capt
 	switch kind {
 	case sourceFile:
 		return capture.NewFileSource(endpoint).ForNetwork(network)
+	case sourceDatastore:
+		return capture.NewDatastoreSource(endpoint)
 	case sourceHorizon:
 		return capture.NewHorizonSourceWithRetry(network, endpoint, timeout, currentRetryConfig)
 	default:
@@ -68,6 +63,13 @@ func openSource(cfg *config) (capture.Source, error) {
 	}
 	currentRetryConfig = cfg.retryConfig()
 	src := newSource(cfg.source(), cfg.network(), endpoint, cfg.timeout())
+	if url := cfg.metaRPCURL(); url != "" {
+		hs, ok := src.(*capture.HorizonSource)
+		if !ok {
+			return nil, usageErrorf("--meta-rpc-url needs --source horizon")
+		}
+		hs.WithMetaSource(capture.NewRPCSourceWithRetry(cfg.network(), url, cfg.timeout(), currentRetryConfig))
+	}
 	if fileSrc, ok := src.(*capture.FileSource); ok {
 		fileSrc = fileSrc.
 			WithCacheTTL(cfg.cacheTTL()).
@@ -109,8 +111,9 @@ func newRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	cfg.warnOut = stderr
 
 	root := &cobra.Command{
-		Use:   "focus",
-		Short: "Capture and verify Stellar XDR test fixtures",
+		Use:     "focus",
+		Version: Version,
+		Short:   "Capture and verify Stellar XDR test fixtures",
 		Long: `focus records real Stellar and Soroban data as test fixtures, and checks
 that stored fixtures still match the chain.
 
@@ -144,13 +147,14 @@ precedence.`,
 
 	root.SetOut(stdout)
 	root.SetErr(stderr)
+	root.SetVersionTemplate("{{.Version}}\n")
 
 	cfg.bindRootFlags(root)
 
 	root.AddCommand(
 		newCaptureCmd(cfg, stdout, stderr),
 		newEncodeCmd(cfg, stdout),
-		newLedgerKeyCmd(stdout),
+		newLedgerKeyCmd(cfg, stdout, stderr),
 		newVerifyCmd(cfg, stdout, stderr),
 		newRefreshCmd(stdout, stderr),
 		newFmtCmd(stdout, stderr),
@@ -159,6 +163,11 @@ precedence.`,
 		newDoctorCmd(cfg, stdout),
 		newStatsCmd(stdout),
 		newCacheCmd(cfg, stdout),
+		newGenCmd(cfg, stdout),
+		newMutateCmd(stdout),
+		newBundleCmd(cfg, stdout, stderr),
+		newMigrateCmd(stdout, stderr),
+		newDiffCmd(stdout),
 	)
 	return root
 }
@@ -168,22 +177,6 @@ func NewRootCmdForTest(extra ...*cobra.Command) *cobra.Command {
 	root := newRootCmd(os.Stdout, os.Stderr)
 	root.AddCommand(extra...)
 	return root
-}
-
-func newVersionCmd(stdout io.Writer) *cobra.Command {
-	return &cobra.Command{
-		Use:   "version",
-		Short: "Print the focus version",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			version := Version
-			if Commit != "" {
-				version += " (" + Commit + ")"
-			}
-			_, err := fmt.Fprintln(stdout, version)
-			return err
-		},
-	}
 }
 
 // newEncodeCmd builds the command that turns a raw XDR payload into a
@@ -320,35 +313,6 @@ func printFixture(fixture *golden.Fixture, stdout io.Writer) error {
 	return err
 }
 
-func newLedgerKeyCmd(stdout io.Writer) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "ledger-key",
-		Short: "Construct a base64 LedgerKey for capture",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return cmd.Help()
-		},
-	}
-	cmd.AddCommand(&cobra.Command{
-		Use:   "account <G...>",
-		Short: "Encode an account LedgerKey",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			key, err := capture.NewAccountLedgerKey(args[0])
-			if err != nil {
-				return err
-			}
-			encoded, err := capture.EncodeLedgerKey(key)
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintln(stdout, encoded)
-			return err
-		},
-	})
-	return cmd
-}
-
 func newCaptureCmd(cfg *config, stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "capture",
@@ -356,6 +320,8 @@ func newCaptureCmd(cfg *config, stdout, stderr io.Writer) *cobra.Command {
 	}
 
 	var ledger uint32
+	var authMode string
+	var instructionLeeway uint64
 
 	txCmd := &cobra.Command{
 		Use:   "tx <hash>",
@@ -381,6 +347,12 @@ A capture from a private or staging network may carry data that must not be
 committed. --sanitize masks text memos, data entry values and anything shaped
 like a secret key; --mask-memo, --scrub-data and --scrub-keys pick one each.
 A sanitized fixture no longer matches the chain, so verify skips it.
+
+--mask-addresses replaces every account with a deterministic mock account,
+rewrites signature hints to match, replaces signatures with filler
+(--mask-signatures=false keeps them) and leaves the transaction hash, ledger
+and endpoint out of the provenance (--keep-provenance keeps them). Amounts,
+assets, contract data and timing are not masked. verify skips the result.
 
 RPC keeps only recent history. With --archive-url, a transaction RPC no
 longer has is read from a Stellar history archive instead; an archive is
@@ -434,8 +406,12 @@ archive holds envelopes and results but not transaction meta.`,
 			}
 
 			if err := writeFixtures(cmd.Context(), src, records,
-				cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), cfg.keepEndpoint(), stdout); err != nil {
+				cfg.outDir(), cfg.prefix(), cfg.force(), cfg.anonymize(), cfg.sanitizer(), cfg.keepEndpoint(), stdout); err != nil {
 				return err
+			}
+
+			if warning := missingMetaWarning(src, args[0], records); warning != "" {
+				fmt.Fprintln(stderr, warning)
 			}
 
 			if cfg.extractSpecs() {
@@ -463,43 +439,14 @@ archive holds envelopes and results but not transaction meta.`,
 	entryCmd := &cobra.Command{
 		Use:   "ledger-entry <base64-ledger-key>",
 		Short: "Record a ledger entry",
-		Args:  cobra.ExactArgs(1),
+		Long: `Record a ledger entry as a whole LedgerEntry: its data, the ledger it was
+last modified in, and the extension that names its sponsor. The key it was
+fetched by and, for contract data and code, its TTL (the last ledger it is
+live in) go into the provenance, so verify can fetch it again and report a
+TTL change as drift.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			src, err := openSource(cfg)
-			if err != nil {
-				return err
-			}
-
-			records, err := src.LedgerEntry(cmd.Context(), args[0])
-			if err != nil {
-				return err
-			}
-			// Ledger entries are not transactions, so the capture filters do
-			// not apply to them.
-			if err := writeFixtures(cmd.Context(), src, records,
-				cfg.outDir(), cfg.prefix(), cfg.force(), cfg.maskAddresses(), cfg.sanitizer(), cfg.keepEndpoint(), stdout); err != nil {
-				return err
-			}
-
-			if cfg.extractSpecs() {
-				if wasmSrc, ok := src.(capture.ContractWASMSource); ok {
-					for _, rec := range records {
-						if rec.Type == "TransactionEnvelope" {
-							var env xdr.TransactionEnvelope
-							if err := xdr.SafeUnmarshalBase64(rec.XDR, &env); err == nil {
-								specPaths, err := capture.ExtractTransactionContractSpecs(cmd.Context(), wasmSrc, rec.TxHash, env, cfg.outDir())
-								if err != nil {
-									return err
-								}
-								for _, sp := range specPaths {
-									fmt.Fprintf(stdout, "wrote %s\n", sp)
-								}
-							}
-						}
-					}
-				}
-			}
-			return nil
+			return captureLedgerEntry(cmd.Context(), cfg, args[0], stdout)
 		},
 	}
 
@@ -512,8 +459,9 @@ SorobanTransactionData resource footprint.
 
 A host-rejected simulation is still recorded, because the error is the
 interesting part; the command then exits non-zero so a pipeline notices.`,
-		Example: `  focus capture simulate "AAAAAgAAAAB..." --out testdata/`,
-		Args:    cobra.ExactArgs(1),
+		Example: `  focus capture simulate "AAAAAgAAAAB..." --out testdata/
+  focus capture simulate "AAAAAgAAAAB..." --auth-mode record --instruction-leeway 1000000`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			src, err := openSource(cfg)
 			if err != nil {
@@ -524,8 +472,19 @@ interesting part; the command then exits non-zero so a pipeline notices.`,
 				return usageErrorf("source %q cannot simulate transactions", src.Name())
 			}
 
+			req := protocol.SimulateTransactionRequest{Transaction: args[0]}
+			switch authMode {
+			case "", "enforce", "record", "record_allow_nonroot":
+				req.AuthMode = authMode
+			default:
+				return usageErrorf("--auth-mode %q is invalid; want one of enforce, record, record_allow_nonroot", authMode)
+			}
+			if instructionLeeway != 0 {
+				req.ResourceConfig = &protocol.ResourceConfig{InstructionLeeway: instructionLeeway}
+			}
+
 			sim, simErr := capture.SimulateWithOptions(cmd.Context(), simSrc,
-				protocol.SimulateTransactionRequest{Transaction: args[0]},
+				req,
 				capture.SimulationOptions{KeepEndpoint: cfg.keepEndpoint()})
 			if sim == nil {
 				return simErr
@@ -546,6 +505,71 @@ interesting part; the command then exits non-zero so a pipeline notices.`,
 			return simErr
 		},
 	}
+	simCmd.Flags().StringVar(&authMode, "auth-mode", "", "authorization mode for simulation (e.g. record, enforce)")
+	simCmd.Flags().Uint64Var(&instructionLeeway, "instruction-leeway", 0, "additional instruction leeway for simulation resourceConfig")
+
+	var evContract, evTopic string
+	var evFrom, evTo uint32
+	var evWithTx bool
+	eventsCmd := &cobra.Command{
+		Use:     "events",
+		Short:   "Record contract events over a ledger range",
+		Example: `  focus capture events --contract C... --topic 'transfer,*' --from-ledger 100 --to-ledger 200 --out testdata/`,
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			src, err := openSource(cfg)
+			if err != nil {
+				return err
+			}
+			es, ok := src.(capture.EventSource)
+			if !ok {
+				return usageErrorf("source %q cannot fetch events", src.Name())
+			}
+			filter := protocol.EventFilter{}
+			if evContract != "" {
+				filter.ContractIDs = []string{evContract}
+			}
+			if evTopic != "" {
+				parts := strings.Split(evTopic, ",")
+				seg := make([]protocol.SegmentFilter, 0, len(parts))
+				for _, p := range parts {
+					p = strings.TrimSpace(p)
+					switch p {
+					case "*", "":
+						w := "*"
+						seg = append(seg, protocol.SegmentFilter{Wildcard: &w})
+					default:
+						sym := xdr.ScSymbol(p)
+						val := xdr.ScVal{Type: xdr.ScValTypeScvSymbol, Sym: &sym}
+						seg = append(seg, protocol.SegmentFilter{ScVal: &val})
+					}
+				}
+				filter.Topics = []protocol.TopicFilter{seg}
+			}
+			events, err := es.Events(cmd.Context(), filter, evFrom, evTo)
+			if err != nil {
+				return err
+			}
+			records := make([]capture.Record, 0, len(events))
+			seen := map[string]bool{}
+			for _, ev := range events {
+				records = append(records, ev.Record())
+				if evWithTx && ev.TxHash != "" && !seen[ev.TxHash] {
+					seen[ev.TxHash] = true
+					txRecs, err := capture.FetchTransaction(cmd.Context(), src, ev.TxHash, ev.Ledger)
+					if err == nil {
+						records = append(records, txRecs...)
+					}
+				}
+			}
+			return writeFixtures(cmd.Context(), src, records, cfg.outDir(), cfg.prefix(), cfg.force(), cfg.anonymize(), cfg.sanitizer(), cfg.keepEndpoint(), stdout)
+		},
+	}
+	eventsCmd.Flags().StringVar(&evContract, "contract", "", "contract ID to filter")
+	eventsCmd.Flags().StringVar(&evTopic, "topic", "", "topic pattern, comma-separated (use * wildcard)")
+	eventsCmd.Flags().Uint32Var(&evFrom, "from-ledger", 0, "start ledger")
+	eventsCmd.Flags().Uint32Var(&evTo, "to-ledger", 0, "end ledger")
+	eventsCmd.Flags().BoolVar(&evWithTx, "with-tx", false, "also capture each event's transaction")
 
 	wasmCmd := &cobra.Command{
 		Use:   "wasm <contract-id>",
@@ -589,11 +613,34 @@ talking about.`,
 	txCmd.Flags().Uint32Var(&ledger, "ledger", 0,
 		"ledger the transaction closed in; needed to find it in a history archive")
 
+	simCmd.Flags().StringVar(&authMode, "auth-mode", "",
+		"authMode to send with the simulation: enforce, record, or record_allow_nonroot")
+	simCmd.Flags().Uint64Var(&instructionLeeway, "instruction-leeway", 0,
+		"resourceConfig.instructionLeeway to send with the simulation")
+
 	cfg.bindCaptureFlags(cmd)
 	cfg.bindFilterFlags(txCmd)
 	cfg.bindBatchFlags(txCmd)
-	cmd.AddCommand(txCmd, entryCmd, simCmd, wasmCmd)
+	cmd.AddCommand(txCmd, entryCmd, simCmd, eventsCmd, wasmCmd,
+		newCaptureLedgerHeaderCmd(cfg, stdout), newCaptureLedgersCmd(cfg, stdout))
 	return cmd
+}
+
+// captureLedgerEntry records the ledger entry a base64 LedgerKey names.
+func captureLedgerEntry(ctx context.Context, cfg *config, key string, stdout io.Writer) error {
+	src, err := openSource(cfg)
+	if err != nil {
+		return err
+	}
+
+	records, err := src.LedgerEntry(ctx, key)
+	if err != nil {
+		return err
+	}
+	// Ledger entries are not transactions, so the capture filters do
+	// not apply to them.
+	return writeFixtures(ctx, src, records,
+		cfg.outDir(), cfg.prefix(), cfg.force(), cfg.anonymize(), cfg.sanitizer(), cfg.keepEndpoint(), stdout)
 }
 
 // writeFixtures captures records and writes them, refusing to clobber
@@ -603,12 +650,13 @@ func writeFixtures(
 	src capture.Source,
 	records []capture.Record,
 	outDir, prefix string,
-	force, maskAddresses bool,
+	force bool,
+	anonymize *capture.AnonymizeOptions,
 	sanitizer capture.Sanitizer,
 	keepEndpoint bool,
 	stdout io.Writer,
 ) error {
-	written, err := writeRecords(ctx, src, records, outDir, prefix, force, maskAddresses, sanitizer, keepEndpoint)
+	written, err := writeRecords(ctx, src, records, outDir, prefix, force, anonymize, sanitizer, keepEndpoint)
 	if err != nil {
 		return err
 	}
@@ -618,6 +666,23 @@ func writeFixtures(
 			w.path, w.fixture.Type, fixtureLedger(w.fixture))
 	}
 	return nil
+}
+
+// missingMetaWarning explains a capture that has no transaction meta, or
+// returns "" when it has one. Without meta every meta-based assertion has
+// nothing to run on, which would otherwise go unnoticed until a test fails.
+func missingMetaWarning(src capture.Source, hash string, records []capture.Record) string {
+	for _, rec := range records {
+		if rec.Type == "TransactionMeta" {
+			return ""
+		}
+	}
+	hint := ""
+	if src.Name() == "horizon" {
+		hint = "; Horizon no longer returns meta, so give an RPC endpoint with --meta-rpc-url"
+	}
+	return fmt.Sprintf("warning: tx %s: %s returned no transaction meta, so no meta fixture was written%s",
+		shortHash(hash), src.Name(), hint)
 }
 
 // writtenFixture is a fixture written to disk.
@@ -639,17 +704,15 @@ func writeRecords(
 	src capture.Source,
 	records []capture.Record,
 	outDir, prefix string,
-	force, maskAddresses bool,
+	force bool,
+	anonymize *capture.AnonymizeOptions,
 	sanitizer capture.Sanitizer,
 	keepEndpoint bool,
 ) ([]writtenFixture, error) {
-	if maskAddresses {
-		masked, err := capture.Anonymize(records)
+	if anonymize != nil {
+		masked, err := capture.AnonymizeWithOptions(records, *anonymize)
 		if err != nil {
 			return nil, err
-		}
-		for i := range masked {
-			masked[i].Anonymized = true
 		}
 		records = masked
 	}

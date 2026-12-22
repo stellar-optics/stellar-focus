@@ -8,7 +8,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
+	"github.com/stellar-optics/stellar-focus/internal/audit"
 	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 	"github.com/stellar-optics/stellar-focus/pkg/golden/require"
 )
@@ -84,7 +86,7 @@ func TestAssertStopsTheTestOnFailure(t *testing.T) {
 
 	dir := store(t, envelope(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.Assert(tb, "env", envelope(t, 200), golden.WithDir(dir))
 
 	if len(tb.Fatals) == 0 {
@@ -105,7 +107,7 @@ func TestAssertKeepsTheDiagnostic(t *testing.T) {
 
 	dir := store(t, envelope(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.Assert(tb, "env", envelope(t, 200), golden.WithDir(dir))
 
 	out := tb.Output()
@@ -129,10 +131,10 @@ func TestAssertSaysTheSameThingAsTheNonFatalOne(t *testing.T) {
 	dir := store(t, envelope(t, 100))
 	actual := envelope(t, 200)
 
-	plain := faketb.New()
+	plain := focustest.New()
 	golden.New(plain, golden.WithDir(dir)).Assert("env", actual)
 
-	fatal := faketb.New()
+	fatal := focustest.New()
 	require.Assert(fatal, "env", actual, golden.WithDir(dir))
 
 	if len(plain.Errors) == 0 {
@@ -153,7 +155,7 @@ func TestAssertIsSilentWhenTheFixtureMatches(t *testing.T) {
 
 	dir := store(t, envelope(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.Assert(tb, "env", envelope(t, 100), golden.WithDir(dir))
 
 	if tb.Failed() {
@@ -166,7 +168,7 @@ func TestAssertIsSilentWhenTheFixtureMatches(t *testing.T) {
 func TestAssertReportsAMissingFixtureFatally(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.Assert(tb, "absent", envelope(t, 100), golden.WithDir(t.TempDir()))
 
 	if len(tb.Fatals) == 0 {
@@ -187,7 +189,7 @@ func TestNewAssertStopsTheTest(t *testing.T) {
 
 	dir := store(t, envelope(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := require.New(tb, golden.WithDir(dir))
 
 	got, err := g.Path("env")
@@ -213,7 +215,7 @@ func TestAssertAsNamesTheType(t *testing.T) {
 
 	dir := store(t, envelope(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.AssertAs(tb, "TransactionEnvelope", "env", envelope(t, 200), golden.WithDir(dir))
 
 	if len(tb.Fatals) == 0 {
@@ -223,7 +225,7 @@ func TestAssertAsNamesTheType(t *testing.T) {
 		t.Errorf("AssertAs lost the diff:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	require.AssertAs(tb, "TransactionEnvelope", "env", envelope(t, 100), golden.WithDir(dir))
 	if tb.Failed() {
 		t.Errorf("AssertAs reported a failure for a matching fixture:\n%s", tb.Output())
@@ -237,10 +239,58 @@ func TestAssertMarksItselfAsAHelper(t *testing.T) {
 
 	dir := store(t, envelope(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.Assert(tb, "env", envelope(t, 200), golden.WithDir(dir))
 
 	if tb.Helpers == 0 {
 		t.Error("the assertion did not call TB.Helper")
+	}
+}
+
+// TestRequireParity enforces that require.Golden mirrors every Assert*
+// method of golden.Golden, so a new table assertion cannot ship without its
+// fatal form.
+func TestRequireParity(t *testing.T) {
+	t.Parallel()
+	if err := audit.GoldenParity("..", "."); err != nil {
+		t.Errorf("parity audit failed:\n%v", err)
+	}
+}
+
+// TestAssertAllStopsAfterReportingEveryCase checks the table mirrors: every
+// case is compared and reported, then the test stops.
+func TestAssertAllStopsAfterReportingEveryCase(t *testing.T) {
+	t.Parallel()
+
+	for _, parallel := range []bool{false, true} {
+		dir := store(t, envelope(t, 100))
+		cases := []golden.Case{
+			{Name: "env", Value: envelope(t, 200), Description: "drifted"},
+			{Name: "env", Value: envelope(t, 100), Description: "matches"},
+		}
+
+		tb := faketb.New()
+		g := require.New(tb, golden.WithDir(dir))
+		var ok bool
+		if parallel {
+			ok = g.AssertAllParallel(cases)
+		} else {
+			ok = g.AssertAll(cases)
+		}
+		if ok {
+			t.Errorf("parallel=%v: a drifted table passed", parallel)
+		}
+		if len(tb.Fatals) != 1 {
+			t.Errorf("parallel=%v: %d fatal reports, want 1:\n%s", parallel, len(tb.Fatals), tb.Output())
+		}
+		if !strings.Contains(tb.Output(), "1 failed") {
+			t.Errorf("parallel=%v: the table summary was lost:\n%s", parallel, tb.Output())
+		}
+
+		quiet := faketb.New()
+		g = require.New(quiet, golden.WithDir(dir))
+		if !g.AssertAll(cases[1:]) || !g.AssertAllParallel(cases[1:]) || quiet.Failed() {
+			t.Errorf("parallel=%v: a matching table failed:\n%s", parallel, quiet.Output())
+		}
 	}
 }

@@ -56,6 +56,65 @@ focus.AssertNoInflationPayouts(t, results, 0)  // expects zero payouts
 
 ---
 
+## Capturing Ledger Header Fixtures
+
+The fee-pool and ledger assertions read ledger headers. Record them with the
+CLI instead of fetching them by other means:
+
+```sh
+# One header: the latest, or a named ledger
+focus capture ledger-header --out testdata/
+focus capture ledger-header 1234567 --out testdata/
+
+# Consecutive ledgers, with their close metadata
+focus capture ledgers --from 1234560 --to 1234569 --with-meta --out testdata/ledgers/
+```
+
+Each header is written as `ledger_<seq>_header.golden.json`, a
+`LedgerHeaderHistoryEntry` fixture that `golden.Load` reads and the
+assertions accept directly:
+
+```go
+func TestFeePoolAcrossLedgers(t *testing.T) {
+    before, err := golden.Load("testdata/ledgers/ledger_1234560_header.golden.json")
+    if err != nil {
+        t.Fatal(err)
+    }
+    after, err := golden.Load("testdata/ledgers/ledger_1234561_header.golden.json")
+    if err != nil {
+        t.Fatal(err)
+    }
+
+    focus.AssertLedgerHeader(t, after.XDR, 1234561, 100, 5_000_000)
+    focus.AssertFeePool(t, before.XDR, 4_000_000_000)
+    focus.AssertFeePoolChanged(t, before.XDR, after.XDR, 0)
+}
+```
+
+With `--with-meta`, `ledger_<seq>_meta.golden.json` holds each ledger's
+`LedgerCloseMeta`, for `focus.AssertLedgerCloseMetaProtocol` and
+`focus.AssertLedgerCloseTime`. A range also writes
+`ledgers_<from>-<to>.ledgers.json`, a `capture.LedgerBatchBundle` that
+`capture.VerifyLedgerBatch` re-checks as one ordered unit.
+
+A range capture spaces its requests by `--rate` (100ms by default) and retries
+a failed ledger with backoff (`--max-retries`, `--retry-delay`). Public RPC
+keeps only about the last seven days of ledgers: a range that starts before
+the oldest ledger the endpoint serves is refused up front, with a pointer to
+`--archive-url` for reading it from a history archive.
+
+Ledger fixtures are large, so re-check them in CI against local dumps rather
+than re-fetching megabytes from a public RPC on every run. `--file-source dir`
+reads `ledger-<seq>.header.xdr` and `ledger-<seq>.meta.xdr` from `dir`, for
+capture and for verification alike:
+
+```sh
+focus capture ledgers --from 1234560 --to 1234569 --file-source testdata/dumps/ --out testdata/ledgers/
+focus verify testdata/ledgers/ --file-source testdata/dumps/
+```
+
+---
+
 ## Fee Pool Distribution
 
 ### `focus.AssertLedgerFeePool`

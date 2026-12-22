@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -105,7 +105,7 @@ func TestAssertPassesAgainstCRLFCheckout(t *testing.T) {
 	}
 	withCRLF(t, path)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir))
 	if !g.Assert("env", env) {
 		t.Errorf("assertion failed against a CRLF checkout of a matching golden file:\n%s", tb.Output())
@@ -129,7 +129,7 @@ func TestAssertFailureStaysDescriptiveOnCRLF(t *testing.T) {
 	}
 	withCRLF(t, path)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir))
 	if g.Assert("env", buildEnvelope(t, 200)) {
 		t.Fatal("Assert() passed against a stale golden file")

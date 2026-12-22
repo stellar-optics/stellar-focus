@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // TestAssertFeeSourceAccount pins the distinction issue #305's guide is
@@ -21,7 +21,7 @@ func TestAssertFeeSourceAccount(t *testing.T) {
 
 	t.Run("fee payer matches", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertFeeSourceAccount(tb, feeBump, testDest) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -34,7 +34,7 @@ func TestAssertFeeSourceAccount(t *testing.T) {
 
 	t.Run("inner source is not the fee source", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertFeeSourceAccount(tb, feeBump, testSource) {
 			t.Fatal("assertion passed with the inner source as fee source")
 		}
@@ -49,7 +49,7 @@ func TestAssertFeeSourceAccount(t *testing.T) {
 
 	t.Run("not fee-bumped says so", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertFeeSourceAccount(tb, envelopeValue(t, paymentOp(t, 100)), testDest) {
 			t.Fatal("assertion passed for a transaction with no fee bump")
 		}
@@ -66,7 +66,7 @@ func TestAssertFeeSourceAccount(t *testing.T) {
 
 	t.Run("unreadable envelope fails", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertFeeSourceAccount(tb, "not-xdr", testDest) {
 			t.Fatal("assertion passed for unreadable input")
 		}
@@ -85,7 +85,7 @@ func TestAssertFeeBumpFee(t *testing.T) {
 
 	t.Run("outer bid matches", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertFeeBumpFee(tb, feeBump, 200) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -98,7 +98,7 @@ func TestAssertFeeBumpFee(t *testing.T) {
 
 	t.Run("inner bid is not the outer bid", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertFeeBumpFee(tb, feeBump, 100) {
 			t.Fatal("assertion passed with the inner bid as the outer bid")
 		}
@@ -109,7 +109,7 @@ func TestAssertFeeBumpFee(t *testing.T) {
 
 	t.Run("not fee-bumped says so", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertFeeBumpFee(tb, envelopeValue(t, paymentOp(t, 100)), 200) {
 			t.Fatal("assertion passed for a transaction with no fee bump")
 		}
