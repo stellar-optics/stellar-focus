@@ -90,12 +90,17 @@ two are versioned together:
 
 | focus | stellar-xdr-lens |
 | --- | --- |
-| `main` | later than `v0.2.0`: commit `58b290ed6534` or newer, to be released in `v0.3.0` |
+| `main` | `v0.3.0` or newer |
 
-`v0.2.0` itself is too old: it has neither `lens.ReasonByCode` nor the
-ledger-entry types `AssertEqualAs` compares. CI fails on `main` while `go.mod`
-requires any `stellar-optics` module by pseudo-version, and warns on a branch
-(`scripts/check_pins.sh`).
+`v0.3.0` is the version `go.mod` requires and CI tests against. `v0.2.0` is too
+old: focus does not compile against it, because it has neither
+`lens.ReasonByCode` nor the contract-spec resolver (`lens.ContractSpec`).
+[stellar-prism](https://github.com/stellar-optics/stellar-prism) requires
+`v0.3.0` too, so a module importing both gets a lens version each was built
+against.
+
+CI fails on `main` while `go.mod` requires any `stellar-optics` module by
+pseudo-version, and warns on a branch (`scripts/check_pins.sh`).
 
 ## Assertions
 
@@ -1463,8 +1468,8 @@ Known limits:
 
 - Contract specifications are read and indexed by
   [stellar-xdr-lens](https://github.com/stellar-optics/stellar-xdr-lens), the
-  same code `lens decode --spec` uses. Lens has not tagged a release with its
-  spec resolver yet, so `go.mod` pins a lens pseudo-version, and lens brings
+  same code `lens decode --spec` uses. That needs lens `v0.3.0` or newer (see
+  [Supported lens versions](#supported-lens-versions)), and lens brings
   `gopkg.in/yaml.v3` with it. Failure messages keep focus's compact
   `{from: …, amount: u128(100)}` rendering rather than lens's tree.
 - See [docs/roadmap.md](docs/roadmap.md) for the full list.
