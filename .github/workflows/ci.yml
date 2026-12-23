@@ -443,8 +443,16 @@ jobs:
       - name: Build against the ${{ matrix.bound }} module graph
         run: go build ./...
 
+      # "go get -u" raises the go directive to whatever the newest dependencies
+      # need, so the test comparing the committed directive with focus doctor's
+      # minimum cannot hold there. The test jobs still run it.
       - name: Test against the ${{ matrix.bound }} module graph
-        run: go test ./...
+        run: |
+          skip='^$'
+          if [ "${{ matrix.bound }}" = "latest" ]; then
+            skip='^TestDoctorMinimumGoMatchesGoMod$'
+          fi
+          go test -skip "$skip" ./...
 
   docs-links:
     name: Markdown relative links
