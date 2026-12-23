@@ -438,13 +438,30 @@ jobs:
         if: matrix.bound == 'latest'
         run: |
           go get -u ./...
+          # TEMPORARY: lens v0.3.0 does not compile against go-stellar-sdk
+          # v0.8.0 or newer (stellar-optics/stellar-xdr-lens#693). Hold the SDK
+          # only while v0.3.0 is the newest lens; the next lens tag lifts this
+          # by itself, and then this block can be deleted.
+          lens="$(go list -m -f '{{.Version}}' github.com/stellar-optics/stellar-xdr-lens)"
+          if [ "$lens" = "v0.3.0" ]; then
+            echo "::warning::go-stellar-sdk is held at v0.7.3, so newer SDKs are not tested: lens $lens does not compile against them (stellar-optics/stellar-xdr-lens#693)"
+            go get github.com/stellar/go-stellar-sdk@v0.7.3
+          fi
           go mod tidy
 
       - name: Build against the ${{ matrix.bound }} module graph
         run: go build ./...
 
+      # "go get -u" raises the go directive to whatever the newest dependencies
+      # need, so the test comparing the committed directive with focus doctor's
+      # minimum cannot hold there. The test jobs still run it.
       - name: Test against the ${{ matrix.bound }} module graph
-        run: go test ./...
+        run: |
+          skip='^$'
+          if [ "${{ matrix.bound }}" = "latest" ]; then
+            skip='^TestDoctorMinimumGoMatchesGoMod$'
+          fi
+          go test -skip "$skip" ./...
 
   docs-links:
     name: Markdown relative links

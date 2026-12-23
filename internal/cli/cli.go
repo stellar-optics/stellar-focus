@@ -530,21 +530,11 @@ interesting part; the command then exits non-zero so a pipeline notices.`,
 				filter.ContractIDs = []string{evContract}
 			}
 			if evTopic != "" {
-				parts := strings.Split(evTopic, ",")
-				seg := make([]protocol.SegmentFilter, 0, len(parts))
-				for _, p := range parts {
-					p = strings.TrimSpace(p)
-					switch p {
-					case "*", "":
-						w := "*"
-						seg = append(seg, protocol.SegmentFilter{Wildcard: &w})
-					default:
-						sym := xdr.ScSymbol(p)
-						val := xdr.ScVal{Type: xdr.ScValTypeScvSymbol, Sym: &sym}
-						seg = append(seg, protocol.SegmentFilter{ScVal: &val})
-					}
+				topic, err := parseTopicFilter(evTopic)
+				if err != nil {
+					return usageErrorf("--topic: %v", err)
 				}
-				filter.Topics = []protocol.TopicFilter{seg}
+				filter.Topics = []protocol.TopicFilter{topic}
 			}
 			events, err := es.Events(cmd.Context(), filter, evFrom, evTo)
 			if err != nil {
