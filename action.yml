@@ -59,7 +59,7 @@ runs:
     - name: Restore cached focus binary
       id: cache
       if: inputs.cache == 'true'
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ${{ runner.tool_cache }}/focus/${{ inputs.version }}
         key: focus-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}
