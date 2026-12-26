@@ -24,22 +24,23 @@ func AssertLiquidityPoolWithdraw(
 	if !decoded {
 		return false
 	}
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
 	if operation.Body.Type != xdr.OperationTypeLiquidityPoolWithdraw || operation.Body.LiquidityPoolWithdrawOp == nil {
 		t.Errorf("%s: operation is %s, want LiquidityPoolWithdraw",
-			assertion, operationTypeName(operation.Body.Type))
+			name, operationTypeName(operation.Body.Type))
 		return false
 	}
 	withdraw := operation.Body.LiquidityPoolWithdrawOp
 
-	wantPool, ok := resolvePoolID(t, assertion, poolID)
+	wantPool, ok := resolvePoolID(t, name, poolID)
 	if !ok {
 		return false
 	}
 	if gotPool := describePoolID(withdraw.LiquidityPoolId); gotPool != wantPool {
 		t.Errorf("%s: operation withdraws from pool %s, want %s",
-			assertion, shortenID(gotPool), shortenID(wantPool))
+			name, shortenID(gotPool), shortenID(wantPool))
 		return false
 	}
 
@@ -70,6 +71,6 @@ func AssertLiquidityPoolWithdraw(
 	}
 
 	t.Errorf("%s: withdrawal from pool %s does not match\n\n%s",
-		assertion, shortenID(wantPool), indent(renderFieldDiffs(diffs)))
+		name, shortenID(wantPool), indent(renderFieldDiffs(diffs)))
 	return false
 }

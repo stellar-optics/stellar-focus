@@ -33,6 +33,9 @@ var canFailCases = map[string]func(tb focus.TB) bool{
 	"AssertBumpSequenceMeta":        func(tb focus.TB) bool { return focus.AssertBumpSequenceMeta(tb, nil, nil, 0) },
 	"AssertChangeTrust":             func(tb focus.TB) bool { return focus.AssertChangeTrust(tb, nil, 0, "", 0) },
 	"AssertClaimPredicateTree":      func(tb focus.TB) bool { return focus.AssertClaimPredicateTree(tb, nil, 0, xdr.ClaimPredicate{}) },
+	"AssertClaimClaimableBalance": func(tb focus.TB) bool {
+		return focus.AssertClaimClaimableBalance(tb, nil, nil, nil, 0, nil, nil, "")
+	},
 	"AssertClaimableBalanceCreated": func(tb focus.TB) bool { return focus.AssertClaimableBalanceCreated(tb, nil, nil, 0) },
 	"AssertClaimableBalanceID":      func(tb focus.TB) bool { return focus.AssertClaimableBalanceID(tb, xdr.OperationResult{}, nil) },
 	"AssertClaimableBalanceRevoked": func(tb focus.TB) bool { return focus.AssertClaimableBalanceRevoked(tb, nil, nil) },

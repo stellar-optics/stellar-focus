@@ -1085,7 +1085,8 @@ func orAny(label string) string {
 func AssertPassiveOffer(t TB, opInput Value, wantPassive bool, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertPassiveOffer"
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
 	isPassive, _, ok := extractOfferInfo(t, opInput)
 	if !ok {
@@ -1097,7 +1098,7 @@ func AssertPassiveOffer(t TB, opInput Value, wantPassive bool, opts ...Option) b
 	}
 
 	t.Errorf("%s: offer passive status mismatch: got passive=%v, want passive=%v",
-		assertion, isPassive, wantPassive)
+		name, isPassive, wantPassive)
 	return false
 }
 
@@ -1109,10 +1110,11 @@ func AssertPassiveOffer(t TB, opInput Value, wantPassive bool, opts ...Option) b
 func AssertOfferPriceRatio(t TB, opInput Value, wantNumerator, wantDenominator int32, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertOfferPriceRatio"
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
 	if wantDenominator <= 0 {
-		t.Errorf("%s: wantDenominator must be positive, got %d", assertion, wantDenominator)
+		t.Errorf("%s: wantDenominator must be positive, got %d", name, wantDenominator)
 		return false
 	}
 
@@ -1121,7 +1123,7 @@ func AssertOfferPriceRatio(t TB, opInput Value, wantNumerator, wantDenominator i
 		return false
 	}
 	if price.D <= 0 {
-		t.Errorf("%s: offer price has non-positive denominator %d", assertion, price.D)
+		t.Errorf("%s: offer price has non-positive denominator %d", name, price.D)
 		return false
 	}
 
@@ -1134,7 +1136,7 @@ func AssertOfferPriceRatio(t TB, opInput Value, wantNumerator, wantDenominator i
 	wantRatio := float64(wantNumerator) / float64(wantDenominator)
 
 	t.Errorf("%s: offer price ratio mismatch: got %d/%d (%.7f), want %d/%d (%.7f)",
-		assertion, price.N, price.D, gotRatio, wantNumerator, wantDenominator, wantRatio)
+		name, price.N, price.D, gotRatio, wantNumerator, wantDenominator, wantRatio)
 	return false
 }
 

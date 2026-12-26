@@ -691,27 +691,28 @@ func AssertInvokeHostFunctionArgs(
 	if !decoded {
 		return false
 	}
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
 	if operation.Body.Type != xdr.OperationTypeInvokeHostFunction || operation.Body.InvokeHostFunctionOp == nil {
 		t.Errorf("%s: operation is %s, want InvokeHostFunction",
-			assertion, operationTypeName(operation.Body.Type))
+			name, operationTypeName(operation.Body.Type))
 		return false
 	}
 	invoke, ok := operation.Body.InvokeHostFunctionOp.HostFunction.GetInvokeContract()
 	if !ok {
 		t.Errorf("%s: host function is %s, want InvokeContract",
-			assertion, operation.Body.InvokeHostFunctionOp.HostFunction.Type)
+			name, operation.Body.InvokeHostFunctionOp.HostFunction.Type)
 		return false
 	}
 	wantIDBytes, err := strkey.Decode(strkey.VersionByteContract, wantContractID)
 	if err != nil {
-		t.Errorf("%s: contract ID could not be read: %v", assertion, err)
+		t.Errorf("%s: contract ID could not be read: %v", name, err)
 		return false
 	}
 	var wantID xdr.ContractId
 	if len(wantIDBytes) != len(wantID) {
-		t.Errorf("%s: contract ID has %d bytes, want %d", assertion, len(wantIDBytes), len(wantID))
+		t.Errorf("%s: contract ID has %d bytes, want %d", name, len(wantIDBytes), len(wantID))
 		return false
 	}
 	copy(wantID[:], wantIDBytes)
@@ -722,24 +723,24 @@ func AssertInvokeHostFunctionArgs(
 			gotAddress = "<invalid contract address>"
 		}
 		t.Errorf("%s: contract address is %s, want contract %s",
-			assertion, gotAddress, wantContractID)
+			name, gotAddress, wantContractID)
 		return false
 	}
 	if gotID != wantID {
 		gotContractID, err := contractIDString(gotID)
 		if err != nil {
-			t.Errorf("%s: could not format contract ID: %v", assertion, err)
+			t.Errorf("%s: could not format contract ID: %v", name, err)
 			return false
 		}
-		t.Errorf("%s: contract ID is %s, want %s", assertion, gotContractID, wantContractID)
+		t.Errorf("%s: contract ID is %s, want %s", name, gotContractID, wantContractID)
 		return false
 	}
 	if got := string(invoke.FunctionName); got != wantFunction {
-		t.Errorf("%s: function is %q, want %q", assertion, got, wantFunction)
+		t.Errorf("%s: function is %q, want %q", name, got, wantFunction)
 		return false
 	}
 	if len(invoke.Args) != len(wantArgs) {
-		t.Errorf("%s: argument count is %d, want %d", assertion, len(invoke.Args), len(wantArgs))
+		t.Errorf("%s: argument count is %d, want %d", name, len(invoke.Args), len(wantArgs))
 		return false
 	}
 
@@ -747,13 +748,13 @@ func AssertInvokeHostFunctionArgs(
 	for i, value := range wantArgs {
 		want, err := coerceScVal(value)
 		if err != nil {
-			t.Errorf("%s: argument %d could not be coerced: %v", assertion, i, err)
+			t.Errorf("%s: argument %d could not be coerced: %v", name, i, err)
 			matched = false
 			continue
 		}
 		if !invoke.Args[i].Equals(want) {
 			t.Errorf("%s: argument %d differs\n  want: %s\n   got: %s",
-				assertion, i, want.String(), invoke.Args[i].String())
+				name, i, want.String(), invoke.Args[i].String())
 			matched = false
 		}
 	}
@@ -1375,18 +1376,35 @@ func sorobanMeta(t TB, assertion string, meta Value) (*xdr.SorobanTransactionMet
 
 	var soroban *xdr.SorobanTransactionMeta
 	if !guard(t, assertion, func() {
-		if v3, has := m.GetV3(); has {
-			soroban = v3.SorobanMeta
+		switch {
+		case m.V == 3:
+			if v3, has := m.GetV3(); has {
+				soroban = v3.SorobanMeta
+			}
+		case m.V == 4:
+			if v4, has := m.GetV4(); has && v4.SorobanMeta != nil {
+				soroban = &xdr.SorobanTransactionMeta{
+					Ext:         v4.SorobanMeta.Ext,
+					ReturnValue: derefScVal(v4.SorobanMeta.ReturnValue),
+				}
+			}
 		}
 	}) {
 		return nil, false
 	}
 	if soroban == nil {
-		t.Errorf("%s: this transaction meta carries no Soroban section, so it has no "+
-			"contract events or return value (was the transaction a contract invocation?)", assertion)
+		t.Errorf("%s: this transaction meta (version %d) carries no Soroban section, so it has no "+
+			"contract events or return value (was the transaction a contract invocation?)", assertion, m.V)
 		return nil, false
 	}
 	return soroban, true
+}
+
+func derefScVal(v *xdr.ScVal) xdr.ScVal {
+	if v == nil {
+		return xdr.ScVal{}
+	}
+	return *v
 }
 
 // returnValue reads the value a contract invocation returned, from whichever

@@ -559,30 +559,31 @@ func signedStroops(v int64) string {
 func AssertLiquidityPoolShares(t TB, metaInput Value, poolID string, wantShareDelta int64, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertLiquidityPoolShares"
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
-	changes, ok := ledgerChanges(t, assertion, metaInput)
+	changes, ok := ledgerChanges(t, name, metaInput)
 	if !ok {
 		return false
 	}
-	id, ok := resolvePoolID(t, assertion, poolID)
+	id, ok := resolvePoolID(t, name, poolID)
 	if !ok {
 		return false
 	}
-	mov, ok := poolMovementOf(t, assertion, changes, id)
+	mov, ok := poolMovementOf(t, name, changes, id)
 	if !ok {
 		return false
 	}
 
 	if !mov.touched {
 		t.Errorf("%s: the transaction did not change liquidity pool %s\n\n%s",
-			assertion, shortenID(id), indent(describePoolChanges(changes)))
+			name, shortenID(id), indent(describePoolChanges(changes)))
 		return false
 	}
 	if !mov.hasBefore {
 		t.Errorf("%s: this meta does not record liquidity pool %s before the change, "+
 			"so the movement cannot be measured\n\n%s",
-			assertion, shortenID(id), indent(describePoolChanges(changes)))
+			name, shortenID(id), indent(describePoolChanges(changes)))
 		return false
 	}
 
@@ -595,7 +596,7 @@ func AssertLiquidityPoolShares(t TB, metaInput Value, poolID string, wantShareDe
 		"  ~ shares: got %s, want %s\n"+
 		"    reserve A%s moved by %s\n"+
 		"    reserve B%s moved by %s\n\n%s",
-		assertion, shortenID(id),
+		name, shortenID(id),
 		signedStroops(delta.shares), signedStroops(wantShareDelta),
 		poolAssetSuffix(mov.assetA), signedStroops(delta.a),
 		poolAssetSuffix(mov.assetB), signedStroops(delta.b),

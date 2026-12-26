@@ -26,9 +26,10 @@ func AssertContractWasmHash(t TB, op Value, wantHash [32]byte, opts ...Option) b
 	if !decoded {
 		return false
 	}
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
-	got, ok := wasmHashOf(t, assertion, operation)
+	got, ok := wasmHashOf(t, name, operation)
 	if !ok {
 		return false
 	}
@@ -38,7 +39,7 @@ func AssertContractWasmHash(t TB, op Value, wantHash [32]byte, opts ...Option) b
 	}
 
 	t.Errorf("%s: WASM hash does not match\n%s",
-		assertion, indent(highlightHexDiff(hex.EncodeToString(wantHash[:]), hex.EncodeToString(got[:]))))
+		name, indent(highlightHexDiff(hex.EncodeToString(wantHash[:]), hex.EncodeToString(got[:]))))
 	return false
 }
 

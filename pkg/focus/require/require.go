@@ -824,7 +824,7 @@ func ClawbackClaimableBalanceMeta(t focus.TB, meta focus.Value, wantBalanceID fo
 
 // ClaimClaimableBalance is focus.AssertClaimClaimableBalance, stopping the
 // test on failure.
-func ClaimClaimableBalance(t focus.TB, env xdr.TransactionEnvelope, meta, result focus.Value, index int, balanceID, claimant focus.Value, wantCode string) {
+func ClaimClaimableBalance(t focus.TB, env focus.Value, meta, result focus.Value, index int, balanceID, claimant focus.Value, wantCode string) {
 	t.Helper()
 	focus.AssertClaimClaimableBalance(fatal(t), env, meta, result, index, balanceID, claimant, wantCode)
 }

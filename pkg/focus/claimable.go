@@ -311,7 +311,8 @@ func shortenID(id string) string {
 func AssertClaimPredicateTree(t TB, opOrEntry Value, claimantIndex int, wantPredicate xdr.ClaimPredicate, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertClaimPredicateTree"
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
 	claimants, ok := extractClaimants(t, opOrEntry)
 	if !ok {
@@ -319,7 +320,7 @@ func AssertClaimPredicateTree(t TB, opOrEntry Value, claimantIndex int, wantPred
 	}
 	if claimantIndex < 0 || claimantIndex >= len(claimants) {
 		t.Errorf("%s: claimantIndex %d out of bounds (found %d claimant(s))",
-			assertion, claimantIndex, len(claimants))
+			name, claimantIndex, len(claimants))
 		return false
 	}
 
@@ -327,7 +328,7 @@ func AssertClaimPredicateTree(t TB, opOrEntry Value, claimantIndex int, wantPred
 	v0, ok := c.GetV0()
 	if !ok {
 		t.Errorf("%s: claimant at index %d is not a V0 claimant (type %s)",
-			assertion, claimantIndex, c.Type.String())
+			name, claimantIndex, c.Type.String())
 		return false
 	}
 
@@ -338,7 +339,7 @@ func AssertClaimPredicateTree(t TB, opOrEntry Value, claimantIndex int, wantPred
 	}
 
 	t.Errorf("%s: claim predicate mismatch at claimant index %d:\n  %s\n\nwant predicate:\n%s\n\ngot predicate:\n%s",
-		assertion, claimantIndex, diff,
+		name, claimantIndex, diff,
 		indent(prettyClaimPredicateTree(wantPredicate, 0)),
 		indent(prettyClaimPredicateTree(gotPredicate, 0)))
 	return false

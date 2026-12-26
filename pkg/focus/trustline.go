@@ -141,18 +141,19 @@ func describeTrustlineModification(mod trustlineModification) string {
 func AssertTrustlineFlags(t TB, metaOrEntry Value, account string, asset string, wantFlags uint32, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertTrustlineFlags"
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
-	addr, ok := resolveAccount(t, assertion, "account", account)
+	addr, ok := resolveAccount(t, name, "account", account)
 	if !ok {
 		return false
 	}
-	spec, ok := resolveAsset(t, assertion, "asset", asset)
+	spec, ok := resolveAsset(t, name, "asset", asset)
 	if !ok {
 		return false
 	}
 	if spec.native {
-		t.Errorf("%s: the native asset has no trustline", assertion)
+		t.Errorf("%s: the native asset has no trustline", name)
 		return false
 	}
 
@@ -162,7 +163,7 @@ func AssertTrustlineFlags(t TB, metaOrEntry Value, account string, asset string,
 		return checkTrustlineFlags(t, spec.id, addr, actualFlags, wantFlags, trustlineFlagsModification{modified: true, flags: actualFlags})
 	case *xdr.TrustLineEntry:
 		if v == nil {
-			t.Errorf("%s: metaOrEntry is a nil *xdr.TrustLineEntry", assertion)
+			t.Errorf("%s: metaOrEntry is a nil *xdr.TrustLineEntry", name)
 			return false
 		}
 		actualFlags := uint32(v.Flags)
@@ -179,7 +180,7 @@ func AssertTrustlineFlags(t TB, metaOrEntry Value, account string, asset string,
 		}
 	}
 
-	changes, ok := ledgerChanges(t, assertion, metaOrEntry)
+	changes, ok := ledgerChanges(t, name, metaOrEntry)
 	if !ok {
 		return false
 	}
@@ -190,7 +191,7 @@ func AssertTrustlineFlags(t TB, metaOrEntry Value, account string, asset string,
 	}
 	if !mod.modified {
 		t.Errorf("%s: the transaction did not modify trustline %s on account %s\n\n%s",
-			assertion, spec.id, shorten(addr), indent(describeAccountChanges(changes, addr)))
+			name, spec.id, shorten(addr), indent(describeAccountChanges(changes, addr)))
 		return false
 	}
 
@@ -209,54 +210,55 @@ func AssertSetTrustLineFlags(
 	if !decoded {
 		return false
 	}
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
 	if operation.Body.Type != xdr.OperationTypeSetTrustLineFlags || operation.Body.SetTrustLineFlagsOp == nil {
 		t.Errorf("%s: operation is %s, want SetTrustLineFlags",
-			assertion, operationTypeName(operation.Body.Type))
+			name, operationTypeName(operation.Body.Type))
 		return false
 	}
 	actual := operation.Body.SetTrustLineFlagsOp
 
 	wantAccount, err := addressFromString(wantTrustor)
 	if err != nil {
-		t.Errorf("%s: trustor could not be read as an account: %v", assertion, err)
+		t.Errorf("%s: trustor could not be read as an account: %v", name, err)
 		return false
 	}
-	gotAccount, ok := accountAddressOf(t, assertion, actual.Trustor)
+	gotAccount, ok := accountAddressOf(t, name, actual.Trustor)
 	if !ok {
 		return false
 	}
 	matched := true
 	if gotAccount != wantAccount {
-		t.Errorf("%s: trustor is %s, want %s", assertion, shorten(gotAccount), shorten(wantAccount))
+		t.Errorf("%s: trustor is %s, want %s", name, shorten(gotAccount), shorten(wantAccount))
 		matched = false
 	}
 
 	gotAsset, err := assetSpecFromAsset(actual.Asset)
 	if err != nil {
-		t.Errorf("%s: operation asset could not be read: %v", assertion, err)
+		t.Errorf("%s: operation asset could not be read: %v", name, err)
 		return false
 	}
 	expectedAsset, err := assetSpecFromAsset(wantAsset)
 	if err != nil {
-		t.Errorf("%s: expected asset could not be read: %v", assertion, err)
+		t.Errorf("%s: expected asset could not be read: %v", name, err)
 		return false
 	}
 	if gotAsset.id != expectedAsset.id {
-		t.Errorf("%s: asset is %s, want %s", assertion, gotAsset.id, expectedAsset.id)
+		t.Errorf("%s: asset is %s, want %s", name, gotAsset.id, expectedAsset.id)
 		matched = false
 	}
 
 	gotSet, gotClear := uint32(actual.SetFlags), uint32(actual.ClearFlags)
 	if gotSet != wantSet {
 		t.Errorf("%s: set flags are %s, want %s",
-			assertion, describeSetTrustlineFlags(gotSet), describeSetTrustlineFlags(wantSet))
+			name, describeSetTrustlineFlags(gotSet), describeSetTrustlineFlags(wantSet))
 		matched = false
 	}
 	if gotClear != wantClear {
 		t.Errorf("%s: clear flags are %s, want %s",
-			assertion, describeSetTrustlineFlags(gotClear), describeSetTrustlineFlags(wantClear))
+			name, describeSetTrustlineFlags(gotClear), describeSetTrustlineFlags(wantClear))
 		matched = false
 	}
 	return matched

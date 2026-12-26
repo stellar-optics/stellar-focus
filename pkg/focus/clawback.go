@@ -270,33 +270,35 @@ func AssertClaimableBalanceRevoked(t TB, meta Value, balanceID Value) bool {
 
 // AssertClawbackRevocation verifies asset clawbacks and balance forfeiture on a target account.
 //
-// If the clawback reduced the balance to zero and removed the trustline, it confirms the
-// trustline entry transition was deleted (StateDeleted).
+// When ExpectTrustlineRemoved or ExpectTrustlineKept is passed, it also checks
+// whether the trustline was deleted from the ledger. Without either option the
+// trustline outcome is not checked.
 // Amounts are provided and reported in stroops and formatted units.
 func AssertClawbackRevocation(t TB, metaInput Value, fromAccount, asset string, wantClawbackAmount int64, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertClawbackRevocation"
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
 	if wantClawbackAmount <= 0 {
 		t.Errorf("%s: wantClawbackAmount is %d; a clawback forfeits a positive amount",
-			assertion, wantClawbackAmount)
+			name, wantClawbackAmount)
 		return false
 	}
-	fromAddr, ok := resolveAccount(t, assertion, "fromAccount", fromAccount)
+	fromAddr, ok := resolveAccount(t, name, "fromAccount", fromAccount)
 	if !ok {
 		return false
 	}
-	spec, ok := resolveAsset(t, assertion, "asset", asset)
+	spec, ok := resolveAsset(t, name, "asset", asset)
 	if !ok {
 		return false
 	}
 	if spec.native {
-		t.Errorf("%s: the native asset cannot be clawed back", assertion)
+		t.Errorf("%s: the native asset cannot be clawed back", name)
 		return false
 	}
 
-	changes, ok := ledgerChanges(t, assertion, metaInput)
+	changes, ok := ledgerChanges(t, name, metaInput)
 	if !ok {
 		return false
 	}
@@ -315,24 +317,35 @@ func AssertClawbackRevocation(t TB, metaInput Value, fromAccount, asset string, 
 	}
 	if !seen {
 		t.Errorf("%s: the transaction made no ledger change to %s trustline on account %s\n\n%s",
-			assertion, spec.id, shorten(fromAddr), indent(describeAccountChanges(changes, fromAddr)))
+			name, spec.id, shorten(fromAddr), indent(describeAccountChanges(changes, fromAddr)))
 		return false
 	}
 
-	delta, ok := balanceDelta(t, assertion, changes, fromAddr, spec)
+	delta, ok := balanceDelta(t, name, changes, fromAddr, spec)
 	if !ok {
 		return false
 	}
 	if delta != -wantClawbackAmount {
 		t.Errorf("%s: %s balance changed by %s, want a clawback forfeiture of %s\n\n%s",
-			assertion, describeBalanceSubject(fromAddr, spec),
+			name, describeBalanceSubject(fromAddr, spec),
 			signedStroops(delta),
 			amountStroops(xdr.Int64(wantClawbackAmount), spec.unit()),
 			indent(describeAccountChanges(changes, fromAddr)))
 		return false
 	}
 
-	_ = removed
+	if cfg.trustlineExpectation != nil {
+		if *cfg.trustlineExpectation && !removed {
+			t.Errorf("%s: expected the trustline to be removed but it was kept\n\n%s",
+				name, indent(describeAccountChanges(changes, fromAddr)))
+			return false
+		}
+		if !*cfg.trustlineExpectation && removed {
+			t.Errorf("%s: expected the trustline to be kept but it was removed\n\n%s",
+				name, indent(describeAccountChanges(changes, fromAddr)))
+			return false
+		}
+	}
 	return true
 }
 
