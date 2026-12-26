@@ -290,9 +290,8 @@ Done: lens now has the contract-spec resolver (`lens.ContractSpec`,
 contract and indexing its entries happen in lens, so `focus.ContractSpec`
 reads contracts written the way the Soroban toolchain writes them, and
 `lens decode --spec` and focus agree on the names. Focus keeps the parts
-only an assertion needs. Lens has no tagged release with the resolver yet,
-so `go.mod` pins a lens pseudo-version; move it to the next tag when one is
-cut.
+only an assertion needs. The resolver was first released in lens `v0.3.0`,
+which is the version `go.mod` requires.
 
 ### Horizon as a capture source
 
