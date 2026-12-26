@@ -33,30 +33,31 @@ func AssertSponsoringPair(
 ) bool {
 	t.Helper()
 	const assertion = "AssertSponsoringPair"
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
-	ops, ok := opsFromValue(t, assertion, envelope)
+	ops, ok := opsFromValue(t, name, envelope)
 	if !ok {
 		return false
 	}
 
-	sponsor, ok := resolveAccount(t, assertion, "wantSponsor", wantSponsor)
+	sponsor, ok := resolveAccount(t, name, "wantSponsor", wantSponsor)
 	if !ok {
 		return false
 	}
-	sponsored, ok := resolveAccount(t, assertion, "wantSponsored", wantSponsored)
+	sponsored, ok := resolveAccount(t, name, "wantSponsored", wantSponsored)
 	if !ok {
 		return false
 	}
 
 	frames, unmatched, err := sponsoringFrames(ops, txSourceAccount)
 	if err != nil {
-		t.Errorf("%s: %v", assertion, err)
+		t.Errorf("%s: %v", name, err)
 		return false
 	}
 	if len(unmatched) > 0 {
 		t.Errorf("%s: unbalanced Begin/End sponsoring pair(s): %s\n\n%s",
-			assertion, strings.Join(unmatched, "; "), indent(describeSponsoringOps(ops)))
+			name, strings.Join(unmatched, "; "), indent(describeSponsoringOps(ops)))
 		return false
 	}
 
@@ -70,7 +71,7 @@ func AssertSponsoringPair(
 	}
 
 	t.Errorf("%s: no balanced sponsoring pair found with sponsor %s, sponsored %s, enclosing %v\n\n%s",
-		assertion, shorten(sponsor), shorten(sponsored), wantEnclosed, indent(describeSponsoringOps(ops)))
+		name, shorten(sponsor), shorten(sponsored), wantEnclosed, indent(describeSponsoringOps(ops)))
 	return false
 }
 

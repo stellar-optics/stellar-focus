@@ -7,7 +7,7 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 )
 
@@ -56,7 +56,7 @@ func TestAssertClaimClaimableBalance_Success(t *testing.T) {
 	entry := claimableBalanceEntryValue(t, id, 100_0000000)
 	meta := decodeMetaXDR(t, metaV2(t, []xdr.LedgerEntryChange{removedChange(ledgerKeyOf(t, entry))}))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertClaimClaimableBalance(tb, env, meta, result, 0, id, testSource,
 		"claim_claimable_balance_success") {
 		t.Fatalf("expected success claim to pass: %s", tb.Output())
@@ -69,7 +69,7 @@ func TestAssertClaimClaimableBalance_WrongBalance(t *testing.T) {
 	result := buildResult(t, xdr.TransactionResultCodeTxSuccess,
 		claimClaimableBalanceResult(xdr.ClaimClaimableBalanceResultCodeClaimClaimableBalanceSuccess))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertClaimClaimableBalance(tb, env, xdr.TransactionMeta{}, result, 0, other, testSource,
 		"claim_claimable_balance_success") {
 		t.Fatal("expected balance id mismatch to fail")
@@ -85,7 +85,7 @@ func TestAssertClaimClaimableBalance_WrongClaimant(t *testing.T) {
 	result := buildResult(t, xdr.TransactionResultCodeTxSuccess,
 		claimClaimableBalanceResult(xdr.ClaimClaimableBalanceResultCodeClaimClaimableBalanceSuccess))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertClaimClaimableBalance(tb, env, xdr.TransactionMeta{}, result, 0, id, testDest,
 		"claim_claimable_balance_success") {
 		t.Fatal("expected claimant mismatch to fail")
@@ -101,13 +101,13 @@ func TestAssertClaimClaimableBalance_FailureCode(t *testing.T) {
 	result := buildResult(t, xdr.TransactionResultCodeTxFailed,
 		claimClaimableBalanceResult(xdr.ClaimClaimableBalanceResultCodeClaimClaimableBalanceDoesNotExist))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertClaimClaimableBalance(tb, env, xdr.TransactionMeta{}, result, 0, id, testSource,
 		"claim_claimable_balance_does_not_exist") {
 		t.Fatalf("expected matching failure code to pass: %s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertClaimClaimableBalance(tb, env, xdr.TransactionMeta{}, result, 0, id, testSource,
 		"claim_claimable_balance_success") {
 		t.Fatal("expected result code mismatch to fail")
@@ -125,7 +125,7 @@ func TestAssertClaimClaimableBalance_SuccessButBalanceNotRemoved(t *testing.T) {
 
 	emptyMeta := decodeMetaXDR(t, metaV2(t))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertClaimClaimableBalance(tb, env, emptyMeta, result, 0, id, testSource,
 		"claim_claimable_balance_success") {
 		t.Fatal("expected missing ledger removal to fail")
@@ -157,7 +157,7 @@ func TestClaimableBalanceLifecycle(t *testing.T) {
 		},
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertClaimableBalanceCreated(tb, createMeta, testDest, 100_0000000) {
 		t.Fatalf("creation leg of lifecycle failed: %s", tb.Output())
 	}

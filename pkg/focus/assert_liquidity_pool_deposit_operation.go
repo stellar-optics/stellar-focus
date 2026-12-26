@@ -13,13 +13,15 @@ import (
 func assertLiquidityPoolDepositOperation(t TB, op xdr.Operation, poolID xdr.PoolId, maxA, maxB xdr.Int64, minPrice, maxPrice xdr.Price, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertLiquidityPoolDeposit"
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 	if op.Body.Type != xdr.OperationTypeLiquidityPoolDeposit {
-		t.Errorf("%s: operation is %s, want LiquidityPoolDeposit", assertion, op.Body.Type)
+		t.Errorf("%s: operation is %s, want LiquidityPoolDeposit", name, op.Body.Type)
 		return false
 	}
 	deposit, ok := op.Body.GetLiquidityPoolDepositOp()
 	if !ok {
-		t.Errorf("%s: liquidity pool deposit operation has no parameters", assertion)
+		t.Errorf("%s: liquidity pool deposit operation has no parameters", name)
 		return false
 	}
 	var differences []string
@@ -38,9 +40,8 @@ func assertLiquidityPoolDepositOperation(t TB, op xdr.Operation, poolID xdr.Pool
 	if deposit.MaxPrice != maxPrice {
 		differences = append(differences, fmt.Sprintf("maxPrice: want %s, got %s", formatPoolPrice(maxPrice), formatPoolPrice(deposit.MaxPrice)))
 	}
-	_ = opts
 	if len(differences) != 0 {
-		t.Errorf("%s: %s", assertion, strings.Join(differences, "; "))
+		t.Errorf("%s: %s", name, strings.Join(differences, "; "))
 		return false
 	}
 	return true

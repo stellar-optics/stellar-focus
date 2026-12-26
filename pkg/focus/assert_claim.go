@@ -36,7 +36,7 @@ import (
 // entry must have been removed from the ledger. A failure code does not
 // change the ledger, so no such check runs for one; meta may be nil in that
 // case.
-func AssertClaimClaimableBalance(t TB, env xdr.TransactionEnvelope, meta Value, result Value, index int, balanceID Value, claimant Value, wantCode string) bool {
+func AssertClaimClaimableBalance(t TB, env Value, meta Value, result Value, index int, balanceID Value, claimant Value, wantCode string) bool {
 	t.Helper()
 	const assertion = "AssertClaimClaimableBalance"
 
@@ -54,7 +54,11 @@ func AssertClaimClaimableBalance(t TB, env xdr.TransactionEnvelope, meta Value, 
 		V0:   &want,
 	}
 
-	_, claimedID, submitter, ok := claimOperationAt(t, assertion, env, index)
+	envelope, _, ok2 := envelopeFrom(t, assertion, env)
+	if !ok2 {
+		return false
+	}
+	_, claimedID, submitter, ok := claimOperationAt(t, assertion, *envelope, index)
 	if !ok {
 		return false
 	}

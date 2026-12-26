@@ -24,19 +24,20 @@ import (
 func AssertClaimableBalanceID(t TB, result Value, wantID Value, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertClaimableBalanceID"
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
-	want, ok := resolveWantedBalanceHash(t, assertion, wantID)
+	want, ok := resolveWantedBalanceHash(t, name, wantID)
 	if !ok {
 		return false
 	}
 
 	opResult, err := xdrAs[xdr.OperationResult](result, "OperationResult")
 	if err != nil {
-		t.Errorf("%s: operation result value could not be read: %v", assertion, err)
+		t.Errorf("%s: operation result value could not be read: %v", name, err)
 		return false
 	}
-	got, ok := createdBalanceHashOf(t, assertion, opResult)
+	got, ok := createdBalanceHashOf(t, name, opResult)
 	if !ok {
 		return false
 	}
@@ -46,7 +47,7 @@ func AssertClaimableBalanceID(t TB, result Value, wantID Value, opts ...Option) 
 	}
 
 	t.Errorf("%s: claimable balance id does not match\n%s",
-		assertion, indent(highlightHexDiff(hex.EncodeToString(want[:]), hex.EncodeToString(got[:]))))
+		name, indent(highlightHexDiff(hex.EncodeToString(want[:]), hex.EncodeToString(got[:]))))
 	return false
 }
 

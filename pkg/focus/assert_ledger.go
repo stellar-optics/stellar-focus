@@ -26,15 +26,16 @@ import (
 func AssertLedgerCloseMetaProtocol(t TB, meta Value, wantProtocol uint32, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertLedgerCloseMetaProtocol"
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
-	lcm, ok := ledgerCloseMetaFrom(t, assertion, meta)
+	lcm, ok := ledgerCloseMetaFrom(t, name, meta)
 	if !ok {
 		return false
 	}
 
 	var got uint32
-	if !guard(t, assertion, func() { got = lcm.ProtocolVersion() }) {
+	if !guard(t, name, func() { got = lcm.ProtocolVersion() }) {
 		return false
 	}
 	if got == wantProtocol {
@@ -42,7 +43,7 @@ func AssertLedgerCloseMetaProtocol(t TB, meta Value, wantProtocol uint32, opts .
 	}
 
 	t.Errorf("%s: ledger %d closed at protocol version %d, want %d",
-		assertion, ledgerSeqOf(lcm), got, wantProtocol)
+		name, ledgerSeqOf(lcm), got, wantProtocol)
 	return false
 }
 
@@ -53,21 +54,22 @@ func AssertLedgerCloseMetaProtocol(t TB, meta Value, wantProtocol uint32, opts .
 func AssertLedgerCloseTime(t TB, meta Value, minUnix, maxUnix int64, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertLedgerCloseTime"
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
 	if minUnix > maxUnix {
 		t.Errorf("%s: minUnix %d is after maxUnix %d; the bounds are reversed",
-			assertion, minUnix, maxUnix)
+			name, minUnix, maxUnix)
 		return false
 	}
 
-	lcm, ok := ledgerCloseMetaFrom(t, assertion, meta)
+	lcm, ok := ledgerCloseMetaFrom(t, name, meta)
 	if !ok {
 		return false
 	}
 
 	var got int64
-	if !guard(t, assertion, func() { got = lcm.LedgerCloseTime() }) {
+	if !guard(t, name, func() { got = lcm.LedgerCloseTime() }) {
 		return false
 	}
 	if got >= minUnix && got <= maxUnix {
@@ -75,7 +77,7 @@ func AssertLedgerCloseTime(t TB, meta Value, minUnix, maxUnix int64, opts ...Opt
 	}
 
 	t.Errorf("%s: ledger %d closed at %s (unix %d), want between %s and %s (unix %d..%d)",
-		assertion, ledgerSeqOf(lcm),
+		name, ledgerSeqOf(lcm),
 		formatUnix(got), got,
 		formatUnix(minUnix), formatUnix(maxUnix), minUnix, maxUnix)
 	return false

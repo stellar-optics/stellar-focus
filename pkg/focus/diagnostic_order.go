@@ -569,7 +569,8 @@ func describeCloseTime(t time.Time) string {
 func AssertContractLogMessage(t TB, metaInput Value, pattern string, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertContractLogMessage"
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
 	var (
 		re       *regexp.Regexp
@@ -580,7 +581,7 @@ func AssertContractLogMessage(t TB, metaInput Value, pattern string, opts ...Opt
 		isRegex = true
 		re, regexErr = regexp.Compile(pattern[1 : len(pattern)-1])
 		if regexErr != nil {
-			t.Errorf("%s: invalid regular expression %s: %v", assertion, pattern, regexErr)
+			t.Errorf("%s: invalid regular expression %s: %v", name, pattern, regexErr)
 			return false
 		}
 	}
@@ -592,7 +593,7 @@ func AssertContractLogMessage(t TB, metaInput Value, pattern string, opts ...Opt
 		return strings.Contains(s, pattern)
 	}
 
-	events, _, ok := diagnosticStream(t, assertion, metaInput)
+	events, _, ok := diagnosticStream(t, name, metaInput)
 	if !ok {
 		return false
 	}
@@ -624,7 +625,7 @@ func AssertContractLogMessage(t TB, metaInput Value, pattern string, opts ...Opt
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s: no diagnostic log message matched %q\n\n", assertion, pattern)
+	fmt.Fprintf(&b, "%s: no diagnostic log message matched %q\n\n", name, pattern)
 	if len(events) == 0 {
 		b.WriteString("  the transaction emitted no diagnostic events")
 	} else {

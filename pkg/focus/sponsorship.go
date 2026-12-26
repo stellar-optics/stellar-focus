@@ -272,10 +272,11 @@ func describeEntryChanges(changes []ledgerChange, keyID string) string {
 func AssertSponsorshipTransition(t TB, metaInput Value, targetKey string, wantPrevSponsor, wantNewSponsor string, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertSponsorshipTransition"
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
-	key, hasKey := resolveLedgerKey(t, assertion, targetKey)
-	changes, ok := ledgerChanges(t, assertion, metaInput)
+	key, hasKey := resolveLedgerKey(t, name, targetKey)
+	changes, ok := ledgerChanges(t, name, metaInput)
 	if !ok {
 		return false
 	}
@@ -285,7 +286,7 @@ func AssertSponsorshipTransition(t TB, metaInput Value, targetKey string, wantPr
 		if s == "" || strings.EqualFold(s, "none") {
 			return "", true
 		}
-		addr, ok := resolveAccount(t, assertion, "sponsor", s)
+		addr, ok := resolveAccount(t, name, "sponsor", s)
 		return addr, ok
 	}
 
@@ -310,7 +311,7 @@ func AssertSponsorshipTransition(t TB, metaInput Value, targetKey string, wantPr
 		keyID = targetKey
 	}
 
-	if !guard(t, assertion, func() {
+	if !guard(t, name, func() {
 		for _, c := range changes {
 			matches := (hasKey && c.keyID == key.keyID) || c.keyID == targetKey || c.account == targetKey
 			if !matches {
@@ -345,7 +346,7 @@ func AssertSponsorshipTransition(t TB, metaInput Value, targetKey string, wantPr
 			label = key.label
 		}
 		t.Errorf("%s: the transaction made no ledger change to %s\n\n%s",
-			assertion, label, indent(describeChanges(changes)))
+			name, label, indent(describeChanges(changes)))
 		return false
 	}
 
@@ -377,7 +378,7 @@ func AssertSponsorshipTransition(t TB, metaInput Value, targetKey string, wantPr
 	t.Errorf("%s: sponsorship transition for %s does not match\n\n"+
 		"  got:  prev %s, new %s (%s)\n"+
 		"  want: prev %s, new %s\n\n%s",
-		assertion, label,
+		name, label,
 		sponsorLabel(actualPrev), sponsorLabel(actualNew), describeSponsorshipTransition(before, after),
 		sponsorLabel(expectedPrev), sponsorLabel(expectedNew),
 		indent(describeEntryChanges(changes, keyID)))
@@ -396,22 +397,23 @@ func AssertRevokeSponsorship(
 	if !decoded {
 		return false
 	}
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
 	if operation.Body.Type != xdr.OperationTypeRevokeSponsorship || operation.Body.RevokeSponsorshipOp == nil {
 		t.Errorf("%s: expected sponsorship type %s, got operation %s (sponsorship type unavailable)",
-			assertion, revokeSponsorshipTypeName(wantType), operationTypeName(operation.Body.Type))
+			name, revokeSponsorshipTypeName(wantType), operationTypeName(operation.Body.Type))
 		return false
 	}
 	actual := *operation.Body.RevokeSponsorshipOp
 	if actual.Type != wantType {
 		t.Errorf("%s: sponsorship type is %s, want %s",
-			assertion, revokeSponsorshipTypeName(actual.Type), revokeSponsorshipTypeName(wantType))
+			name, revokeSponsorshipTypeName(actual.Type), revokeSponsorshipTypeName(wantType))
 		return false
 	}
 	if matcher != nil && !matcher(actual) {
 		t.Errorf("%s: revocation target did not match; expected sponsorship type %s, got %s",
-			assertion, revokeSponsorshipTypeName(wantType), revokeSponsorshipTypeName(actual.Type))
+			name, revokeSponsorshipTypeName(wantType), revokeSponsorshipTypeName(actual.Type))
 		return false
 	}
 	return true
