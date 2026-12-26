@@ -177,12 +177,9 @@ func analyzeFixtureFile(path string, size int64, report *StatsReport) {
 	report.TotalBytes += size
 	report.Formats[fmtType]++
 
-	if fixture.Captured != nil && fixture.Captured.Ledger > 0 {
-		if fixture.Captured.Ledger >= 47123000 {
-			report.ProtocolVersions["Protocol 21"]++
-		} else {
-			report.ProtocolVersions["Protocol 20"]++
-		}
+	protocolLabel := "unknown"
+	if fixture.Captured != nil && fixture.Captured.Protocol > 0 {
+		protocolLabel = fmt.Sprintf("Protocol %d", fixture.Captured.Protocol)
 	}
 
 	if fixture.Type == "TransactionEnvelope" && fixture.XDR != "" {
@@ -214,9 +211,7 @@ func analyzeFixtureFile(path string, size int64, report *StatsReport) {
 				name := opStatsTypeName(op.Body.Type)
 				report.Operations[name]++
 			}
-			if hasSoroban && fixture.Captured == nil {
-				report.ProtocolVersions["Protocol 20"]++
-			}
+			_ = hasSoroban
 		}
 	} else if fixture.Type == "LedgerCloseMeta" && fixture.XDR != "" {
 		var lcm xdr.LedgerCloseMeta
@@ -237,10 +232,11 @@ func analyzeFixtureFile(path string, size int64, report *StatsReport) {
 				}
 			}
 			if version > 0 {
-				report.ProtocolVersions[fmt.Sprintf("Protocol %d", version)]++
+				protocolLabel = fmt.Sprintf("Protocol %d", version)
 			}
 		}
 	}
+	report.ProtocolVersions[protocolLabel]++
 }
 
 func opStatsTypeName(t xdr.OperationType) string {

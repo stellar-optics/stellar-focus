@@ -6,9 +6,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // operationWithSource builds a payment operation that names a source account
@@ -95,7 +95,7 @@ func TestAssertOperationSourceAccountPass(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertOperationSourceAccount(tb, tc.envelope, tc.opIndex, tc.want) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -179,7 +179,7 @@ func TestAssertOperationSourceAccountFail(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if tc.call(tb) {
 				t.Fatal("assertion passed, want a failure")
 			}
@@ -233,7 +233,7 @@ func TestAssertSignatureHintsPass(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertSignatureHints(tb, tc.envelope, tc.hints...) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -304,7 +304,7 @@ func TestAssertSignatureHintsFail(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if tc.call(tb) {
 				t.Fatal("assertion passed, want a failure")
 			}
@@ -355,7 +355,7 @@ func TestAssertSignedByPass(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertSignedBy(tb, tc.envelope, tc.keys...) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -413,7 +413,7 @@ func TestAssertSignedByFail(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if tc.call(tb) {
 				t.Fatal("assertion passed, want a failure")
 			}
@@ -437,7 +437,7 @@ func TestFieldAssertionsRequireFatalf(t *testing.T) {
 
 	envelope := envelopeValue(t, operationWithSource(t))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.OperationSourceAccount(tb, envelope, 0, testIssuer)
 	if len(tb.Fatals) != 1 || len(tb.Errors) != 0 {
 		t.Fatalf("require reported through Errorf; want one Fatalf (errors=%d fatals=%d)",
@@ -487,7 +487,7 @@ func TestFieldAssertionsReadThroughAFeeBump(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !tc.call(tb) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -497,7 +497,7 @@ func TestFieldAssertionsReadThroughAFeeBump(t *testing.T) {
 	t.Run("the fee payer is not the source account", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSourceAccount(tb, feeBump, testDest) {
 			t.Error("the fee payer's account was read as the source account")
 		}
@@ -512,7 +512,7 @@ func TestInnerEnvelopeReturnsTheInnerTransaction(t *testing.T) {
 	inner := envelopeValue(t, paymentOp(t, 100))
 	feeBump := feeBumpEnvelopeValue(t, inner, nil, nil)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	got, ok := focus.InnerEnvelope(tb, feeBump)
 	if !ok {
 		t.Fatalf("InnerEnvelope failed:\n%s", tb.Output())
@@ -532,7 +532,7 @@ func TestInnerEnvelopeReturnsTheInnerTransaction(t *testing.T) {
 	}
 
 	// And it can be handed to another assertion.
-	if !focus.AssertOperationTypes(faketb.New(), got, "payment") {
+	if !focus.AssertOperationTypes(focustest.New(), got, "payment") {
 		t.Error("the inner transaction cannot be asserted on")
 	}
 }
@@ -542,7 +542,7 @@ func TestInnerEnvelopeReturnsTheInnerTransaction(t *testing.T) {
 func TestInnerEnvelopeRejectsAPlainEnvelope(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if _, ok := focus.InnerEnvelope(tb, envelopeValue(t, paymentOp(t, 100))); ok {
 		t.Fatal("InnerEnvelope accepted a transaction that is not fee-bumped")
 	}
@@ -566,7 +566,7 @@ func TestAssertFeeBumpInnerRunsTheCheckOnTheInnerTransaction(t *testing.T) {
 	t.Run("the check sees the inner transaction", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		ok := focus.AssertFeeBumpInner(tb, feeBump, func(inner focus.Value) bool {
 			return focus.AssertOperationTypes(tb, inner, "payment") &&
 				focus.AssertMemo(tb, inner, "text: hello")
@@ -582,7 +582,7 @@ func TestAssertFeeBumpInnerRunsTheCheckOnTheInnerTransaction(t *testing.T) {
 	t.Run("a failing check is reported", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		ok := focus.AssertFeeBumpInner(tb, feeBump, func(inner focus.Value) bool {
 			return focus.AssertOperationTypes(tb, inner, "change_trust")
 		})
@@ -597,7 +597,7 @@ func TestAssertFeeBumpInnerRunsTheCheckOnTheInnerTransaction(t *testing.T) {
 	t.Run("a transaction with no inner transaction", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		ok := focus.AssertFeeBumpInner(tb, envelopeValue(t, paymentOp(t, 100)), func(focus.Value) bool {
 			t.Error("the check ran although there is no inner transaction")
 			return true
@@ -610,7 +610,7 @@ func TestAssertFeeBumpInnerRunsTheCheckOnTheInnerTransaction(t *testing.T) {
 	t.Run("no check at all", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertFeeBumpInner(tb, feeBump, nil) {
 			t.Error("the assertion passed although no check was given")
 		}
@@ -627,7 +627,7 @@ func TestAssertFeeBumpInnerRequireMirror(t *testing.T) {
 
 	feeBump := feeBumpWithMemo(t, "hello")
 
-	tb := faketb.New()
+	tb := focustest.New()
 	require.FeeBumpInner(tb, feeBump, func(inner focus.Value) bool {
 		return focus.AssertOperationTypes(tb, inner, "change_trust")
 	})

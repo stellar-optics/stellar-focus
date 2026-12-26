@@ -204,10 +204,46 @@ func parseFilter(pattern string) (*fixtureFilter, error) {
 	if key, value, ok := strings.Cut(pattern, ":"); ok && fixtureTags[strings.ToLower(key)] {
 		return &fixtureFilter{key: strings.ToLower(key), value: value, isTag: true}, nil
 	}
-	if _, err := path.Match(pattern, "x"); err != nil {
+	normalized := normalizeGlobPattern(pattern)
+	if err := validateGlobPattern(normalized); err != nil {
 		return nil, fmt.Errorf("--filter %q is not a valid pattern: %w", pattern, err)
 	}
-	return &fixtureFilter{pattern: pattern}, nil
+	return &fixtureFilter{pattern: normalized}, nil
+}
+
+// normalizeGlobPattern turns a user-supplied pattern into the slash-separated
+// form the matcher works in.
+//
+// A Windows user writes a path with backslashes, and a pattern that kept them
+// would never match a slash-separated candidate. Replacing them is what makes
+// --filter 'testdata\soroban\*.golden.json' mean the same thing on every
+// platform.
+func normalizeGlobPattern(pattern string) string {
+	return strings.ReplaceAll(pattern, "\\", "/")
+}
+
+// normalizeGlobPath turns a candidate path into the same slash-separated
+// form.
+//
+// filepath.ToSlash only rewrites the host's separator, so on Linux a path
+// captured on Windows would keep its backslashes. Replacing them explicitly
+// makes the matcher see the same path everywhere.
+func normalizeGlobPath(candidate string) string {
+	return strings.ReplaceAll(filepath.ToSlash(candidate), "\\", "/")
+}
+
+// validateGlobPattern reports whether a slash-separated pattern is valid.
+//
+// A pattern holding "**" goes through the same compiler the collection
+// matcher uses, so a malformed character class is rejected here rather than
+// silently matching nothing later.
+func validateGlobPattern(pattern string) error {
+	if strings.Contains(pattern, "**") {
+		_, err := globMatcher(pattern)
+		return err
+	}
+	_, err := path.Match(pattern, "x")
+	return err
 }
 
 // matches reports whether a fixture passes the filter.
@@ -218,7 +254,8 @@ func (f *fixtureFilter) matches(fixturePath string, fixture *golden.Fixture) boo
 	if f.isTag {
 		return f.matchesTag(fixture)
 	}
-	return matchGlob(f.pattern, filepath.Base(fixturePath)) || matchGlob(f.pattern, fixturePath)
+	candidate := normalizeGlobPath(fixturePath)
+	return matchGlob(f.pattern, path.Base(candidate)) || matchGlob(f.pattern, candidate)
 }
 
 // matchesTag reports whether a fixture's metadata matches the selector.
@@ -256,12 +293,21 @@ func (f *fixtureFilter) matchesTag(fixture *golden.Fixture) bool {
 	return got != "" && strings.EqualFold(got, f.value)
 }
 
-// matchGlob matches a name against a glob pattern.
+// matchGlob matches a slash-separated name against a glob pattern.
 //
 // The pattern is matched against the file's base name and against the path
 // as it was given, so both "envelope*" and "testdata/*" do what they look
 // like they do.
+//
+// A pattern holding "**" is compiled the same way the collection matcher
+// compiles one, so "**" reaches across directories in --filter exactly as it
+// does in a path argument. Without "**", path.Match is used and "*" stops at
+// a separator, which is the behaviour a shell glob has.
 func matchGlob(pattern, name string) bool {
+	if strings.Contains(pattern, "**") {
+		matcher, err := globMatcher(pattern)
+		return err == nil && matcher(name)
+	}
 	matched, err := path.Match(pattern, name)
 	return err == nil && matched
 }
@@ -270,7 +316,7 @@ func matchGlob(pattern, name string) bool {
 //
 // The reason is reported rather than assumed, so a narrowed run says what it
 // left out and on what grounds.
-func excludedBy(filter *fixtureFilter, since time.Time, fixturePath string, f *golden.Fixture) (string, bool) {
+func excludedBy(filter *fixtureFilter, since time.Time, changed changedSinceSet, fixturePath string, f *golden.Fixture) (string, bool) {
 	if !since.IsZero() {
 		at, ok := capturedAt(f)
 		if !ok {
@@ -283,6 +329,9 @@ func excludedBy(filter *fixtureFilter, since time.Time, fixturePath string, f *g
 	}
 	if filter != nil && !filter.matches(fixturePath, f) {
 		return "excluded by --filter " + filter.pattern, true
+	}
+	if changed != nil && !changed.contains(fixturePath) {
+		return "not changed since the --changed-since ref", true
 	}
 	return "", false
 }

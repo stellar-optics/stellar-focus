@@ -22,26 +22,48 @@ it that way.
 
 ## Running the checks CI runs
 
+The `Makefile` is the single list of checks CI runs. `make help` lists every
+target; `make ci` runs the full set locally:
+
 ```sh
-gofmt -l .                  # must print nothing
-go vet ./...
-go test -race ./...
-golangci-lint run ./...
+make ci
 ```
 
-Install the linter if you need it:
+That runs `tidy-check`, `fmt-check`, `build`, `vet`, `lint`, `test`, `cover`,
+`fuzz`, `smoke` and `examples`, in order. Individual targets are available when
+you want a faster loop:
 
 ```sh
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+make test            # go test -race ./...
+make test-verbose    # same, with -v
+make cover           # race tests with coverage; writes coverage.out
+make fuzz            # fuzz both golden-parser targets (FUZZTIME=30s)
+make fmt-check       # gofmt -l . must print nothing
+make smoke           # library smoke test from scripts/smoke.sh
+make examples        # npm ci and tsc --noEmit in examples/
+make lint            # golangci-lint run
 ```
 
-For coverage:
+Install the linter if you need it (the version CI pins is in the Makefile):
 
 ```sh
-go test -race -covermode=atomic -coverprofile=coverage.out \
-  -coverpkg=./pkg/...,./internal/cli ./...
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+```
+
+Fuzzing with `-fuzztime` needs Go 1.27.4 or newer because of
+`go.dev/issue/75804`; `make fuzz` warns when an older toolchain is in use.
+
+For an HTML coverage report after `make cover`:
+
+```sh
 go tool cover -html=coverage.out
 ```
+
+## Adding a test that depends on a new fixture size, dependency or workflow
+
+`examples/` is covered by Dependabot (`npm`, weekly, grouped minor/patch
+updates). `@stellar/stellar-sdk` major upgrades are ignored automatically
+because they need code changes; track those separately.
 
 ## The two rules that matter most
 
@@ -51,11 +73,11 @@ A general-purpose assertion library already compares values correctly. The
 only reason anyone adopts this one is that its output understands XDR.
 
 So: **a change to a failure message needs a test asserting on the new text.**
-Not that the assertion failed — what it *said*. `internal/faketb` records
+Not that the assertion failed — what it *said*. `pkg/focustest` records
 messages instead of failing, which is what makes this testable:
 
 ```go
-tb := faketb.New()
+tb := focustest.New()
 focus.AssertEnvelopeEqual(tb, want, got)
 
 msg, err := tb.Message()
@@ -199,7 +221,8 @@ Before opening one:
 - [ ] `gofmt -l .` prints nothing
 - [ ] New behaviour has tests, and no test touches the network
 - [ ] A changed failure message has a test asserting on its text
-- [ ] Public API changes carry doc comments
+- [ ] Public API changes carry doc comments, and removals are listed in
+      `CHANGELOG.md`
 - [ ] Commits follow Conventional Commits
 
 ### Assertion Contribution Checklist
@@ -212,7 +235,7 @@ When adding or modifying assertions in `pkg/focus`:
 - [ ] Failure messages follow library standards (clean diffs, shortened addresses, clear expected vs actual)
 - [ ] Matching fatal mirror is implemented in `pkg/focus/require/require.go`
 - [ ] Parity audit passes: `go test -v ./pkg/focus/require/ -run TestAudit`
-- [ ] Unit tests cover positive matches, failure messages (using `internal/faketb`), and edge cases
+- [ ] Unit tests cover positive matches, failure messages (using `pkg/focustest`), and edge cases
 - [ ] See [docs/authoring_assertions.md](docs/authoring_assertions.md) for full guide and examples
 
 Include the linked issue, what changed and why, and **evidence it works** —

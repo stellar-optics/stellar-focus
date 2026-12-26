@@ -217,6 +217,62 @@ func TestGenerateTestProducesAValidReplay(t *testing.T) {
 	}
 }
 
+func TestGenerateTestSanitisesDescriptionInComment(t *testing.T) {
+	t.Parallel()
+
+	malicious := "a payment\nfunc init() { panic(\"injected\") }\n//"
+	fixture, err := golden.Build(envelopeXDR(t), "TransactionEnvelope", malicious, nil)
+	if err != nil {
+		t.Fatalf("golden.Build: %v", err)
+	}
+
+	src, err := capture.GenerateTest("failed_payment", fixture, capture.CodegenOptions{
+		FixturePath: "testdata/failed_payment.golden.json",
+	})
+	if err != nil {
+		t.Fatalf("GenerateTest: %v", err)
+	}
+	parseGenerated(t, src)
+
+	out := string(src)
+	const wantLine = `// Replay of the TransactionEnvelope captured as "failed_payment": a payment func init() { panic("injected") } //.`
+	if !strings.Contains(out, wantLine) {
+		t.Errorf("description was not collapsed onto a single comment line, got:\n%s", out)
+	}
+	if strings.Contains(out, "\nfunc init() { panic(\"injected\") }\n") {
+		t.Errorf("fixture description broke out of the comment and became compiled source:\n%s", out)
+	}
+}
+
+func FuzzGenerateTestDescription(f *testing.F) {
+	for _, seed := range []string{
+		"",
+		"ordinary description",
+		"line one\nline two",
+		"carriage\rreturn",
+		"null\x00byte and \x01control chars",
+		"trailing comment close */\n// new comment",
+	} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, description string) {
+		fixture, err := golden.Build(envelopeXDR(t), "TransactionEnvelope", description, nil)
+		if err != nil {
+			t.Skip()
+		}
+		src, err := capture.GenerateTest("fuzzed", fixture, capture.CodegenOptions{
+			FixturePath: "testdata/fuzzed.golden.json",
+		})
+		if err != nil {
+			t.Fatalf("GenerateTest: %v", err)
+		}
+		if _, err := parser.ParseFile(token.NewFileSet(), "generated.go", src, parser.AllErrors); err != nil {
+			t.Fatalf("generated source does not parse for description %q: %v\n%s", description, err, src)
+		}
+	})
+}
+
 func TestGenerateTestIsDeterministic(t *testing.T) {
 	t.Parallel()
 

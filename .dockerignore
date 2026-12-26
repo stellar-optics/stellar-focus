@@ -1,0 +1,10 @@
+.git
+.github
+focus
+dist
+coverage.out
+coverage.html
+.focus
+node_modules
+examples/node_modules
+*.log

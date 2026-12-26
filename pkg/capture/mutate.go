@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"strings"
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 )
@@ -272,6 +273,73 @@ type Mutation struct {
 // than a no-op: a mutator that quietly passes its input through would make a
 // resilience suite appear to exercise parsers it never reached.
 func Mutate(b64 string, seed uint64, steps int) (mutant string, mutations []Mutation, err error) {
+	return MutateWithStrategy(b64, seed, steps, StrategyMixed)
+}
+
+// MutationStrategy narrows which corruptions Mutate applies.
+type MutationStrategy string
+
+const (
+	// StrategyMixed lets the seed choose among bit flips, zeroed bytes,
+	// 0xFF bytes and truncation at every step. It is what Mutate does.
+	StrategyMixed MutationStrategy = "mixed"
+	// StrategyBitFlip inverts every bit of one byte per step.
+	StrategyBitFlip MutationStrategy = "bitflip"
+	// StrategyZero sets one byte per step to 0x00.
+	StrategyZero MutationStrategy = "zero"
+	// StrategyOnes sets one byte per step to 0xFF.
+	StrategyOnes MutationStrategy = "ones"
+	// StrategyTruncate cuts the payload short after a seeded byte.
+	StrategyTruncate MutationStrategy = "truncate"
+	// StrategyLength overwrites a 4-byte-aligned word with an oversized
+	// value, the shape of a corrupted XDR length prefix: a decoder that
+	// trusts it allocates or reads far past the end of the payload.
+	StrategyLength MutationStrategy = "length"
+	// StrategyDiscriminant replaces a 4-byte-aligned word with a different
+	// small value, the shape of a swapped union discriminant or enum: a
+	// decoder must reject the unknown arm or read the wrong one.
+	StrategyDiscriminant MutationStrategy = "discriminant"
+)
+
+// mutationStrategies lists every strategy, in the order help text shows them.
+var mutationStrategies = []MutationStrategy{
+	StrategyMixed, StrategyBitFlip, StrategyZero, StrategyOnes,
+	StrategyTruncate, StrategyLength, StrategyDiscriminant,
+}
+
+// MutationStrategies returns the strategies MutateWithStrategy accepts.
+func MutationStrategies() []MutationStrategy {
+	return append([]MutationStrategy(nil), mutationStrategies...)
+}
+
+// ParseMutationStrategy validates a strategy name.
+func ParseMutationStrategy(name string) (MutationStrategy, error) {
+	for _, s := range mutationStrategies {
+		if string(s) == name {
+			return s, nil
+		}
+	}
+	names := make([]string, len(mutationStrategies))
+	for i, s := range mutationStrategies {
+		names[i] = string(s)
+	}
+	return "", fmt.Errorf("unknown mutation strategy %q; use one of %s", name, strings.Join(names, ", "))
+}
+
+// MutateWithStrategy is Mutate restricted to one kind of corruption.
+//
+// The offset each step touches comes from the same seeded stream as Mutate,
+// so the same payload, seed, steps and strategy always give the same mutant
+// and the same report. StrategyMixed is exactly Mutate.
+func MutateWithStrategy(
+	b64 string,
+	seed uint64,
+	steps int,
+	strategy MutationStrategy,
+) (mutant string, mutations []Mutation, err error) {
+	if _, err := ParseMutationStrategy(string(strategy)); err != nil {
+		return "", nil, fmt.Errorf("mutating: %w", err)
+	}
 	data, err := base64.StdEncoding.DecodeString(b64)
 	if err != nil {
 		return "", nil, fmt.Errorf("mutating: input is not valid base64 XDR: %w", err)
@@ -286,8 +354,25 @@ func Mutate(b64 string, seed uint64, steps int) (mutant string, mutations []Muta
 		return base64.StdEncoding.EncodeToString(data), nil, nil
 	}
 
+	if (strategy == StrategyLength || strategy == StrategyDiscriminant) && len(data) < 4 {
+		return "", nil, fmt.Errorf("mutating: the %s strategy needs a payload of at least one 4-byte XDR word", strategy)
+	}
+
 	for step := 0; step < steps; step++ {
 		off, op := pick(data, seed, step)
+		switch strategy {
+		case StrategyBitFlip:
+			op = 0
+		case StrategyZero:
+			op = 1
+		case StrategyOnes:
+			op = 2
+		case StrategyTruncate:
+			op = 3
+		case StrategyLength, StrategyDiscriminant:
+			mutations = append(mutations, corruptWord(data, seed, step, strategy))
+			continue
+		}
 		mut := Mutation{Op: opName(op), Offset: off}
 		switch op {
 		case 0:
@@ -323,14 +408,7 @@ func Mutations(b64 string, seed uint64, steps int) ([]Mutation, error) {
 
 // pick chooses one corruption for one step from the seed stream.
 func pick(data []byte, seed uint64, step int) (int, int) {
-	h := sha256.New()
-	seedBytes := make([]byte, 8)
-	binary.BigEndian.PutUint64(seedBytes, seed)
-	stepBytes := make([]byte, 4)
-	binary.BigEndian.PutUint32(stepBytes, uint32(step))
-	_, _ = h.Write(seedBytes)
-	_, _ = h.Write(stepBytes)
-	sum := h.Sum(nil)
+	sum := stepHash(seed, step)
 
 	op := int(sum[0] % 4)
 	if len(data) < 2 {
@@ -355,4 +433,48 @@ func opName(op int) string {
 		return "truncate"
 	}
 	return "unknown"
+}
+
+// corruptWord overwrites one 4-byte-aligned XDR word in place: with an
+// oversized length for StrategyLength, or with a different small value for
+// StrategyDiscriminant. The word and the value both come from the seeded
+// stream, so the corruption is reproducible.
+func corruptWord(data []byte, seed uint64, step int, strategy MutationStrategy) Mutation {
+	sum := stepHash(seed, step)
+	words := len(data) / 4
+	off := int(binary.BigEndian.Uint32(sum[1:5])%uint32(words)) * 4
+	old := binary.BigEndian.Uint32(data[off : off+4])
+
+	var value uint32
+	if strategy == StrategyLength {
+		// High enough that no real payload has that many bytes left, and
+		// never the value already there.
+		value = 0x7FFF0000 | binary.BigEndian.Uint32(sum[5:9])&0xFFFF
+		if value == old {
+			value ^= 0x00010000
+		}
+	} else {
+		// A small value a union switch might plausibly hold, but not the
+		// one it held.
+		value = (old + 1 + uint32(sum[5]%15)) % 32
+		if value == old {
+			value = (value + 1) % 32
+		}
+	}
+	binary.BigEndian.PutUint32(data[off:off+4], value)
+	return Mutation{Op: string(strategy), Offset: off}
+}
+
+// stepHash is the seeded hash one mutation step draws from.
+func stepHash(seed uint64, step int) [32]byte {
+	h := sha256.New()
+	seedBytes := make([]byte, 8)
+	binary.BigEndian.PutUint64(seedBytes, seed)
+	stepBytes := make([]byte, 4)
+	binary.BigEndian.PutUint32(stepBytes, uint32(step))
+	_, _ = h.Write(seedBytes)
+	_, _ = h.Write(stepBytes)
+	var out [32]byte
+	copy(out[:], h.Sum(nil))
+	return out
 }

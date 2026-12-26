@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // buildResultWithFee returns a base64 TransactionResult charged the given fee,
@@ -58,7 +58,7 @@ func TestAssertConsumedFeeWithin(t *testing.T) {
 	t.Run("within the ceiling", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertConsumedFeeWithin(tb, failed, 40_000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -67,7 +67,7 @@ func TestAssertConsumedFeeWithin(t *testing.T) {
 	t.Run("exactly on the ceiling", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertConsumedFeeWithin(tb, failed, 35_438) {
 			t.Errorf("assertion failed on an exactly equal ceiling:\n%s", tb.Output())
 		}
@@ -76,7 +76,7 @@ func TestAssertConsumedFeeWithin(t *testing.T) {
 	t.Run("over the ceiling reports the overrun", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertConsumedFeeWithin(tb, failed, 30_000) {
 			t.Fatal("assertion passed when the fee was over the ceiling")
 		}
@@ -100,7 +100,7 @@ func TestAssertConsumedFeeWithin(t *testing.T) {
 	t.Run("bad result input", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertConsumedFeeWithin(tb, nil, 1) {
 			t.Fatal("assertion passed for a nil result")
 		}
@@ -119,7 +119,7 @@ func TestAssertRefundFeeEqual(t *testing.T) {
 	t.Run("matching refundable fee", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertRefundFeeEqual(tb, meta, 12_345) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -128,7 +128,7 @@ func TestAssertRefundFeeEqual(t *testing.T) {
 	t.Run("zero refundable fee", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertRefundFeeEqual(tb, buildSorobanMetaFees(t, 0, 0), 0) {
 			t.Errorf("assertion failed for a failed transaction:\n%s", tb.Output())
 		}
@@ -137,7 +137,7 @@ func TestAssertRefundFeeEqual(t *testing.T) {
 	t.Run("mismatch shows the whole breakdown", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertRefundFeeEqual(tb, meta, 10_000) {
 			t.Fatal("assertion passed with the wrong refundable fee")
 		}
@@ -198,7 +198,7 @@ func TestAssertRefundFeeEqualMetaProblems(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertRefundFeeEqual(tb, tc.meta, 1) {
 				t.Fatal("assertion passed when it should have failed")
 			}
@@ -254,7 +254,7 @@ func TestAssertFeeEvents(t *testing.T) {
 
 	t.Run("matches charge and refund with stages", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		ok := focus.AssertFeeEvents(tb, meta,
 			focus.FeeEvent{Stage: focus.FeeStageBeforeAllTxs, Account: testSource, Amount: 1_500_000},
 			focus.FeeEvent{Stage: focus.FeeStageAfterTx, Account: testSource, Amount: -450_000},
@@ -270,7 +270,7 @@ func TestAssertFeeEvents(t *testing.T) {
 			buildFeeEvent(t, focus.FeeStageBeforeAllTxs, 100),
 			buildFeeEvent(t, focus.FeeStageAfterAllTxs, -25),
 		)
-		tb := faketb.New()
+		tb := focustest.New()
 		ok := focus.AssertFeeEvents(tb, afterAll,
 			focus.FeeEvent{Stage: focus.FeeStageBeforeAllTxs, Amount: 100},
 			focus.FeeEvent{Stage: focus.FeeStageAfterAllTxs, Amount: -25},
@@ -282,7 +282,7 @@ func TestAssertFeeEvents(t *testing.T) {
 
 	t.Run("fails on stage mismatch and names stages", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		ok := focus.AssertFeeEvents(tb, meta,
 			focus.FeeEvent{Stage: focus.FeeStageBeforeAllTxs, Account: testSource, Amount: 1_500_000},
 			focus.FeeEvent{Stage: focus.FeeStageAfterAllTxs, Account: testSource, Amount: -450_000},
@@ -300,7 +300,7 @@ func TestAssertFeeEvents(t *testing.T) {
 
 	t.Run("fails on count mismatch", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertFeeEvents(tb, meta, focus.FeeEvent{Stage: focus.FeeStageBeforeAllTxs, Amount: 1_500_000}) {
 			t.Fatal("assertion passed with wrong count")
 		}
@@ -313,7 +313,7 @@ func TestAssertFeeEvents(t *testing.T) {
 	t.Run("fails clearly on V3 meta", func(t *testing.T) {
 		t.Parallel()
 		v3 := buildSorobanMetaFees(t, 12_345, 1_234)
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertFeeEvents(tb, v3, focus.FeeEvent{Stage: focus.FeeStageBeforeAllTxs, Amount: 100}) {
 			t.Fatal("assertion passed on V3 meta")
 		}
@@ -339,7 +339,7 @@ func TestAssertNetFeeCharged(t *testing.T) {
 
 	t.Run("matches TransactionResult.FeeCharged", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertNetFeeCharged(tb, meta, int64(txRes.FeeCharged)) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -347,7 +347,7 @@ func TestAssertNetFeeCharged(t *testing.T) {
 
 	t.Run("reports mismatch with fee event breakdown", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertNetFeeCharged(tb, meta, 1_500_000) {
 			t.Fatal("assertion passed with wrong net fee")
 		}
@@ -368,7 +368,7 @@ func TestAssertNetFeeCharged(t *testing.T) {
 	t.Run("fails clearly on V3 meta", func(t *testing.T) {
 		t.Parallel()
 		v3 := buildSorobanMetaFees(t, 12_345, 1_234)
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertNetFeeCharged(tb, v3, 12_345) {
 			t.Fatal("assertion passed on V3 meta")
 		}

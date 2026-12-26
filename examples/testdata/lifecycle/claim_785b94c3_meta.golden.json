@@ -1,0 +1,544 @@
+{
+  "format": "focus/v1",
+  "type": "TransactionMeta",
+  "description": "meta of transaction 785b94c379a6e1e9f2427709fc813afb38ff1d459c31564edbc187b72be92473",
+  "xdr": "AAAABAAAAAAAAAACAAAAAwBgZ1wAAAAAAAAAABrjxh0eUiToBUsfzT/TXSlnRU6Fy5qXxo/qKc5iBa5kAAAAF0h255wAYGdaAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAQBgZ1wAAAAAAAAAABrjxh0eUiToBUsfzT/TXSlnRU6Fy5qXxo/qKc5iBa5kAAAAF0h255wAYGdaAAAAAQAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAMAAAAAAGBnXAAAAABrJWazAAAAAAAAAAEAAAAAAAAABgAAAAMAYGdbAAAAAAAAAAD5proN89QDEi1cCIGHPGZ41HrTEibjCeIDdG/VxjHnzgAAABdCgQacAGBnWQAAAAEAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAgAAAAAAAAADAAAAAABgZ1sAAAAAayVmrgAAAAAAAAABAGBnXAAAAAAAAAAA+aa6DfPUAxItXAiBhzxmeNR60xIm4wniA3Rv1cYx584AAAAXQoEGnABgZ1kAAAABAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAwAAAAAAYGdbAAAAAGslZq4AAAAAAAAAAwBgZ1wAAAAAAAAAABrjxh0eUiToBUsfzT/TXSlnRU6Fy5qXxo/qKc5iBa5kAAAAF0h255wAYGdaAAAAAQAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAMAAAAAAGBnXAAAAABrJWazAAAAAAAAAAEAYGdcAAAAAAAAAAAa48YdHlIk6AVLH80/010pZ0VOhcual8aP6inOYgWuZAAAABdObMicAGBnWgAAAAEAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAADAAAAAABgZ1wAAAAAayVmswAAAAAAAAADAGBnWwAAAAQAAAAALVeubTZiKgX4PGMJ2HLDzh2nYXY/F4oAOI6BA0RFe3MAAAACAAAAAAAAAAAa48YdHlIk6AVLH80/010pZ0VOhcual8aP6inOYgWuZAAAAAAAAAAAAAAAAPmmug3z1AMSLVwIgYc8ZnjUetMSJuMJ4gN0b9XGMefOAAAAAwAAAAEAAAAEAAAAAGsmuCoAAAAAAAAAAAX14QAAAAAAAAAAAQAAAAEAAAAA+aa6DfPUAxItXAiBhzxmeNR60xIm4wniA3Rv1cYx584AAAAAAAAAAgAAAAQAAAAALVeubTZiKgX4PGMJ2HLDzh2nYXY/F4oAOI6BA0RFe3MAAAABAAAAAAAAAAHXkotywnA8z+r365/0701QSlWouXn8m0UOoshCtNHOYQAAAAEAAAAAAAAABAAAAA8AAAAIdHJhbnNmZXIAAAASAAAAAwAAAAAtV65tNmIqBfg8YwnYcsPOHadhdj8XigA4joEDREV7cwAAABIAAAAAAAAAABrjxh0eUiToBUsfzT/TXSlnRU6Fy5qXxo/qKc5iBa5kAAAADgAAAAZuYXRpdmUAAAAAAAoAAAAAAAAAAAAAAAAF9eEAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAB15KLcsJwPM/q9+uf9O9NUEpVqLl5/JtFDqLIQrTRzmEAAAABAAAAAAAAAAIAAAAPAAAAA2ZlZQAAAAASAAAAAAAAAAAa48YdHlIk6AVLH80/010pZ0VOhcual8aP6inOYgWuZAAAAAoAAAAAAAAAAAAAAAAAAABkAAAAAA==",
+  "captured": {
+    "network": "testnet",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "ledger": 6317916,
+    "txHash": "785b94c379a6e1e9f2427709fc813afb38ff1d459c31564edbc187b72be92473",
+    "at": "2026-12-18T17:01:32Z",
+    "endpoint": "https://soroban-testnet.stellar.org"
+  },
+  "decoded": {
+    "type": "TransactionMeta",
+    "value": {
+      "V": 4,
+      "V4": {
+        "Events": [
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "I128": {
+                      "Hi": 0,
+                      "Lo": 100
+                    },
+                    "Type": "ScValTypeScvI128"
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "fee",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Address": {
+                        "AccountId": "GANOHRQ5DZJCJ2AFJMP42P6TLUUWORKOQXFZVF6GR7VCTTTCAWXGJIRY",
+                        "Type": "ScAddressTypeScAddressTypeAccount"
+                      },
+                      "Type": "ScValTypeScvAddress"
+                    }
+                  ]
+                }
+              },
+              "ContractId": "d7928b72c2703ccfeaf7eb9ff4ef4d504a55a8b979fc9b450ea2c842b4d1ce61",
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeContract"
+            },
+            "Stage": "TransactionEventStageTransactionEventStageBeforeAllTxs"
+          }
+        ],
+        "Ext": {
+          "V": 0
+        },
+        "Operations": [
+          {
+            "Changes": [
+              {
+                "State": {
+                  "Data": {
+                    "Account": {
+                      "AccountId": "GD42NOQN6PKAGERNLQEIDBZ4MZ4NI6WTCITOGCPCAN2G7VOGGHT4464L",
+                      "Balance": 99899999900,
+                      "Ext": {
+                        "V": 1,
+                        "V1": {
+                          "Ext": {
+                            "V": 2,
+                            "V2": {
+                              "Ext": {
+                                "V": 3,
+                                "V3": {
+                                  "Ext": {
+                                    "V": 0
+                                  },
+                                  "SeqLedger": 6317915,
+                                  "SeqTime": 1797613230
+                                }
+                              },
+                              "NumSponsored": 0,
+                              "NumSponsoring": 2
+                            }
+                          },
+                          "Liabilities": {
+                            "Buying": 0,
+                            "Selling": 0
+                          }
+                        }
+                      },
+                      "Flags": 0,
+                      "HomeDomain": "",
+                      "NumSubEntries": 0,
+                      "SeqNum": 27135229713973249,
+                      "Thresholds": "01000000"
+                    },
+                    "Type": "LedgerEntryTypeAccount"
+                  },
+                  "Ext": {
+                    "V": 0
+                  },
+                  "LastModifiedLedgerSeq": 6317915
+                },
+                "Type": "LedgerEntryChangeTypeLedgerEntryState"
+              },
+              {
+                "Type": "LedgerEntryChangeTypeLedgerEntryUpdated",
+                "Updated": {
+                  "Data": {
+                    "Account": {
+                      "AccountId": "GD42NOQN6PKAGERNLQEIDBZ4MZ4NI6WTCITOGCPCAN2G7VOGGHT4464L",
+                      "Balance": 99899999900,
+                      "Ext": {
+                        "V": 1,
+                        "V1": {
+                          "Ext": {
+                            "V": 2,
+                            "V2": {
+                              "Ext": {
+                                "V": 3,
+                                "V3": {
+                                  "Ext": {
+                                    "V": 0
+                                  },
+                                  "SeqLedger": 6317915,
+                                  "SeqTime": 1797613230
+                                }
+                              },
+                              "NumSponsored": 0,
+                              "NumSponsoring": 0
+                            }
+                          },
+                          "Liabilities": {
+                            "Buying": 0,
+                            "Selling": 0
+                          }
+                        }
+                      },
+                      "Flags": 0,
+                      "HomeDomain": "",
+                      "NumSubEntries": 0,
+                      "SeqNum": 27135229713973249,
+                      "Thresholds": "01000000"
+                    },
+                    "Type": "LedgerEntryTypeAccount"
+                  },
+                  "Ext": {
+                    "V": 0
+                  },
+                  "LastModifiedLedgerSeq": 6317916
+                }
+              },
+              {
+                "State": {
+                  "Data": {
+                    "Account": {
+                      "AccountId": "GANOHRQ5DZJCJ2AFJMP42P6TLUUWORKOQXFZVF6GR7VCTTTCAWXGJIRY",
+                      "Balance": 99999999900,
+                      "Ext": {
+                        "V": 1,
+                        "V1": {
+                          "Ext": {
+                            "V": 2,
+                            "V2": {
+                              "Ext": {
+                                "V": 3,
+                                "V3": {
+                                  "Ext": {
+                                    "V": 0
+                                  },
+                                  "SeqLedger": 6317916,
+                                  "SeqTime": 1797613235
+                                }
+                              },
+                              "NumSponsored": 0,
+                              "NumSponsoring": 0
+                            }
+                          },
+                          "Liabilities": {
+                            "Buying": 0,
+                            "Selling": 0
+                          }
+                        }
+                      },
+                      "Flags": 0,
+                      "HomeDomain": "",
+                      "NumSubEntries": 0,
+                      "SeqNum": 27135234008940545,
+                      "Thresholds": "01000000"
+                    },
+                    "Type": "LedgerEntryTypeAccount"
+                  },
+                  "Ext": {
+                    "V": 0
+                  },
+                  "LastModifiedLedgerSeq": 6317916
+                },
+                "Type": "LedgerEntryChangeTypeLedgerEntryState"
+              },
+              {
+                "Type": "LedgerEntryChangeTypeLedgerEntryUpdated",
+                "Updated": {
+                  "Data": {
+                    "Account": {
+                      "AccountId": "GANOHRQ5DZJCJ2AFJMP42P6TLUUWORKOQXFZVF6GR7VCTTTCAWXGJIRY",
+                      "Balance": 100099999900,
+                      "Ext": {
+                        "V": 1,
+                        "V1": {
+                          "Ext": {
+                            "V": 2,
+                            "V2": {
+                              "Ext": {
+                                "V": 3,
+                                "V3": {
+                                  "Ext": {
+                                    "V": 0
+                                  },
+                                  "SeqLedger": 6317916,
+                                  "SeqTime": 1797613235
+                                }
+                              },
+                              "NumSponsored": 0,
+                              "NumSponsoring": 0
+                            }
+                          },
+                          "Liabilities": {
+                            "Buying": 0,
+                            "Selling": 0
+                          }
+                        }
+                      },
+                      "Flags": 0,
+                      "HomeDomain": "",
+                      "NumSubEntries": 0,
+                      "SeqNum": 27135234008940545,
+                      "Thresholds": "01000000"
+                    },
+                    "Type": "LedgerEntryTypeAccount"
+                  },
+                  "Ext": {
+                    "V": 0
+                  },
+                  "LastModifiedLedgerSeq": 6317916
+                }
+              },
+              {
+                "State": {
+                  "Data": {
+                    "ClaimableBalance": {
+                      "Amount": 100000000,
+                      "Asset": "native",
+                      "BalanceId": {
+                        "Type": "ClaimableBalanceIdTypeClaimableBalanceIdTypeV0",
+                        "V0": [
+                          45,
+                          87,
+                          174,
+                          109,
+                          54,
+                          98,
+                          42,
+                          5,
+                          248,
+                          60,
+                          99,
+                          9,
+                          216,
+                          114,
+                          195,
+                          206,
+                          29,
+                          167,
+                          97,
+                          118,
+                          63,
+                          23,
+                          138,
+                          0,
+                          56,
+                          142,
+                          129,
+                          3,
+                          68,
+                          69,
+                          123,
+                          115
+                        ]
+                      },
+                      "Claimants": [
+                        {
+                          "Type": "ClaimantTypeClaimantTypeV0",
+                          "V0": {
+                            "Destination": "GANOHRQ5DZJCJ2AFJMP42P6TLUUWORKOQXFZVF6GR7VCTTTCAWXGJIRY",
+                            "Predicate": {
+                              "Type": "ClaimPredicateTypeClaimPredicateUnconditional"
+                            }
+                          }
+                        },
+                        {
+                          "Type": "ClaimantTypeClaimantTypeV0",
+                          "V0": {
+                            "Destination": "GD42NOQN6PKAGERNLQEIDBZ4MZ4NI6WTCITOGCPCAN2G7VOGGHT4464L",
+                            "Predicate": {
+                              "NotPredicate": {
+                                "AbsBefore": 1797699626,
+                                "Type": "ClaimPredicateTypeClaimPredicateBeforeAbsoluteTime"
+                              },
+                              "Type": "ClaimPredicateTypeClaimPredicateNot"
+                            }
+                          }
+                        }
+                      ],
+                      "Ext": {
+                        "V": 0
+                      }
+                    },
+                    "Type": "LedgerEntryTypeClaimableBalance"
+                  },
+                  "Ext": {
+                    "V": 1,
+                    "V1": {
+                      "Ext": {
+                        "V": 0
+                      },
+                      "SponsoringId": "GD42NOQN6PKAGERNLQEIDBZ4MZ4NI6WTCITOGCPCAN2G7VOGGHT4464L"
+                    }
+                  },
+                  "LastModifiedLedgerSeq": 6317915
+                },
+                "Type": "LedgerEntryChangeTypeLedgerEntryState"
+              },
+              {
+                "Removed": {
+                  "ClaimableBalance": {
+                    "BalanceId": {
+                      "Type": "ClaimableBalanceIdTypeClaimableBalanceIdTypeV0",
+                      "V0": [
+                        45,
+                        87,
+                        174,
+                        109,
+                        54,
+                        98,
+                        42,
+                        5,
+                        248,
+                        60,
+                        99,
+                        9,
+                        216,
+                        114,
+                        195,
+                        206,
+                        29,
+                        167,
+                        97,
+                        118,
+                        63,
+                        23,
+                        138,
+                        0,
+                        56,
+                        142,
+                        129,
+                        3,
+                        68,
+                        69,
+                        123,
+                        115
+                      ]
+                    }
+                  },
+                  "Type": "LedgerEntryTypeClaimableBalance"
+                },
+                "Type": "LedgerEntryChangeTypeLedgerEntryRemoved"
+              }
+            ],
+            "Events": [
+              {
+                "Body": {
+                  "V": 0,
+                  "V0": {
+                    "Data": {
+                      "I128": {
+                        "Hi": 0,
+                        "Lo": 100000000
+                      },
+                      "Type": "ScValTypeScvI128"
+                    },
+                    "Topics": [
+                      {
+                        "Sym": "transfer",
+                        "Type": "ScValTypeScvSymbol"
+                      },
+                      {
+                        "Address": {
+                          "ClaimableBalanceId": {
+                            "Type": "ClaimableBalanceIdTypeClaimableBalanceIdTypeV0",
+                            "V0": [
+                              45,
+                              87,
+                              174,
+                              109,
+                              54,
+                              98,
+                              42,
+                              5,
+                              248,
+                              60,
+                              99,
+                              9,
+                              216,
+                              114,
+                              195,
+                              206,
+                              29,
+                              167,
+                              97,
+                              118,
+                              63,
+                              23,
+                              138,
+                              0,
+                              56,
+                              142,
+                              129,
+                              3,
+                              68,
+                              69,
+                              123,
+                              115
+                            ]
+                          },
+                          "Type": "ScAddressTypeScAddressTypeClaimableBalance"
+                        },
+                        "Type": "ScValTypeScvAddress"
+                      },
+                      {
+                        "Address": {
+                          "AccountId": "GANOHRQ5DZJCJ2AFJMP42P6TLUUWORKOQXFZVF6GR7VCTTTCAWXGJIRY",
+                          "Type": "ScAddressTypeScAddressTypeAccount"
+                        },
+                        "Type": "ScValTypeScvAddress"
+                      },
+                      {
+                        "Str": "native",
+                        "Type": "ScValTypeScvString"
+                      }
+                    ]
+                  }
+                },
+                "ContractId": "d7928b72c2703ccfeaf7eb9ff4ef4d504a55a8b979fc9b450ea2c842b4d1ce61",
+                "Ext": {
+                  "V": 0
+                },
+                "Type": "ContractEventTypeContract"
+              }
+            ],
+            "Ext": {
+              "V": 0
+            }
+          }
+        ],
+        "TxChangesBefore": [
+          {
+            "State": {
+              "Data": {
+                "Account": {
+                  "AccountId": "GANOHRQ5DZJCJ2AFJMP42P6TLUUWORKOQXFZVF6GR7VCTTTCAWXGJIRY",
+                  "Balance": 99999999900,
+                  "Ext": {
+                    "V": 0
+                  },
+                  "Flags": 0,
+                  "HomeDomain": "",
+                  "NumSubEntries": 0,
+                  "SeqNum": 27135234008940544,
+                  "Thresholds": "01000000"
+                },
+                "Type": "LedgerEntryTypeAccount"
+              },
+              "Ext": {
+                "V": 0
+              },
+              "LastModifiedLedgerSeq": 6317916
+            },
+            "Type": "LedgerEntryChangeTypeLedgerEntryState"
+          },
+          {
+            "Type": "LedgerEntryChangeTypeLedgerEntryUpdated",
+            "Updated": {
+              "Data": {
+                "Account": {
+                  "AccountId": "GANOHRQ5DZJCJ2AFJMP42P6TLUUWORKOQXFZVF6GR7VCTTTCAWXGJIRY",
+                  "Balance": 99999999900,
+                  "Ext": {
+                    "V": 1,
+                    "V1": {
+                      "Ext": {
+                        "V": 2,
+                        "V2": {
+                          "Ext": {
+                            "V": 3,
+                            "V3": {
+                              "Ext": {
+                                "V": 0
+                              },
+                              "SeqLedger": 6317916,
+                              "SeqTime": 1797613235
+                            }
+                          },
+                          "NumSponsored": 0,
+                          "NumSponsoring": 0
+                        }
+                      },
+                      "Liabilities": {
+                        "Buying": 0,
+                        "Selling": 0
+                      }
+                    }
+                  },
+                  "Flags": 0,
+                  "HomeDomain": "",
+                  "NumSubEntries": 0,
+                  "SeqNum": 27135234008940545,
+                  "Thresholds": "01000000"
+                },
+                "Type": "LedgerEntryTypeAccount"
+              },
+              "Ext": {
+                "V": 0
+              },
+              "LastModifiedLedgerSeq": 6317916
+            }
+          }
+        ]
+      }
+    }
+  }
+}

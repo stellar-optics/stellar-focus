@@ -25,6 +25,8 @@ var allowedDependencyPrefixes = []string{
 	// Pulled in by the SDK rather than chosen here.
 	"github.com/klauspost/compress",
 	"github.com/pkg/errors",
+	// Pulled in by lens, for its YAML rendering, rather than chosen here.
+	"gopkg.in/yaml.v3",
 }
 
 // TestLibraryStaysDependencyLight guards a promise made in the README: a

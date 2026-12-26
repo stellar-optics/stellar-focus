@@ -3,12 +3,13 @@ package golden_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -346,7 +347,7 @@ func TestAssertFindsCompressedTwin(t *testing.T) {
 				t.Fatalf("Save() error = %v", err)
 			}
 
-			tb := faketb.New()
+			tb := focustest.New()
 			g := golden.New(tb, golden.WithDir(dir))
 			if !g.Assert("env", env) {
 				t.Errorf("Assert() did not find the compressed fixture:\n%s", tb.Output())
@@ -375,7 +376,7 @@ func TestAssertFailureOnCompressedFixtureShowsDiff(t *testing.T) {
 				t.Fatalf("Save() error = %v", err)
 			}
 
-			tb := faketb.New()
+			tb := focustest.New()
 			g := golden.New(tb, golden.WithDir(dir))
 			if g.Assert("env", buildEnvelope(t, 200)) {
 				t.Fatal("Assert() passed against a stale compressed golden file")
@@ -386,6 +387,66 @@ func TestAssertFailureOnCompressedFixtureShowsDiff(t *testing.T) {
 				if !strings.Contains(out, want) {
 					t.Errorf("failure does not contain %q:\n%s", want, out)
 				}
+			}
+		})
+	}
+}
+
+// TestDecompressionBombFailsFast builds fixtures that expand far past a small
+// limit and checks they are refused with the typed error instead of being
+// read into memory, while one that fits still loads.
+func TestDecompressionBombFailsFast(t *testing.T) {
+	t.Setenv(golden.MaxFixtureBytesEnv, "65536")
+
+	for _, format := range compressionFormats {
+		t.Run(format.suffix, func(t *testing.T) {
+			dir := t.TempDir()
+
+			bomb := filepath.Join(dir, "bomb.golden.json"+format.suffix)
+			if err := golden.WriteFile(bomb, bytes.Repeat([]byte{' '}, 8<<20)); err != nil {
+				t.Fatalf("WriteFile() error = %v", err)
+			}
+			if info, err := os.Stat(bomb); err != nil || info.Size() > 64<<10 {
+				t.Fatalf("the bomb should be small on disk: %v, %v", info, err)
+			}
+
+			_, err := golden.ReadFile(bomb)
+			if !errors.Is(err, golden.ErrFixtureTooLarge) {
+				t.Fatalf("ReadFile() error = %v, want ErrFixtureTooLarge", err)
+			}
+			var tooLarge *golden.FixtureTooLargeError
+			if !errors.As(err, &tooLarge) || tooLarge.Limit != 65536 || tooLarge.Path != bomb {
+				t.Errorf("error = %#v, want the path and the 65536-byte limit", err)
+			}
+			if !strings.Contains(err.Error(), golden.MaxFixtureBytesEnv) {
+				t.Errorf("message %q should say how to raise the limit", err)
+			}
+
+			fits := filepath.Join(dir, "fits.golden.json"+format.suffix)
+			content := bytes.Repeat([]byte{'a'}, 65536)
+			if err := golden.WriteFile(fits, content); err != nil {
+				t.Fatalf("WriteFile() error = %v", err)
+			}
+			got, err := golden.ReadFile(fits)
+			if err != nil || len(got) != len(content) {
+				t.Errorf("a fixture of exactly the limit: %d bytes, %v", len(got), err)
+			}
+		})
+	}
+}
+
+// TestDecompressionLimitIgnoresABadOverride keeps a typo in the environment
+// from turning the bound off.
+func TestDecompressionLimitIgnoresABadOverride(t *testing.T) {
+	for _, value := range []string{"", "lots", "-5", "0"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv(golden.MaxFixtureBytesEnv, value)
+			path := filepath.Join(t.TempDir(), "small.golden.json.gz")
+			if err := golden.WriteFile(path, []byte("{}")); err != nil {
+				t.Fatalf("WriteFile() error = %v", err)
+			}
+			if _, err := golden.ReadFile(path); err != nil {
+				t.Errorf("ReadFile() under %q: %v, want the default limit to apply", value, err)
 			}
 		})
 	}

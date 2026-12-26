@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // TestFailureMessageSideBySide checks the shape of the improved diff: every
@@ -19,7 +19,7 @@ func TestFailureMessageSideBySide(t *testing.T) {
 	want := buildEnvelope(t, paymentOp(t, 100_0000000))
 	got := buildEnvelope(t, paymentOp(t, 200_0000000))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEnvelopeEqual(tb, want, got) {
 		t.Fatal("assertion returned true for differing envelopes")
 	}
@@ -55,7 +55,7 @@ func TestFailureMessageDiffContext(t *testing.T) {
 	want := buildEnvelope(t, paymentOp(t, 100_0000000))
 	got := buildEnvelope(t, paymentOp(t, 200_0000000))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	focus.AssertEnvelopeEqual(tb, want, got, focus.WithDiffContext(1))
 	msg, err := tb.Message()
 	if err != nil {
@@ -68,7 +68,7 @@ func TestFailureMessageDiffContext(t *testing.T) {
 		t.Errorf("preceding context appears after the changed field:\n%s", msg)
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	focus.AssertEnvelopeEqual(tb, want, got, focus.WithDiffContext(0))
 	msg, err = tb.Message()
 	if err != nil {
@@ -80,7 +80,7 @@ func TestFailureMessageDiffContext(t *testing.T) {
 
 	want = buildEnvelope(t, paymentOp(t, 100_0000000))
 	got = buildEnvelope(t, creditPaymentOp(t, 100_0000000))
-	tb = faketb.New()
+	tb = focustest.New()
 	focus.AssertEnvelopeEqual(tb, want, got, focus.WithDiffContext(1))
 	msg, err = tb.Message()
 	if err != nil {
@@ -125,7 +125,7 @@ func TestFailureMessageAddedAndRemoved(t *testing.T) {
 		want := mustMarshal(t, envelopeWithMemo(t, xdr.Memo{Type: xdr.MemoTypeMemoNone}))
 		got := mustMarshal(t, envelopeWithMemo(t, textMemo("hi")))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEnvelopeEqual(tb, want, got) {
 			t.Fatal("assertion returned true for envelopes that differ by a memo")
 		}
@@ -145,7 +145,7 @@ func TestFailureMessageAddedAndRemoved(t *testing.T) {
 		want := mustMarshal(t, envelopeWithMemo(t, textMemo("hi")))
 		got := mustMarshal(t, envelopeWithMemo(t, xdr.Memo{Type: xdr.MemoTypeMemoNone}))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEnvelopeEqual(tb, want, got) {
 			t.Fatal("assertion returned true for envelopes that differ by a memo")
 		}
@@ -168,14 +168,14 @@ func TestFailureMessageColorized(t *testing.T) {
 	want := buildEnvelope(t, paymentOp(t, 100_0000000))
 	got := buildEnvelope(t, paymentOp(t, 200_0000000))
 
-	plainTB := faketb.New()
+	plainTB := focustest.New()
 	focus.AssertEnvelopeEqual(plainTB, want, got)
 	plain, err := plainTB.Message()
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
 
-	coloredTB := faketb.New()
+	coloredTB := focustest.New()
 	focus.AssertEnvelopeEqual(coloredTB, want, got, focus.WithColor("always"))
 	colored, err := coloredTB.Message()
 	if err != nil {
@@ -210,7 +210,7 @@ func TestFailureMessageStaysReadable(t *testing.T) {
 		paymentOp(t, 40), paymentOp(t, 50), paymentOp(t, 60),
 	)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEnvelopeEqual(tb, want, got, focus.WithMaxChanges(3)) {
 		t.Fatal("assertion returned true for differing envelopes")
 	}
@@ -237,7 +237,7 @@ func TestFailureMessageLabel(t *testing.T) {
 	want := buildEnvelope(t, paymentOp(t, 100_0000000))
 	got := buildEnvelope(t, paymentOp(t, 200_0000000))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEnvelopeEqual(tb, want, got, focus.WithLabel("step 3: fee refund")) {
 		t.Fatal("assertion returned true for differing envelopes")
 	}
@@ -250,7 +250,7 @@ func TestFailureMessageLabel(t *testing.T) {
 	}
 
 	// An empty label is the same as not setting one.
-	tb = faketb.New()
+	tb = focustest.New()
 	focus.AssertEnvelopeEqual(tb, want, got, focus.WithLabel(""))
 	unlabeled, err := tb.Message()
 	if err != nil {
@@ -262,7 +262,7 @@ func TestFailureMessageLabel(t *testing.T) {
 	}
 
 	// The scalar failure helpers carry the label too.
-	tb = faketb.New()
+	tb = focustest.New()
 	focus.AssertSequence(tb, want, 999, focus.WithLabel("step 1: sequence"))
 	scalar, err := tb.Message()
 	if err != nil {

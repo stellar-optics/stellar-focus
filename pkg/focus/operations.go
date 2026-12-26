@@ -310,7 +310,7 @@ func MatchInvokeHost() OpMatcher {
 
 // AssertOperationsMatch verifies a transaction envelope's operation list against a sequence of OpMatchers.
 // It reports a mismatch at the first failing matcher, or if the number of operations does not match.
-func AssertOperationsMatch(t TestingT, envInput any, matchers ...OpMatcher) bool {
+func AssertOperationsMatch(t TB, envInput Value, matchers ...OpMatcher) bool {
 	t.Helper()
 	const assertion = "AssertOperationsMatch"
 

@@ -29,7 +29,10 @@ func checkIgnoredAssertReturn(pass *analysis.Pass, insp *inspector.Inspector, fo
 		return
 	}
 	insp.Preorder([]ast.Node{(*ast.AssignStmt)(nil)}, func(n ast.Node) {
-		assign := n.(*ast.AssignStmt)
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok {
+			return
+		}
 		if len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
 			return
 		}
@@ -58,7 +61,10 @@ func checkIgnoredAssertReturn(pass *analysis.Pass, insp *inspector.Inspector, fo
 // (which legitimately construct seed-shaped strings to test this rule).
 func checkRawSecretSeed(pass *analysis.Pass, insp *inspector.Inspector) {
 	insp.Preorder([]ast.Node{(*ast.BasicLit)(nil)}, func(n ast.Node) {
-		lit := n.(*ast.BasicLit)
+		lit, ok := n.(*ast.BasicLit)
+		if !ok {
+			return
+		}
 		if lit.Kind.String() != "STRING" {
 			return
 		}
@@ -86,7 +92,10 @@ func checkRawSecretSeed(pass *analysis.Pass, insp *inspector.Inspector) {
 // miss exactly the implementations focus is designed to support.
 func checkMissingTHelper(pass *analysis.Pass, insp *inspector.Inspector) {
 	insp.Preorder([]ast.Node{(*ast.FuncDecl)(nil)}, func(n ast.Node) {
-		fn := n.(*ast.FuncDecl)
+		fn, ok := n.(*ast.FuncDecl)
+		if !ok {
+			return
+		}
 		if fn.Body == nil || isTestEntryPoint(fn.Name.Name) {
 			return
 		}
@@ -165,7 +174,10 @@ func tParam(fn *ast.FuncDecl) string {
 // test runner.
 func checkParallelNotFirst(pass *analysis.Pass, insp *inspector.Inspector) {
 	insp.Preorder([]ast.Node{(*ast.FuncDecl)(nil)}, func(n ast.Node) {
-		fn := n.(*ast.FuncDecl)
+		fn, ok := n.(*ast.FuncDecl)
+		if !ok {
+			return
+		}
 		if fn.Body == nil || len(fn.Body.List) == 0 {
 			return
 		}

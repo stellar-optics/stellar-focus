@@ -218,7 +218,7 @@ func AssertContractOwner(t TB, meta Value, contractID, wantOwner string) bool {
 // value that is not an address is reported as such rather than as a value
 // mismatch, because it usually means the contract wrote the wrong kind of value
 // rather than the wrong owner.
-func AssertContractInstanceOwner(t TestingT, metaInput any, contractID string, wantOwnerAddress string, opts ...Option) bool {
+func AssertContractInstanceOwner(t TB, metaInput Value, contractID string, wantOwnerAddress string, opts ...Option) bool {
 	t.Helper()
 	cfg := newConfig(opts...)
 	assertion := cfg.assertionName("AssertContractInstanceOwner")

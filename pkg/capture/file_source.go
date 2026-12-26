@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/stellar/go-stellar-sdk/xdr"
 )
 
 // FileSource replays transactions and ledger entries from a directory of
@@ -52,11 +54,16 @@ type FileSource struct {
 // dumps were taken from.
 func NewFileSource(dir string) *FileSource {
 	if IsRemoteURI(dir) {
+		// One provider per source, so credentials are looked up once. The
+		// URI is already known to have a supported scheme.
+		//nolint:errcheck // see above.
+		provider, _ := DispatchRemoteProvider(dir)
 		return &FileSource{
-			dir:      strings.TrimSuffix(dir, "/"),
-			network:  NetworkCustom,
-			isRemote: true,
-			cacheDir: DefaultCacheDir,
+			dir:            strings.TrimSuffix(dir, "/"),
+			network:        NetworkCustom,
+			isRemote:       true,
+			remoteProvider: provider,
+			cacheDir:       DefaultCacheDir,
 		}
 	}
 	return &FileSource{dir: filepath.Clean(dir), network: NetworkCustom, cacheDir: DefaultCacheDir}
@@ -195,24 +202,30 @@ func (s *FileSource) LedgerEntry(ctx context.Context, key string) ([]Record, err
 	if err != nil {
 		return nil, err
 	}
+	// A dump holds either a whole LedgerEntry or, from older tooling, only its
+	// LedgerEntryData; the stricter whole-entry decode decides which.
+	var entry xdr.LedgerEntry
+	if xdr.SafeUnmarshalBase64(payload, &entry) == nil {
+		return []Record{{
+			Name:        "entry",
+			Type:        typeLedgerEntry,
+			XDR:         payload,
+			Ledger:      uint32(entry.LastModifiedLedgerSeq),
+			LedgerKey:   key,
+			Description: "ledger entry " + key,
+		}}, nil
+	}
 	return []Record{{
 		Name:        "entry",
-		Type:        "LedgerEntryData",
+		Type:        typeLedgerEntryData,
 		XDR:         payload,
+		LedgerKey:   key,
 		Description: "ledger entry " + key,
 	}}, nil
 }
 
 func (s *FileSource) readRemoteXDR(ctx context.Context, uri string) (string, error) {
-	provider := s.remoteProvider
-	if provider == nil {
-		var err error
-		provider, err = DispatchRemoteProvider(uri)
-		if err != nil {
-			return "", err
-		}
-	}
-	data, err := FetchRemoteWithCacheWithOptions(ctx, provider, uri, RemoteCacheOptions{
+	data, err := FetchRemoteWithCacheWithOptions(ctx, s.remoteProvider, uri, RemoteCacheOptions{
 		Dir:     s.cacheDir,
 		TTL:     s.cacheTTL,
 		NoCache: s.noCache,
@@ -236,7 +249,8 @@ func parseXDRBytes(data []byte, path string) (string, error) {
 }
 
 // LedgerEntryFileName returns the name FileSource reads a ledger entry from:
-// the base64 key in URL-safe base64, followed by ".entry.xdr".
+// the base64 key in URL-safe base64, followed by ".entry.xdr". The file holds
+// a whole LedgerEntry, or only its LedgerEntryData as older dumps do.
 func LedgerEntryFileName(key string) (string, error) {
 	if _, err := base64.StdEncoding.DecodeString(key); err != nil {
 		return "", fmt.Errorf("ledger key %q is not base64: %w", key, err)

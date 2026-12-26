@@ -114,15 +114,21 @@ func FetchContractWASM(ctx context.Context, src ContractWASMSource, contractID s
 		return Record{}, err
 	}
 
-	records, err := src.LedgerEntry(ctx, key)
+	batched, err := FetchLedgerEntries(ctx, src, []string{key})
 	if err != nil {
 		return Record{}, fmt.Errorf("ledger entry for contract %s: %w", contractID, err)
 	}
+	records := batched[key]
 	if len(records) == 0 {
 		return Record{}, fmt.Errorf("ledger entry for contract %s: %w", contractID, ErrNotFound)
 	}
 
-	record := records[0]
+	// Sources return the whole LedgerEntry; the code lives in its data.
+	reduced, err := EntryDataRecords(records[:1])
+	if err != nil {
+		return Record{}, fmt.Errorf("contract %s: %w", contractID, err)
+	}
+	record := reduced[0]
 	contract, err := ParseContractWASM(record.XDR)
 	if err != nil {
 		return Record{}, fmt.Errorf("contract %s: %w", contractID, err)

@@ -262,3 +262,65 @@ func TestGoldenWithIgnorePathsTracksRegistrationLocation(t *testing.T) {
 		}
 	}
 }
+
+// TestLintReportsCompressionNamedWrong covers every pairing of a fixture's
+// suffix and its content: a match is clean, a mismatch names both and says
+// what to rename the file to.
+func TestLintReportsCompressionNamedWrong(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		storedAs string // the path Save compresses for, which decides the content
+		calledAs string // the name the file is then given
+		want     string // "" for clean
+	}{
+		{name: "plain as plain", storedAs: "env.golden.json", calledAs: "env.golden.json"},
+		{name: "gzip as gz", storedAs: "env.golden.json.gz", calledAs: "env.golden.json.gz"},
+		{name: "zstd as zst", storedAs: "env.golden.json.zst", calledAs: "env.golden.json.zst"},
+		{
+			name: "gzip without a suffix", storedAs: "env.golden.json.gz", calledAs: "env.golden.json",
+			want: "the name says uncompressed but the content is gzip; rename it to env.golden.json.gz",
+		},
+		{
+			name: "plain called gz", storedAs: "env.golden.json", calledAs: "env.golden.json.gz",
+			want: "the name says gzip but the content is uncompressed; rename it to env.golden.json",
+		},
+		{
+			name: "zstd called gz", storedAs: "env.golden.json.zst", calledAs: "env.golden.json.gz",
+			want: "the name says gzip but the content is zstd; rename it to env.golden.json.zst",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			fixture, err := golden.Build(envelope(t), "TransactionEnvelope", "a fixture", nil)
+			if err != nil {
+				t.Fatalf("Build() error = %v", err)
+			}
+			stored := filepath.Join(dir, "stored", tc.storedAs)
+			if err := golden.Save(stored, fixture); err != nil {
+				t.Fatalf("Save() error = %v", err)
+			}
+			path := filepath.Join(dir, tc.calledAs)
+			if err := os.Rename(stored, path); err != nil {
+				t.Fatal(err)
+			}
+
+			problems := golden.Lint(path)
+			if tc.want == "" {
+				if len(problems) > 0 {
+					t.Errorf("want no problems, got %v", problems)
+				}
+				return
+			}
+			// The mismatch is the only problem: the content is still linted
+			// as the fixture it is.
+			if len(problems) != 1 || problems[0].Error() != tc.want {
+				t.Errorf("problems = %v, want only %q", problems, tc.want)
+			}
+		})
+	}
+}

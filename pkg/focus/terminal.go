@@ -3,12 +3,13 @@ package focus
 import (
 	"fmt"
 	"io"
-	"os"
 	"regexp"
 	"strings"
 
 	lensformat "github.com/stellar-optics/stellar-xdr-lens/pkg/lens/format"
 	"github.com/stellar/go-stellar-sdk/xdr"
+
+	"github.com/stellar-optics/stellar-focus/internal/colorenv"
 )
 
 // Terminal rendering for assertion failures.
@@ -84,24 +85,14 @@ func ContainsANSI(s string) bool {
 // rendering.
 //
 // "always" enables colour, "never" (and any unknown mode) disables it, and
-// "auto" honours the NO_COLOR convention and TERM=dumb without requiring a
-// writer. Writer-aware detection belongs to SupportsColorWriter; this is for
-// failure strings reported through TB, where there is no writer to inspect.
+// "auto" honours the https://no-color.org NO_COLOR convention (set to any
+// non-empty value), the FORCE_COLOR / CLICOLOR_FORCE overrides, and
+// TERM=dumb, without requiring a writer. Writer-aware detection belongs to
+// SupportsColorWriter; this is for failure strings reported through TB,
+// where there is no writer to inspect, so "auto" assumes a terminal unless
+// overridden by one of those variables.
 func ColorEnabled(mode string) bool {
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "always":
-		return true
-	case "auto":
-		if _, set := os.LookupEnv("NO_COLOR"); set {
-			return false
-		}
-		if os.Getenv("TERM") == "dumb" {
-			return false
-		}
-		return true
-	default:
-		return false
-	}
+	return colorenv.Enabled(mode, true)
 }
 
 // SupportsColorWriter reports whether colourised output is appropriate for

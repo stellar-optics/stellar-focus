@@ -1,0 +1,172 @@
+{
+  "format": "focus/v1",
+  "type": "TransactionEnvelope",
+  "description": "envelope of transaction 368cbb4844a440f325caca706542b4fdd318eeb1d0f498d099aa51b698c9d7e6",
+  "xdr": "AAAAAgAAAAD5proN89QDEi1cCIGHPGZ41HrTEibjCeIDdG/VxjHnzgAPcAUAYGdZAAAAAgAAAAEAAAAAAAAAAAAAAABrJWfhAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAAB15KLcsJwPM/q9+uf9O9NUEpVqLl5/JtFDqLIQrTRzmEAAAAIdHJhbnNmZXIAAAADAAAAEgAAAAAAAAAA+aa6DfPUAxItXAiBhzxmeNR60xIm4wniA3Rv1cYx584AAAASAAAAAAAAAAAa48YdHlIk6AVLH80/010pZ0VOhcual8aP6inOYgWuZAAAAAoAAAAAAAAAAAAAAAAAmJaAAAAAAQAAAAAAAAAAAAAAAdeSi3LCcDzP6vfrn/TvTVBKVai5efybRQ6iyEK00c5hAAAACHRyYW5zZmVyAAAAAwAAABIAAAAAAAAAAPmmug3z1AMSLVwIgYc8ZnjUetMSJuMJ4gN0b9XGMefOAAAAEgAAAAAAAAAAGuPGHR5SJOgFSx/NP9NdKWdFToXLmpfGj+opzmIFrmQAAAAKAAAAAAAAAAAAAAAAAJiWgAAAAAAAAAABAAAAAAAAAAEAAAAGAAAAAdeSi3LCcDzP6vfrn/TvTVBKVai5efybRQ6iyEK00c5hAAAAFAAAAAEAAAACAAAAAAAAAAAa48YdHlIk6AVLH80/010pZ0VOhcual8aP6inOYgWuZAAAAAAAAAAA+aa6DfPUAxItXAiBhzxmeNR60xIm4wniA3Rv1cYx584AAzHUAAABIAAAASAAAAAAAAAtxQAAAAHGMefOAAAAQKNeQXaujvGYlAqGwD1zjuMidhUVq5uAlxIFWzD1gzE7asvT7V/tDbULS56yWXPl3P/SZo+wyC+6HRIgtH7x0go=",
+  "captured": {
+    "network": "testnet",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "ledger": 6317917,
+    "txHash": "368cbb4844a440f325caca706542b4fdd318eeb1d0f498d099aa51b698c9d7e6",
+    "at": "2026-12-18T17:01:33Z",
+    "endpoint": "https://soroban-testnet.stellar.org"
+  },
+  "decoded": {
+    "type": "TransactionEnvelope",
+    "value": {
+      "Type": "EnvelopeTypeEnvelopeTypeTx",
+      "V1": {
+        "Signatures": [
+          {
+            "Hint": "c631e7ce",
+            "Signature": "o15Bdq6O8ZiUCobAPXOO4yJ2FRWrm4CXEgVbMPWDMTtqy9PtX+0NtQtLnrJZc+Xc/9Jmj7DIL7odEiC0fvHSCg=="
+          }
+        ],
+        "Tx": {
+          "Cond": {
+            "TimeBounds": {
+              "MaxTime": 1797613537,
+              "MinTime": 0
+            },
+            "Type": "PreconditionTypePrecondTime"
+          },
+          "Ext": {
+            "SorobanData": {
+              "Ext": {
+                "V": 0
+              },
+              "ResourceFee": 11717,
+              "Resources": {
+                "DiskReadBytes": 288,
+                "Footprint": {
+                  "ReadOnly": [
+                    {
+                      "ContractData": {
+                        "Contract": {
+                          "ContractId": "d7928b72c2703ccfeaf7eb9ff4ef4d504a55a8b979fc9b450ea2c842b4d1ce61",
+                          "Type": "ScAddressTypeScAddressTypeContract"
+                        },
+                        "Durability": "ContractDataDurabilityPersistent",
+                        "Key": {
+                          "Type": "ScValTypeScvLedgerKeyContractInstance"
+                        }
+                      },
+                      "Type": "LedgerEntryTypeContractData"
+                    }
+                  ],
+                  "ReadWrite": [
+                    {
+                      "Account": {
+                        "AccountId": "GANOHRQ5DZJCJ2AFJMP42P6TLUUWORKOQXFZVF6GR7VCTTTCAWXGJIRY"
+                      },
+                      "Type": "LedgerEntryTypeAccount"
+                    },
+                    {
+                      "Account": {
+                        "AccountId": "GD42NOQN6PKAGERNLQEIDBZ4MZ4NI6WTCITOGCPCAN2G7VOGGHT4464L"
+                      },
+                      "Type": "LedgerEntryTypeAccount"
+                    }
+                  ]
+                },
+                "Instructions": 209364,
+                "WriteBytes": 288
+              }
+            },
+            "V": 1
+          },
+          "Fee": 1011717,
+          "Memo": {
+            "Type": "MemoTypeMemoNone"
+          },
+          "Operations": [
+            {
+              "Body": {
+                "InvokeHostFunctionOp": {
+                  "Auth": [
+                    {
+                      "Credentials": {
+                        "Type": "SorobanCredentialsTypeSorobanCredentialsSourceAccount"
+                      },
+                      "RootInvocation": {
+                        "Function": {
+                          "ContractFn": {
+                            "Args": [
+                              {
+                                "Address": {
+                                  "AccountId": "GD42NOQN6PKAGERNLQEIDBZ4MZ4NI6WTCITOGCPCAN2G7VOGGHT4464L",
+                                  "Type": "ScAddressTypeScAddressTypeAccount"
+                                },
+                                "Type": "ScValTypeScvAddress"
+                              },
+                              {
+                                "Address": {
+                                  "AccountId": "GANOHRQ5DZJCJ2AFJMP42P6TLUUWORKOQXFZVF6GR7VCTTTCAWXGJIRY",
+                                  "Type": "ScAddressTypeScAddressTypeAccount"
+                                },
+                                "Type": "ScValTypeScvAddress"
+                              },
+                              {
+                                "I128": {
+                                  "Hi": 0,
+                                  "Lo": 10000000
+                                },
+                                "Type": "ScValTypeScvI128"
+                              }
+                            ],
+                            "ContractAddress": {
+                              "ContractId": "d7928b72c2703ccfeaf7eb9ff4ef4d504a55a8b979fc9b450ea2c842b4d1ce61",
+                              "Type": "ScAddressTypeScAddressTypeContract"
+                            },
+                            "FunctionName": "transfer"
+                          },
+                          "Type": "SorobanAuthorizedFunctionTypeSorobanAuthorizedFunctionTypeContractFn"
+                        }
+                      }
+                    }
+                  ],
+                  "HostFunction": {
+                    "InvokeContract": {
+                      "Args": [
+                        {
+                          "Address": {
+                            "AccountId": "GD42NOQN6PKAGERNLQEIDBZ4MZ4NI6WTCITOGCPCAN2G7VOGGHT4464L",
+                            "Type": "ScAddressTypeScAddressTypeAccount"
+                          },
+                          "Type": "ScValTypeScvAddress"
+                        },
+                        {
+                          "Address": {
+                            "AccountId": "GANOHRQ5DZJCJ2AFJMP42P6TLUUWORKOQXFZVF6GR7VCTTTCAWXGJIRY",
+                            "Type": "ScAddressTypeScAddressTypeAccount"
+                          },
+                          "Type": "ScValTypeScvAddress"
+                        },
+                        {
+                          "I128": {
+                            "Hi": 0,
+                            "Lo": 10000000
+                          },
+                          "Type": "ScValTypeScvI128"
+                        }
+                      ],
+                      "ContractAddress": {
+                        "ContractId": "d7928b72c2703ccfeaf7eb9ff4ef4d504a55a8b979fc9b450ea2c842b4d1ce61",
+                        "Type": "ScAddressTypeScAddressTypeContract"
+                      },
+                      "FunctionName": "transfer"
+                    },
+                    "Type": "HostFunctionTypeHostFunctionTypeInvokeContract"
+                  }
+                },
+                "Type": "OperationTypeInvokeHostFunction"
+              }
+            }
+          ],
+          "SeqNum": 27135229713973250,
+          "SourceAccount": "GD42NOQN6PKAGERNLQEIDBZ4MZ4NI6WTCITOGCPCAN2G7VOGGHT4464L"
+        }
+      }
+    }
+  }
+}

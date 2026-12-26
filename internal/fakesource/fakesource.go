@@ -39,6 +39,10 @@ type Source struct {
 	// Calls counts fetches, so tests can assert nothing was fetched when
 	// nothing should have been.
 	Calls int
+	// LastSimulateRequest is the request SimulateTransaction most recently
+	// received, so a test can assert on fields like AuthMode or
+	// ResourceConfig that the response itself does not echo back.
+	LastSimulateRequest protocol.SimulateTransactionRequest
 
 	network  string
 	endpoint string
@@ -125,6 +129,33 @@ func (s *Source) LedgerEntry(ctx context.Context, key string) ([]capture.Record,
 	return records, nil
 }
 
+// LedgerEntries implements capture.LedgerEntriesSource. It counts one call
+// per batch, so tests can assert batching rather than per-key requests.
+func (s *Source) LedgerEntries(ctx context.Context, keys []string) (map[string][]capture.Record, error) {
+	s.mu.Lock()
+	s.Calls++
+	s.mu.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.Err != nil {
+		return nil, s.Err
+	}
+
+	out := make(map[string][]capture.Record, len(keys))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, key := range keys {
+		if records, ok := s.Entries[key]; ok {
+			out[key] = records
+		} else {
+			out[key] = nil
+		}
+	}
+	return out, nil
+}
+
 // SimulateTransaction implements simulate.Source, so a suite can preflight a
 // transaction offline.
 //
@@ -136,6 +167,7 @@ func (s *Source) SimulateTransaction(
 	req protocol.SimulateTransactionRequest,
 ) (*protocol.SimulateTransactionResponse, error) {
 	s.Calls++
+	s.LastSimulateRequest = req
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -147,4 +179,19 @@ func (s *Source) SimulateTransaction(
 		return nil, fmt.Errorf("no simulation is canned for that envelope")
 	}
 	return resp, nil
+}
+
+// Events implements capture.EventSource.
+func (s *Source) Events(ctx context.Context, filter protocol.EventFilter, startLedger, endLedger uint32) ([]capture.EventRecord, error) {
+	s.mu.Lock()
+	s.Calls++
+	s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.Err != nil {
+		return nil, s.Err
+	}
+	// return empty by default; tests can populate by overriding via embedding not needed.
+	return nil, nil
 }

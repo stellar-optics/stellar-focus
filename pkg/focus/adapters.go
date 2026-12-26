@@ -255,7 +255,7 @@ func MatchFeeBump(want bool) Matcher {
 // adapterTB records what an assertion reported instead of failing a test, so
 // an adapter can hand the message to another assertion library.
 //
-// It is the same seam internal/faketb provides to this package's tests,
+// It is the same seam pkg/focustest provides to this package's tests,
 // kept private and standard-library-only here so the library's error
 // adapters add nothing to a downstream module's dependency graph.
 type adapterTB struct {

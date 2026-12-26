@@ -67,7 +67,11 @@ type TB interface {
 	TempDir() string
 }
 
-// TestingT is an alias for TB for compatibility with standard testing interfaces.
+// TestingT is an alias for TB, kept so code written against it still
+// compiles.
+//
+// Deprecated: use TB, which every assertion's signature now names. TestingT
+// will be removed in the release after next.
 type TestingT = TB
 
 // tbLifecycle is the Cleanup/TempDir half of TB for this package's own
@@ -191,6 +195,11 @@ func decodeString(payload, typeName string) (*lens.Value, error) {
 		decoded, err = lens.Decode(payload)
 	}
 	if err != nil {
+		if typeName != "" && !strings.Contains(err.Error(), "is not a valid "+typeName) {
+			// Name the type the assertion wanted in focus's own words, so the
+			// message does not change shape with lens's error wording.
+			return nil, fmt.Errorf("value is not a valid %s: %w", typeName, err)
+		}
 		return nil, err
 	}
 	return decoded, nil
@@ -270,22 +279,4 @@ func Encode(v Value, typeName string) (string, *lens.Value, error) {
 		return "", nil, fmt.Errorf("encoding %s: %w", decoded.Type, err)
 	}
 	return base64Encode(raw), decoded, nil
-}
-
-// CoerceForBenchmark exposes the internal coerce function for benchmarking.
-// It is not intended for production use.
-func CoerceForBenchmark(v Value, typeName string) (*lens.Value, error) {
-	return coerce(v, typeName)
-}
-
-// LensDecodeForBenchmark exposes lens.Decode for benchmarking.
-// It is not intended for production use.
-func LensDecodeForBenchmark(payload string) (*lens.Value, error) {
-	return lens.Decode(payload)
-}
-
-// LensDiffForBenchmark exposes lens.Diff for benchmarking.
-// It is not intended for production use.
-func LensDiffForBenchmark(want, got *lens.Value) (*lens.DiffResult, error) {
-	return lens.Diff(want, got)
 }

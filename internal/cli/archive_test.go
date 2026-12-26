@@ -76,6 +76,34 @@ func TestCaptureFallsBackToTheArchive(t *testing.T) {
 	}
 }
 
+// TestCaptureAssertionFailure checks that assertion failures are properly reported
+// when capturing from an archive with invalid data.
+func TestCaptureAssertionFailure(t *testing.T) {
+	clearFocusEnv(t)
+
+	// Create an archive with invalid/missing data
+	archive := fakearchive.New(network.TestNetworkPassphrase)
+
+	// Add a ledger with incomplete data - missing transaction result
+	archive.AddLedger(
+		xdr.TransactionHistoryEntry{LedgerSeq: 200, TxSet: xdr.TransactionSet{Txs: []xdr.TransactionEnvelope{}}},
+		xdr.TransactionHistoryResultEntry{LedgerSeq: 200, TxResultSet: xdr.TransactionResultSet{}},
+		xdr.LedgerHeaderHistoryEntry{Header: xdr.LedgerHeader{LedgerSeq: 200}},
+	)
+
+	url := archive.Serve(t)
+
+	// Try to capture from this archive - should fail gracefully
+	dir := t.TempDir()
+	_, _, err := run(t, "capture", "tx", "nonexistent_hash", "--out", dir, "--archive-url", url, "--ledger", "200")
+
+	// Should get an error, not a panic
+	if err == nil {
+		t.Fatal("expected error when capturing from invalid archive, got nil")
+	}
+
+	t.Logf("Gracefully handled archive error: %v", err)
+}
 func TestCaptureFromTheArchiveAsksForTheLedger(t *testing.T) {
 	clearFocusEnv(t)
 	withFake(t, fakesource.New(capture.NetworkTestnet, "https://fake.example"))

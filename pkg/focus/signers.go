@@ -92,7 +92,7 @@ func AssertSignersEqual(t TB, meta Value, account Value, want map[string]uint32)
 // A weight of zero means the signer was removed, the protocol's own
 // convention, so it is compared like any other weight. Hashes are printed in
 // full hexadecimal in failure messages.
-func AssertHashSigner(t TestingT, opOrEntry any, hash [32]byte, wantWeight uint32, opts ...Option) bool {
+func AssertHashSigner(t TB, opOrEntry Value, hash [32]byte, wantWeight uint32, opts ...Option) bool {
 	t.Helper()
 	return assertSignerKey(t, "AssertHashSigner", opOrEntry, xdr.SignerKeyTypeSignerKeyTypeHashX,
 		"hash-x", hash, wantWeight, opts...)
@@ -108,7 +108,7 @@ func AssertHashSigner(t TestingT, opOrEntry any, hash [32]byte, wantWeight uint3
 //
 // opOrEntry accepts the same forms as AssertHashSigner. Hashes are printed in
 // full hexadecimal in failure messages.
-func AssertPreAuthTxSigner(t TestingT, opOrEntry any, txHash [32]byte, wantWeight uint32, opts ...Option) bool {
+func AssertPreAuthTxSigner(t TB, opOrEntry Value, txHash [32]byte, wantWeight uint32, opts ...Option) bool {
 	t.Helper()
 	return assertSignerKey(t, "AssertPreAuthTxSigner", opOrEntry, xdr.SignerKeyTypeSignerKeyTypePreAuthTx,
 		"pre-auth-tx", txHash, wantWeight, opts...)
@@ -757,7 +757,7 @@ func describeThresholds(t Thresholds) string {
 // It matches signer keys across Ed25519 (G...), HashX (X...), PreAuthTx (T...),
 // and signed payload (P...) signer types. If wantWeight == 0, it asserts that the
 // signer was removed (weight 0 in SetOptionsOp, or absence from AccountEntry).
-func AssertSignerWeight(t TestingT, opOrEntry any, signerKey string, wantWeight uint32, opts ...Option) bool {
+func AssertSignerWeight(t TB, opOrEntry Value, signerKey string, wantWeight uint32, opts ...Option) bool {
 	t.Helper()
 	cfg := newConfig(opts...)
 	assertion := cfg.assertionName("AssertSignerWeight")

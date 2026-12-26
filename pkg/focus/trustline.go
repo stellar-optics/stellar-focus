@@ -138,7 +138,7 @@ func describeTrustlineModification(mod trustlineModification) string {
 // account and asset accept the same forms as AssertTrustlineModified.
 // Flags are compared against wantFlags bitmask, and failure messages display
 // human-readable active flag names (e.g. AUTHORIZED, CLAWBACK_ENABLED).
-func AssertTrustlineFlags(t TestingT, metaOrEntry any, account string, asset string, wantFlags uint32, opts ...Option) bool {
+func AssertTrustlineFlags(t TB, metaOrEntry Value, account string, asset string, wantFlags uint32, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertTrustlineFlags"
 	_ = newConfig(opts...)
@@ -200,19 +200,23 @@ func AssertTrustlineFlags(t TestingT, metaOrEntry any, account string, asset str
 // AssertSetTrustLineFlags checks the trustor, asset, and flag masks of an
 // operation that sets trustline flags.
 func AssertSetTrustLineFlags(
-	t TestingT, op xdr.Operation, wantTrustor string, wantAsset xdr.Asset,
+	t TB, op Value, wantTrustor string, wantAsset xdr.Asset,
 	wantSet uint32, wantClear uint32, opts ...Option,
 ) bool {
 	t.Helper()
 	const assertion = "AssertSetTrustLineFlags"
-	_ = newConfig(opts...)
-
-	if op.Body.Type != xdr.OperationTypeSetTrustLineFlags || op.Body.SetTrustLineFlagsOp == nil {
-		t.Errorf("%s: operation is %s, want SetTrustLineFlags",
-			assertion, operationTypeName(op.Body.Type))
+	operation, decoded := operationFrom(t, assertion, op)
+	if !decoded {
 		return false
 	}
-	actual := op.Body.SetTrustLineFlagsOp
+	_ = newConfig(opts...)
+
+	if operation.Body.Type != xdr.OperationTypeSetTrustLineFlags || operation.Body.SetTrustLineFlagsOp == nil {
+		t.Errorf("%s: operation is %s, want SetTrustLineFlags",
+			assertion, operationTypeName(operation.Body.Type))
+		return false
+	}
+	actual := operation.Body.SetTrustLineFlagsOp
 
 	wantAccount, err := addressFromString(wantTrustor)
 	if err != nil {

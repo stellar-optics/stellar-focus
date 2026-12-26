@@ -556,7 +556,7 @@ func signedStroops(v int64) string {
 // or an xdr.TrustLineAsset for the pool's shares.
 // wantShareDelta is the expected net change in total pool shares (positive for deposits,
 // negative for withdrawals).
-func AssertLiquidityPoolShares(t TestingT, metaInput any, poolID string, wantShareDelta int64, opts ...Option) bool {
+func AssertLiquidityPoolShares(t TB, metaInput Value, poolID string, wantShareDelta int64, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertLiquidityPoolShares"
 	_ = newConfig(opts...)

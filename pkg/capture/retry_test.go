@@ -2,16 +2,21 @@ package capture_test
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stellar-optics/stellar-focus/pkg/capture"
 )
+
+func noSleep(context.Context, time.Duration) error { return nil }
 
 // newRetryServer starts an HTTP test server that returns statusCode for the
 // first `failFirst` requests and 200 thereafter. It also sets Retry-After on
@@ -45,7 +50,7 @@ func TestRetryTransportRetriesOn429(t *testing.T) {
 	var slept time.Duration
 	cfg := capture.RetryConfig{MaxRetries: 5, BaseInterval: time.Millisecond, MaxInterval: 10 * time.Millisecond}
 	rt := capture.NewRetryTransport(nil, cfg)
-	rt.SetSleepFn(func(d time.Duration) { slept += d })
+	rt.SetSleepFn(func(_ context.Context, d time.Duration) error { slept += d; return nil })
 
 	client := &http.Client{Transport: rt}
 	resp, err := client.Get(srv.URL)
@@ -72,7 +77,7 @@ func TestRetryTransportRetriesOn503(t *testing.T) {
 
 	cfg := capture.RetryConfig{MaxRetries: 3, BaseInterval: time.Millisecond, MaxInterval: 5 * time.Millisecond}
 	rt := capture.NewRetryTransport(nil, cfg)
-	rt.SetSleepFn(func(time.Duration) {})
+	rt.SetSleepFn(noSleep)
 
 	client := &http.Client{Transport: rt}
 	resp, err := client.Get(srv.URL)
@@ -99,7 +104,7 @@ func TestRetryTransportHonoursMaxRetries(t *testing.T) {
 
 	cfg := capture.RetryConfig{MaxRetries: maxRetries, BaseInterval: time.Millisecond, MaxInterval: 5 * time.Millisecond}
 	rt := capture.NewRetryTransport(nil, cfg)
-	rt.SetSleepFn(func(time.Duration) {})
+	rt.SetSleepFn(noSleep)
 
 	client := &http.Client{Transport: rt}
 	resp, err := client.Get(srv.URL)
@@ -129,7 +134,7 @@ func TestRetryTransportRespectsRetryAfter(t *testing.T) {
 	var sleptDurations []time.Duration
 	cfg := capture.RetryConfig{MaxRetries: 3, BaseInterval: time.Millisecond, MaxInterval: 5 * time.Millisecond}
 	rt := capture.NewRetryTransport(nil, cfg)
-	rt.SetSleepFn(func(d time.Duration) { sleptDurations = append(sleptDurations, d) })
+	rt.SetSleepFn(func(_ context.Context, d time.Duration) error { sleptDurations = append(sleptDurations, d); return nil })
 
 	client := &http.Client{Transport: rt}
 	resp, err := client.Get(srv.URL)
@@ -161,7 +166,7 @@ func TestRetryTransportDoesNotRetryOn404(t *testing.T) {
 
 	cfg := capture.RetryConfig{MaxRetries: 5, BaseInterval: time.Millisecond, MaxInterval: 5 * time.Millisecond}
 	rt := capture.NewRetryTransport(nil, cfg)
-	rt.SetSleepFn(func(time.Duration) {})
+	rt.SetSleepFn(noSleep)
 
 	client := &http.Client{Transport: rt}
 	resp, err := client.Get(srv.URL)
@@ -216,7 +221,7 @@ func TestRetryTransportPreservesBodyOnRetry(t *testing.T) {
 
 	cfg := capture.RetryConfig{MaxRetries: 3, BaseInterval: time.Millisecond, MaxInterval: 5 * time.Millisecond}
 	rt := capture.NewRetryTransport(nil, cfg)
-	rt.SetSleepFn(func(time.Duration) {})
+	rt.SetSleepFn(noSleep)
 
 	client := &http.Client{Transport: rt}
 	resp, err := client.Post(srv.URL, "application/json", bytes.NewReader([]byte(expectedBody)))
@@ -262,7 +267,7 @@ func TestRetryTransportRespectsRetryAfterHTTPDate(t *testing.T) {
 	var sleptDurations []time.Duration
 	cfg := capture.RetryConfig{MaxRetries: 3, BaseInterval: time.Millisecond, MaxInterval: 5 * time.Millisecond}
 	rt := capture.NewRetryTransport(nil, cfg)
-	rt.SetSleepFn(func(d time.Duration) { sleptDurations = append(sleptDurations, d) })
+	rt.SetSleepFn(func(_ context.Context, d time.Duration) error { sleptDurations = append(sleptDurations, d); return nil })
 
 	client := &http.Client{Transport: rt}
 	resp, err := client.Get(srv.URL)
@@ -276,5 +281,108 @@ func TestRetryTransportRespectsRetryAfterHTTPDate(t *testing.T) {
 	}
 	if sleptDurations[0] < time.Second {
 		t.Errorf("sleep duration = %v, want at least 1s for HTTP-date Retry-After", sleptDurations[0])
+	}
+}
+
+// TestRetryTransportStopsWaitingOnCancel cancels during a backoff, with both
+// the injected sleep and the real one.
+func TestRetryTransportStopsWaitingOnCancel(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"fake clock", "real timer"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv, calls := newRetryServer(t, http.StatusTooManyRequests, 100, 20)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			rt := capture.NewRetryTransport(nil, capture.DefaultRetryConfig)
+			if name == "fake clock" {
+				rt.SetSleepFn(func(ctx context.Context, _ time.Duration) error {
+					cancel()
+					<-ctx.Done()
+					return ctx.Err()
+				})
+			} else {
+				time.AfterFunc(100*time.Millisecond, cancel)
+			}
+
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			resp, err := (&http.Client{Transport: rt}).Do(req)
+			if err == nil {
+				resp.Body.Close()
+			}
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("error = %v, want context.Canceled", err)
+			}
+			if took := time.Since(start); took > 5*time.Second {
+				t.Errorf("returned after %s, the backoff was not interrupted", took)
+			}
+			if n := atomic.LoadInt32(calls); n != 1 {
+				t.Errorf("calls = %d, want 1", n)
+			}
+		})
+	}
+}
+
+// TestRetryTransportClampsRetryAfter checks an hour-long Retry-After is cut
+// to the configured cap.
+func TestRetryTransportClampsRetryAfter(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		cfg  capture.RetryConfig
+		want time.Duration
+	}{
+		{name: "explicit cap", cfg: capture.RetryConfig{MaxRetries: 1, MaxRetryAfter: 2 * time.Second}, want: 2 * time.Second},
+		{name: "default cap", cfg: capture.RetryConfig{MaxRetries: 1}, want: 30 * time.Second},
+		{name: "larger MaxInterval", cfg: capture.RetryConfig{MaxRetries: 1, MaxInterval: time.Minute}, want: time.Minute},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, _ := newRetryServer(t, http.StatusTooManyRequests, 1, 3600)
+			var waited time.Duration
+			rt := capture.NewRetryTransport(nil, tc.cfg)
+			rt.SetSleepFn(func(_ context.Context, d time.Duration) error { waited = d; return nil })
+
+			resp, err := (&http.Client{Transport: rt}).Get(srv.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if waited != tc.want {
+				t.Errorf("waited %s, want %s", waited, tc.want)
+			}
+		})
+	}
+}
+
+func TestRetryTransportStopsAtMaxElapsed(t *testing.T) {
+	t.Parallel()
+
+	srv, calls := newRetryServer(t, http.StatusServiceUnavailable, 100, 10)
+	rt := capture.NewRetryTransport(nil, capture.RetryConfig{MaxRetries: 5, MaxElapsed: 5 * time.Second})
+	rt.SetSleepFn(noSleep)
+
+	resp, err := (&http.Client{Transport: rt}).Get(srv.URL)
+	if err == nil {
+		resp.Body.Close()
+	}
+	if !errors.Is(err, capture.ErrMaxRetriesExceeded) {
+		t.Fatalf("error = %v, want ErrMaxRetriesExceeded", err)
+	}
+	for _, want := range []string{"gave up after", "MaxElapsed 5s", "503"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %q", err, want)
+		}
+	}
+	if n := atomic.LoadInt32(calls); n != 1 {
+		t.Errorf("calls = %d, want 1", n)
 	}
 }

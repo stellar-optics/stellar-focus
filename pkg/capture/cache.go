@@ -43,8 +43,11 @@ type CacheEntry struct {
 	Endpoint string `json:"endpoint"`
 	Key      string `json:"key"`
 	StoredAt string `json:"storedAt"`
-	// LastAccessedAt is refreshed on a cache hit. Prune uses it to evict the
-	// least-recently-used entries when the cache outgrows its byte limit.
+	// LastAccessedAt is set when the entry is written. It is not refreshed
+	// on a cache hit: Get bumps the file's mtime instead, which is what
+	// Prune now reads to evict the least-recently-used entries when the
+	// cache outgrows its byte limit. The field stays so an entry written by
+	// an older version of this package is still a well-formed CacheEntry.
 	LastAccessedAt string   `json:"lastAccessedAt,omitempty"`
 	Records        []Record `json:"records"`
 }
@@ -115,12 +118,16 @@ func (c *Cache) Get(key string) ([]Record, bool) {
 		return nil, false
 	}
 
-	// Record the hit so Prune can evict by least-recent use. A failure to
-	// rewrite the timestamp must not turn a valid cache hit into a miss;
-	// the cache is a speed-up, not a source of truth.
-	entry.LastAccessedAt = now.UTC().Format(time.RFC3339)
-	if err := c.writeEntry(key, entry); err != nil {
-		// Best effort: the records returned below are still valid.
+	// Record the hit so Prune can evict by least-recent use. Only the file's
+	// mtime is touched, not its content: rewriting the whole entry with
+	// MarshalIndent on every hit paid a disk write per read and raced with
+	// a concurrent Get or Put touching the same key, risking a corrupted or
+	// truncated entry. Chtimes is a single metadata syscall with no read of
+	// the file's content and nothing to corrupt. A failure to bump it must
+	// not turn a valid cache hit into a miss; the cache is a speed-up, not
+	// a source of truth.
+	if err := os.Chtimes(c.path(key), now, now); err != nil {
+		// Best effort, for the reason above.
 		return entry.Records, true
 	}
 
@@ -341,16 +348,15 @@ func (c *Cache) Prune(maxBytes int64, ttl time.Duration) error {
 			size:     info.Size(),
 			accessed: info.ModTime(),
 		}
+		// file.accessed already holds the file's mtime, which Get bumps on
+		// every hit via Chtimes: that is the access clock now, not the
+		// entry's LastAccessedAt field, which Get no longer rewrites and so
+		// would read back as the time of the last Put, not the last Get.
 		if data, err := os.ReadFile(file.path); err == nil {
 			var stored CacheEntry
 			if json.Unmarshal(data, &stored) == nil && stored.Format == CacheFormat {
 				if at, err := time.Parse(time.RFC3339, stored.StoredAt); err == nil {
 					file.storedAt = at
-				}
-				if stored.LastAccessedAt != "" {
-					if at, err := time.Parse(time.RFC3339, stored.LastAccessedAt); err == nil {
-						file.accessed = at
-					}
 				}
 			}
 		}
@@ -514,6 +520,65 @@ func (s *Scraper) Transaction(ctx context.Context, hash string) ([]Record, error
 		return nil, fmt.Errorf("transaction %s: %w", hash, err)
 	}
 	return records, nil
+}
+
+// LedgerEntries implements LedgerEntriesSource. Cached keys are served
+// before batching, misses go to the wrapped source in one batched request when
+// it supports batching, and results are cached per key.
+func (s *Scraper) LedgerEntries(ctx context.Context, keys []string) (map[string][]Record, error) {
+	out := make(map[string][]Record, len(keys))
+	var misses []string
+	for _, key := range keys {
+		cacheKey := CacheKey(s.src.Endpoint(), "ledger-entry", key)
+		if records, ok := s.cache.Get(cacheKey); ok {
+			out[key] = records
+			continue
+		}
+		misses = append(misses, key)
+	}
+	if len(misses) == 0 {
+		return out, nil
+	}
+
+	fetched := make(map[string][]Record, len(misses))
+	if batched, ok := s.src.(LedgerEntriesSource); ok {
+		if err := s.limiter.Wait(ctx); err != nil {
+			return nil, fmt.Errorf("waiting for rate limit: %w", err)
+		}
+		var err error
+		fetched, err = batched.LedgerEntries(ctx, misses)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		for _, key := range misses {
+			if err := s.limiter.Wait(ctx); err != nil {
+				return nil, fmt.Errorf("waiting for rate limit: %w", err)
+			}
+			records, err := s.src.LedgerEntry(ctx, key)
+			if err != nil {
+				if errors.Is(err, ErrNotFound) {
+					fetched[key] = nil
+					continue
+				}
+				return nil, err
+			}
+			fetched[key] = records
+		}
+	}
+
+	for _, key := range misses {
+		records := fetched[key]
+		out[key] = records
+		if records == nil {
+			continue
+		}
+		cacheKey := CacheKey(s.src.Endpoint(), "ledger-entry", key)
+		if err := s.cache.Put(cacheKey, records); err != nil {
+			return nil, fmt.Errorf("ledger entry %s: %w", key, err)
+		}
+	}
+	return out, nil
 }
 
 // LedgerEntry implements Source, with the same cache and rate-limit

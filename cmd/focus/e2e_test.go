@@ -375,3 +375,61 @@ func writeFile(t *testing.T, path, content string) {
 		t.Fatalf("writing %s: %v", path, err)
 	}
 }
+
+// TestE2EGeneratedAssertionsCompileAndPass pastes the output of focus assert
+// into a test and runs it, which is the only proof that the snippets are Go
+// and not merely text that looks like it.
+func TestE2EGeneratedAssertionsCompileAndPass(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The package has to sit inside the module to import it; go ignores a
+	// directory starting with a dot unless it is named.
+	dir, err := os.MkdirTemp(root, ".e2e-assert-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	var body strings.Builder
+	body.WriteString("package generated\n\nimport (\n\t\"testing\"\n\n" +
+		"\t\"github.com/stellar-optics/stellar-focus/pkg/focus\"\n)\n")
+	for _, name := range []string{"payment", "invoke"} {
+		fixture := func(part string) string {
+			path, err := filepath.Abs(filepath.Join("testdata", name+"."+part+".golden.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return path
+		}
+		snippets, stderr, code := runFocus(t, dir, nil, "assert", fixture("envelope"), "--all",
+			"--result", fixture("result"), "--meta", fixture("meta"))
+		if code != 0 {
+			t.Fatalf("focus assert exited %d:\n%s", code, stderr)
+		}
+
+		fmt.Fprintf(&body, "\nfunc Test_%s(t *testing.T) {\n", name)
+		for variable, part := range map[string]string{"tx": "envelope", "result": "result", "meta": "meta"} {
+			loaded, err := golden.Load(fixture(part))
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprintf(&body, "\t%s := %q\n", variable, loaded.XDR)
+		}
+		body.WriteString(snippets + "}\n")
+	}
+	writeFile(t, filepath.Join(dir, "generated_test.go"), body.String())
+
+	cmd := exec.Command("go", "test", "-count=1", "-v", "./"+filepath.Base(dir))
+	cmd.Dir = root
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("the generated test does not pass: %v\n%s\n%s", err, out, body.String())
+	}
+	for _, name := range []string{"payment", "invoke"} {
+		if !strings.Contains(string(out), "--- PASS: Test_"+name) {
+			t.Errorf("Test_%s did not run:\n%s", name, out)
+		}
+	}
+}

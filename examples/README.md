@@ -14,21 +14,33 @@ inner result-code isolation.
 For claimable balance lifecycles and multi-operation transactions, see the
 [claimable balances cookbook](../docs/cookbook/claimable_balances.md) and
 [multi-operation pipelines cookbook](../docs/cookbook/multi_operation_pipelines.md).
+For Protocol 23 metadata changes, see the
+[Protocol 23 migration guide](../docs/guides/protocol_23_migration.md).
 
 ## Lifecycle Example (`lifecycle.ts`)
 
-A complete TypeScript example showing the full lifecycle of a Stellar transaction flow on testnet:
+A TypeScript example that drives a full testnet flow and records the resulting
+transaction hashes for `focus capture`:
 
-1. **FUND** - Create a claimable balance (funds locked with claim predicates)
+1. **FUND** - Create a claimable balance (10 XLM)
 2. **CLAIM** - Claim the balance by the designated claimant
-3. **ATTEST** - Invoke a Soroban contract to attest/record the claim
-4. **SETTLE** - Finalize/settle via contract
+3. **ATTEST** - Optionally invoke an attestation contract
+4. **SETTLE** - Transfer 1 XLM through the native Stellar Asset Contract, which
+   emits a Soroban contract event
+
+The example uses `@stellar/stellar-sdk` v17 (`rpc.Server`) and handles both
+Protocol 23 `TransactionMetaV4` operation events and older V3 metadata.
+
+By default it generates throwaway keypairs and funds them through Friendbot, so
+no secret keys are required. It writes the transaction hashes to
+`examples/out/hashes.txt` in the `prefix hash` form accepted by
+`focus capture tx --batch`.
 
 ### Prerequisites
 
-- Node.js 18+
-- Testnet accounts with XLM for transaction fees
-  - Get testnet XLM: https://laboratory.stellar.org/#account-creator?network=testnet
+- Node.js 22+ and npm (required by `@stellar/stellar-sdk` v17)
+- For capturing fixtures and running the recorded Go test: Go 1.22+ and the
+  repository toolchain (no network access is needed for the Go test)
 
 ### Setup
 
@@ -37,118 +49,108 @@ cd examples
 npm install
 ```
 
-### Configuration
-
-Set the following environment variables:
+### Run against testnet
 
 ```bash
-# Required: Funder and claimant secret keys (testnet)
-export FUNDER_SECRET="SXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
-export CLAIMANT_SECRET="SXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
-
-# Optional: Attestor for contract interactions
-export ATTESTOR_SECRET="SXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
-export ATTESTATION_CONTRACT_ID="CXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
-```
-
-Generate testnet keys with:
-```bash
-# Using stellar-cli
-stellar keys generate --network testnet
-
-# Or using the SDK programmatically
-node -e "const {Keypair} = require('@stellar/stellar-sdk'); const k = Keypair.random(); console.log('Public:', k.publicKey()); console.log('Secret:', k.secret())"
-```
-
-### Run
-
-```bash
-# Type-check only (runs in CI)
+# Type-check only (also runs in CI)
 npm run typecheck
 
-# Build
-npm run build
-
-# Run directly with ts-node
+# Run directly with ts-node: generates two throwaway keypairs, funds them via
+# Friendbot, runs fund/claim/settle, and writes out/hashes.txt
 npm run dev
 
-# Or run compiled JS
+# Or build and run the compiled JavaScript
 npm run build && npm run start
 ```
 
-### Expected Output
+Expected output ends with:
 
+```text
+📝 Transaction Hashes:
+   FUND: <hex tx hash>
+   CLAIM: <hex tx hash>
+   SETTLE: <hex tx hash>
+
+   Saved to: .../examples/out/hashes.txt
 ```
-╔══════════════════════════════════════════════════════════════╗
-║     Stellar Full Lifecycle Example (Testnet)                 ║
-║     Fund → Claim → Attest → Settle                           ║
-╚══════════════════════════════════════════════════════════════╝
 
-📋 Configuration:
-   Funder:    GABC...
-   Claimant:  GDEF...
-   Attestor:  GHIJ...
-   RPC:       https://soroban-testnet.stellar.org
-   Contract:  CABC...
+### Configuration
 
-🔹 STEP 1: FUND
-   Creating claimable balance...
-   ✅ FUND confirmed: 1a2b3c...
-   Balance ID: 1a2b3c-0
-   Amount: 10 XLM
-   Claimants: GDEF... (immediate), GABC... (after 24h)
+Everything is optional. With no environment variables set, keypairs are
+generated and funded through Friendbot on each run.
 
-🔹 STEP 2: CLAIM
-   Claiming the balance...
-   ✅ CLAIM confirmed: 4d5e6f...
-   Claimed by: GDEF...
-   Balance ID: 1a2b3c-0
+```bash
+# Use existing testnet accounts instead of generating throwaway keypairs
+export FUNDER_SECRET="SXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+export CLAIMANT_SECRET="SXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
 
-🔹 STEP 3: ATTEST
-   Recording claim on Soroban contract...
-   ✅ ATTEST confirmed: 7g8h9i...
-   Contract: CABC...
-   Attested claim: 4d5e6f...
+# Optional: pin an existing testnet account for the attestation contract call
+export ATTESTOR_SECRET="SXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+export ATTESTATION_CONTRACT_ID="CXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
 
-🔹 STEP 4: SETTLE
-   Settling via contract...
-   ✅ SETTLE confirmed: 0j1k2l...
-   Contract: CABC...
-   Reference: 7g8h9i...
+# Optional endpoint overrides
+export RPC_URL="https://soroban-testnet.stellar.org"
+export FRIENDBOT_URL="https://friendbot.stellar.org"
+```
 
-╔══════════════════════════════════════════════════════════════╗
-║                    LIFECYCLE COMPLETE                         ║
-╚══════════════════════════════════════════════════════════════╝
+When `FUNDER_SECRET` or `CLAIMANT_SECRET` is set, the account must already exist
+on testnet. Placeholder secrets are no longer used.
 
-📝 Transaction Hashes (save for verification):
-   FUND:   1a2b3c...
-   CLAIM:  4d5e6f...
-   ATTEST: 7g8h9i...
-   SETTLE: 0j1k2l...
+### Capture fixtures and test offline
 
-🔗 View on Stellar Expert:
-   fund: https://stellar.expert/explorer/testnet/tx/1a2b3c...
-   claim: https://stellar.expert/explorer/testnet/tx/4d5e6f...
-   attest: https://stellar.expert/explorer/testnet/tx/7g8h9i...
-   settle: https://stellar.expert/explorer/testnet/tx/0j1k2l...
+`out/hashes.txt` lists each transaction as `prefix hash`. Capture the batch from
+the repository root:
+
+```bash
+go run ./cmd/focus capture tx --batch examples/out/hashes.txt --out examples/testdata/lifecycle
+```
+
+The checked-in `testdata/lifecycle/` fixtures come from one recorded run. The Go
+test reads those fixtures and `out/hashes.txt` without making network calls:
+
+```bash
+go test ./examples/... -run TestLifecycleRecordedFixtures -v
+```
+
+`TestLifecycleRecordedFixtures` asserts with `stellar-focus` that:
+
+- the fund transaction created a 10 XLM claimable balance for the recorded
+  claimant (`AssertClaimableBalanceCreated`);
+- the claim transaction removed that exact balance
+  (`AssertClaimableBalanceRevoked`, with the id read from the fund result);
+- the settle transaction invoked the native Stellar Asset Contract and emitted
+  the `transfer` contract event with the recorded accounts and amount
+  (`AssertEventEmitted` on Protocol 23 V4 metadata).
+
+If you record a new run with new throwaway keypairs, re-capture with `--force`
+and update the recorded account addresses in `examples/lifecycle_test.go`:
+
+```bash
+go run ./cmd/focus capture tx --batch examples/out/hashes.txt --out examples/testdata/lifecycle --force
 ```
 
 ### CI Integration
 
-The example includes a type-check step that runs in CI:
+CI stays offline. The TypeScript job type-checks the example, and the Go test
+suite runs `TestLifecycleRecordedFixtures` against the checked-in fixtures:
 
 ```yaml
-# .github/workflows/ci.yml
 - name: Type-check TypeScript examples
   run: |
     cd examples
     npm ci
     npm run typecheck
+
+- name: Test examples against recorded fixtures
+  run: go test ./examples/...
 ```
 
-### Contract Interface (for Attest/Settle)
+### Optional Attestation Contract
 
-If you want to deploy your own attestation contract, here's the Rust interface:
+The `ATTEST` step is skipped unless `ATTESTATION_CONTRACT_ID` is set. The
+default `SETTLE` step needs no deployed contract because it calls the built-in
+native Stellar Asset Contract. If you want to exercise your own attestation
+contract, deploy it on testnet and set `ATTESTATION_CONTRACT_ID`:
 
 ```rust
 // soroban contract
@@ -160,18 +162,7 @@ impl AttestationContract {
     /// Record that a claim occurred
     pub fn attest(env: Env, claimer: Address, claim_tx_hash: BytesN<32>) {
         claimer.require_auth();
-        // Store attestation: claim_tx_hash -> claimer
         env.storage().instance().set(&claim_tx_hash, &claimer);
-    }
-
-    /// Finalize settlement
-    pub fn settle(env: Env, attestation_id: BytesN<32>) {
-        // Verify attestation exists
-        let claimer: Address = env.storage().instance().get(&attestation_id).unwrap();
-        claimer.require_auth();
-        // Perform settlement logic (mint tokens, release escrow, etc.)
     }
 }
 ```
-
-Deploy to testnet and set `ATTESTATION_CONTRACT_ID` to the deployed contract address.

@@ -1,0 +1,74 @@
+{
+  "format": "focus/v1",
+  "type": "TransactionResult",
+  "description": "result of transaction 8b091f51e0cf3629f6192d4a1b82f1cd75dced34507fb7ace5df5fefc32b789a (SUCCESS)",
+  "xdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAAOAAAAAAAAAAAtV65tNmIqBfg8YwnYcsPOHadhdj8XigA4joEDREV7cwAAAAA=",
+  "captured": {
+    "network": "testnet",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "ledger": 6317915,
+    "txHash": "8b091f51e0cf3629f6192d4a1b82f1cd75dced34507fb7ace5df5fefc32b789a",
+    "at": "2026-12-18T17:01:32Z",
+    "endpoint": "https://soroban-testnet.stellar.org"
+  },
+  "decoded": {
+    "type": "TransactionResult",
+    "value": {
+      "Ext": {
+        "V": 0
+      },
+      "FeeCharged": 100,
+      "Result": {
+        "Code": "TransactionResultCodeTxSuccess",
+        "Results": [
+          {
+            "Code": "OperationResultCodeOpInner",
+            "Tr": {
+              "CreateClaimableBalanceResult": {
+                "BalanceId": {
+                  "Type": "ClaimableBalanceIdTypeClaimableBalanceIdTypeV0",
+                  "V0": [
+                    45,
+                    87,
+                    174,
+                    109,
+                    54,
+                    98,
+                    42,
+                    5,
+                    248,
+                    60,
+                    99,
+                    9,
+                    216,
+                    114,
+                    195,
+                    206,
+                    29,
+                    167,
+                    97,
+                    118,
+                    63,
+                    23,
+                    138,
+                    0,
+                    56,
+                    142,
+                    129,
+                    3,
+                    68,
+                    69,
+                    123,
+                    115
+                  ]
+                },
+                "Code": "CreateClaimableBalanceResultCodeCreateClaimableBalanceSuccess"
+              },
+              "Type": "OperationTypeCreateClaimableBalance"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -51,8 +51,7 @@ func ExportToFuzzCorpus(goldenDir, fuzzTargetDir string) (int, error) {
 			return written, fmt.Errorf("fixture %s: XDR is not base64: %w", path, err)
 		}
 
-		sum := sha256.Sum256(payload)
-		seedName := hex.EncodeToString(sum[:])
+		seedName := FuzzSeedName(payload)
 		if seen[seedName] {
 			continue
 		}
@@ -65,6 +64,30 @@ func ExportToFuzzCorpus(goldenDir, fuzzTargetDir string) (int, error) {
 		written++
 	}
 	return written, nil
+}
+
+// FuzzSeedName is the file name a payload's fuzz seed is written under: the
+// hex SHA-256 of the payload, so the same bytes always land in the same file.
+func FuzzSeedName(payload []byte) string {
+	sum := sha256.Sum256(payload)
+	return hex.EncodeToString(sum[:])
+}
+
+// WriteFuzzSeed writes one payload as a Go fuzz corpus file in
+// fuzzTargetDir and returns its path. It is the unit ExportToFuzzCorpus is
+// built from, for a caller that has payloads rather than a fixture
+// directory — focus mutate's negative fixtures, for one.
+func WriteFuzzSeed(fuzzTargetDir string, payload []byte) (string, error) {
+	if err := os.MkdirAll(fuzzTargetDir, 0o755); err != nil {
+		return "", fmt.Errorf("creating fuzz corpus directory %s: %w", fuzzTargetDir, err)
+	}
+	seedName := FuzzSeedName(payload)
+	path := filepath.Join(fuzzTargetDir, seedName)
+	seed := fmt.Appendf(nil, "%s\n[]byte(%s)\n", fuzzSeedHeader, strconv.Quote(string(payload)))
+	if err := os.WriteFile(path, seed, 0o600); err != nil {
+		return "", fmt.Errorf("writing fuzz seed %s: %w", seedName, err)
+	}
+	return path, nil
 }
 
 // ExportFuzzSeeds is retained for callers written before the corpus format

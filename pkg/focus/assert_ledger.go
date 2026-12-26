@@ -21,14 +21,20 @@ import (
 // AssertLedgerCloseMetaProtocol checks that meta belongs to protocol version
 // wantProtocol.
 //
-// It accepts any LedgerCloseMeta — V0, V1 or V2 alike.
-func AssertLedgerCloseMetaProtocol(t TB, meta xdr.LedgerCloseMeta, wantProtocol uint32, opts ...Option) bool {
+// It accepts any LedgerCloseMeta — V0, V1 or V2 alike — in any Value form:
+// an xdr.LedgerCloseMeta, base64 XDR, raw bytes or a decoded *lens.Value.
+func AssertLedgerCloseMetaProtocol(t TB, meta Value, wantProtocol uint32, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertLedgerCloseMetaProtocol"
 	_ = newConfig(opts...)
 
+	lcm, ok := ledgerCloseMetaFrom(t, assertion, meta)
+	if !ok {
+		return false
+	}
+
 	var got uint32
-	if !guard(t, assertion, func() { got = meta.ProtocolVersion() }) {
+	if !guard(t, assertion, func() { got = lcm.ProtocolVersion() }) {
 		return false
 	}
 	if got == wantProtocol {
@@ -36,15 +42,15 @@ func AssertLedgerCloseMetaProtocol(t TB, meta xdr.LedgerCloseMeta, wantProtocol 
 	}
 
 	t.Errorf("%s: ledger %d closed at protocol version %d, want %d",
-		assertion, ledgerSeqOf(meta), got, wantProtocol)
+		assertion, ledgerSeqOf(lcm), got, wantProtocol)
 	return false
 }
 
 // AssertLedgerCloseTime checks that meta's close time falls within
 // [minUnix, maxUnix], inclusive, where both bounds are Unix seconds.
 //
-// It accepts any LedgerCloseMeta — V0, V1 or V2 alike.
-func AssertLedgerCloseTime(t TB, meta xdr.LedgerCloseMeta, minUnix, maxUnix int64, opts ...Option) bool {
+// It accepts any LedgerCloseMeta — V0, V1 or V2 alike — in any Value form.
+func AssertLedgerCloseTime(t TB, meta Value, minUnix, maxUnix int64, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertLedgerCloseTime"
 	_ = newConfig(opts...)
@@ -55,8 +61,13 @@ func AssertLedgerCloseTime(t TB, meta xdr.LedgerCloseMeta, minUnix, maxUnix int6
 		return false
 	}
 
+	lcm, ok := ledgerCloseMetaFrom(t, assertion, meta)
+	if !ok {
+		return false
+	}
+
 	var got int64
-	if !guard(t, assertion, func() { got = meta.LedgerCloseTime() }) {
+	if !guard(t, assertion, func() { got = lcm.LedgerCloseTime() }) {
 		return false
 	}
 	if got >= minUnix && got <= maxUnix {
@@ -64,10 +75,22 @@ func AssertLedgerCloseTime(t TB, meta xdr.LedgerCloseMeta, minUnix, maxUnix int6
 	}
 
 	t.Errorf("%s: ledger %d closed at %s (unix %d), want between %s and %s (unix %d..%d)",
-		assertion, ledgerSeqOf(meta),
+		assertion, ledgerSeqOf(lcm),
 		formatUnix(got), got,
 		formatUnix(minUnix), formatUnix(maxUnix), minUnix, maxUnix)
 	return false
+}
+
+// ledgerCloseMetaFrom reads a LedgerCloseMeta argument in any Value form and
+// reports a test failure when it cannot.
+func ledgerCloseMetaFrom(t TB, assertion string, v Value) (xdr.LedgerCloseMeta, bool) {
+	t.Helper()
+	lcm, err := xdrAs[xdr.LedgerCloseMeta](v, "LedgerCloseMeta")
+	if err != nil {
+		t.Errorf("%s: ledger close meta value could not be read: %v", assertion, err)
+		return xdr.LedgerCloseMeta{}, false
+	}
+	return lcm, true
 }
 
 // ledgerSeqOf names the ledger a failure message is about. It calls a

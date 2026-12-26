@@ -2,9 +2,50 @@
 
 This playbook provides battle-tested pipeline configurations for running `focus verify` in CI, publishing PR comment summaries, and capturing artifacts. It covers GitHub Actions and GitLab CI, with best practices for caching and exit-code handling.
 
-## GitHub Actions Workflow
+## Generating the workflow with `focus gen ci`
 
-Add this workflow to `.github/workflows/focus-verify.yml` in your repository:
+Rather than copying YAML from this page, generate a scheduled verification
+workflow with the flags your repository needs:
+
+```sh
+focus gen ci --provider github --schedule '0 6 * * 1' --paths testdata/ \
+  --network testnet --out .github/workflows/focus-verify.yml
+```
+
+The generated workflow:
+
+- runs on the schedule (and on demand via `workflow_dispatch`);
+- installs focus with `go install` — this binary's release by default, or the
+  one `--focus-version` names;
+- restores the `.focus` verify cache and saves it again after the run;
+- runs `focus verify --format junit`, uploads the JUnit report and writes a
+  summary table to the job page;
+- pins every action by commit SHA and asks only for `permissions: contents: read`,
+  so it does not bring weaker supply-chain practice into your repository.
+
+Repeat `--paths` for several fixture directories. The file starts with a
+header naming the focus version and the exact command that produced it, so
+anyone can regenerate it. Output is deterministic, so CI can check the
+committed workflow is current:
+
+```sh
+focus gen ci --provider github --schedule '0 6 * * 1' --paths testdata/ \
+  --network testnet --out .github/workflows/focus-verify.yml --check
+```
+
+`--check` writes nothing and exits with status 2 when the file is missing or
+would change. GitHub Actions is the only provider so far; GitLab CI is
+planned, and until then the hand-written configuration below applies.
+
+The same idea applies to Go replay tests: `focus gen test testdata/ --package
+mypkg_test --out replay_test.go --check` fails CI when a committed replay test
+no longer matches its fixtures.
+
+## GitHub Actions Workflow (hand-written)
+
+The generated workflow covers the scheduled check. For a workflow that also
+runs on pushes and pull requests and comments on drift, add this to
+`.github/workflows/focus-verify.yml` in your repository:
 
 ```yaml
 name: Focus Fixture Verification
@@ -227,6 +268,45 @@ focus_verify:
 
 ---
 
+## Remote Fixture Sources (S3 and GCS)
+
+`--file-source` also accepts `s3://bucket/prefix` and `gs://bucket/prefix`. Objects are cached under `.focus/cache/remote/`.
+
+```sh
+focus capture tx <hash> --file-source s3://my-bucket/dumps
+```
+
+### S3 and S3-compatible stores
+
+| Variable | Purpose |
+|---|---|
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Sign requests (SigV4). Required unless anonymous. |
+| `AWS_SESSION_TOKEN` | Needed with temporary credentials, such as an OIDC role in CI. |
+| `AWS_REGION` (or `AWS_DEFAULT_REGION`) | Bucket region. Defaults to `us-east-1`. |
+| `AWS_ENDPOINT_URL` | An S3-compatible store such as MinIO or Cloudflare R2. Uses path-style addressing. |
+
+Credentials are read from the environment only; `~/.aws` profiles and instance roles are not. In GitHub Actions, `aws-actions/configure-aws-credentials` exports these variables.
+
+### Google Cloud Storage
+
+The access token is taken from the first of:
+
+1. `GOOGLE_OAUTH_ACCESS_TOKEN`
+2. the metadata server, when running on Google Cloud
+3. `gcloud auth application-default print-access-token`, then `gcloud auth print-access-token`
+
+A service-account key file in `GOOGLE_APPLICATION_CREDENTIALS` is used through `gcloud`, so it must be installed.
+
+### Public buckets
+
+Set `FOCUS_REMOTE_ANONYMOUS=true` to send no credentials.
+
+### "access denied"
+
+The error names where the credentials came from. S3 also answers 403, not 404, for a missing object when the credentials lack `s3:ListBucket`, so a dump holding only some of the three transaction files needs that permission.
+
+---
+
 ## Best Practices
 
 ### 1. Always Use `--format json` in CI
@@ -261,6 +341,9 @@ Convert the JSON report to JUnit XML format so GitLab's test result UI shows the
 
 ### 8. Version-Pin the focus CLI
 
+`focus gen ci --focus-version vX.Y.Z` writes the pin into the generated
+workflow for you.
+
 Use `go install github.com/stellar-optics/stellar-focus/cmd/focus@latest` or pin to a specific version/version range in your CI configuration to ensure consistent behavior across runs.
 
 ### 9. Handle Network Errors Gracefully
@@ -279,8 +362,8 @@ Add a brief README section or `CI.md` file explaining:
 
 ## Related Documentation
 
-- [Golden Fixtures Guide & CI Integration](docs/golden_fixtures_guide.md) — fixture anatomy, `-focus.update`, `focus golden resolve`
-- [Reference Glossary](docs/reference/glossary.md) — terminology used throughout this playbook
+- [Golden Fixtures Guide & CI Integration](../golden_fixtures_guide.md) — fixture anatomy, `-focus.update`, `focus golden resolve`
+- [Reference Glossary](../reference/glossary.md) — terminology used throughout this playbook
 - `focus verify --help` — CLI help for all available flags
 - `focus verify --format json --help` — JSON output format details
 ---

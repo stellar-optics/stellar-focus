@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -271,7 +271,7 @@ func TestTamperingFailsChecksumAndAssertionTogether(t *testing.T) {
 		t.Errorf("VerifyChecksums() did not report a mismatch: %v", err)
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir))
 	if g.Assert("env", original) {
 		t.Fatal("Assert() passed against the hand-edited fixture")

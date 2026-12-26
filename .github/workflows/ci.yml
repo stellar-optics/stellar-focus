@@ -3,6 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+    # A tag push builds the release binary, so the version smoke test can
+    # check that it reports the tag rather than "dev".
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -18,7 +21,7 @@ env:
   # The single-platform jobs (lint, library, typescript-check) use these; the
   # build and test jobs take their Go version from the matrix instead.
   GO_VERSION: "1.25.x"
-  NODE_VERSION: "20"
+  NODE_VERSION: "22"
 
 # Every run step is bash on every runner, so the same script works on Windows
 # as it does on Linux and macOS.
@@ -36,50 +39,78 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         go-version: ["1.25.x", "1.26.x"]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: ${{ matrix.go-version }}
           cache: true
 
+      # The Makefile is the single list of what CI runs, so the two cannot
+      # drift apart.
       - name: Verify go.mod is tidy
-        run: |
-          go mod tidy
-          git diff --exit-code -- go.mod go.sum \
-            || { echo "::error::go.mod/go.sum are not tidy; run 'go mod tidy'"; exit 1; }
+        run: make tidy-check
 
       - name: Verify formatting
-        run: |
-          unformatted="$(gofmt -l .)"
-          if [ -n "$unformatted" ]; then
-            echo "::error::These files are not gofmt'd:"
-            echo "$unformatted"
-            exit 1
-          fi
+        run: make fmt-check
 
       - name: Build
-        run: go build ./...
+        run: make build
 
       - name: Vet
-        run: go vet ./...
+        run: make vet
 
   lint:
     name: Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
 
-      # v7+ is required: .golangci.yml uses the golangci-lint v2 config schema,
-      # which older versions of the action cannot parse.
-      - uses: golangci/golangci-lint-action@v9
+      # v9 is required: .golangci.yml uses the golangci-lint v2 config schema,
+      # which older versions of the action cannot parse. The linter version is
+      # pinned so a release cannot change lint results without a commit here.
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
-          version: latest
+          version: v2.12.2
+
+  dependency-pins:
+    name: Sibling modules are tagged releases
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # focus's decoding and diffing live in stellar-xdr-lens, so main has to
+      # name a released version of it. A branch may need an unreleased commit
+      # while the two are developed together, so there it is only a warning.
+      - name: Check stellar-optics requirements in go.mod
+        run: |
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            bash scripts/check_pins.sh
+          else
+            bash scripts/check_pins.sh --warn
+          fi
+
+  deadcode:
+    name: Dead code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # deadcode is built from golang.org/x/tools, which needs Go 1.26.
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.x"
+          cache: true
+
+      # Fails on any function in cmd/focus or internal/cli that no program or
+      # test reaches, beyond the known findings in scripts/deadcode_baseline.txt.
+      - name: No new unreachable functions
+        run: bash scripts/deadcode.sh
 
   bench:
     name: Benchmark regression check
@@ -121,10 +152,22 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         go-version: ["1.25.x", "1.26.x"]
+    # TEMPORARY, tracked by #488, re-evaluate by 2027-03-31: windows-latest
+    # with Go 1.26.x intermittently dies with a Go runtime fatal error
+    # ("exception dispatched below goroutine stack bottom",
+    # "unsafe.Slice: len out of range") inside pkg/focus tests — about 2
+    # failures in 11 runs on main, never seen on 1.25.x on the same runner,
+    # and this repository has no `unsafe` usage of its own, so the crash is
+    # coming from a dependency or the Go 1.26 runtime on Windows, not from
+    # this package's code. Letting only that one cell continue on error
+    # keeps it red-flagged in the run summary without blocking every PR.
+    # Remove this once the root cause (#488) is fixed upstream or worked
+    # around.
+    continue-on-error: ${{ matrix.os == 'windows-latest' && matrix.go-version == '1.26.x' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: ${{ matrix.go-version }}
           cache: true
@@ -138,11 +181,7 @@ jobs:
         run: go test ./pkg/golden -run TestSavedFixturesAreByteIdentical -count=1 -v
 
       - name: Test with race detector and coverage
-        run: |
-          go test -race -covermode=atomic \
-            -coverprofile=coverage.out \
-            -coverpkg=./pkg/...,./internal/cli \
-            ./...
+        run: make cover
 
       - name: Doc snippets compile
         run: go test ./internal/doccheck -count=1 -v
@@ -160,7 +199,7 @@ jobs:
         run: bash scripts/coverage_floor.sh
 
       - name: Upload coverage profile
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage
           path: coverage.out
@@ -179,9 +218,9 @@ jobs:
       # the version the module targets.
       GO_VERSION: "1.27.x"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -189,16 +228,9 @@ jobs:
       # The golden deserializer and the template engine read arbitrary files
       # and arbitrary text. Malformed input returning an error is the pass; a
       # panic, a hang or an unbounded allocation fails the run. Go executes
-      # one fuzz target per invocation, so each target is its own step.
-      - name: Fuzz the golden fixture deserializer
-        run: |
-          go test ./pkg/fuzz -run '^$' \
-            -fuzz '^FuzzGoldenDeserializer$' -fuzztime 30s -fuzzminimizetime 10s
-
-      - name: Fuzz template interpolation
-        run: |
-          go test ./pkg/fuzz -run '^$' \
-            -fuzz '^FuzzInterpolate$' -fuzztime 30s -fuzzminimizetime 10s
+      # one fuzz target per invocation, and `make fuzz` runs each in turn.
+      - name: Fuzz
+        run: make fuzz FUZZTIME=30s
 
       - name: Fuzz compressed fixture reading
         run: |
@@ -209,24 +241,61 @@ jobs:
     name: Library smoke test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
 
       # Everything here is offline: no network endpoint is contacted, so an
       # RPC outage cannot turn the build red.
+      - name: Run the library smoke test
+        run: make smoke
+
       - name: Build the focus command
         run: go build -o focus ./cmd/focus
 
       - name: help and version
         run: |
           ./focus --help > /dev/null
-          ./focus version > /dev/null
           ./focus capture --help > /dev/null
           ./focus verify --help > /dev/null
+
+      - name: --extract-specs is declared once
+        run: |
+          count="$(./focus capture tx --help | grep -c -- '--extract-specs')"
+          if [ "$count" -ne 1 ]; then
+            echo "::error::focus capture tx --help lists --extract-specs $count times"
+            exit 1
+          fi
+
+      # A binary built from a checkout carries its module version and commit
+      # in its build info; "dev" alone would mean the fallback is broken.
+      - name: version reports a real build
+        run: |
+          line="$(./focus version)"
+          echo "$line"
+          case "$line" in
+            "focus dev (go"*) echo "::error::version is bare dev, with no commit: $line"; exit 1 ;;
+            "focus "*" ("*"lens v"*")") ;;
+            *) echo "::error::unexpected version line: $line"; exit 1 ;;
+          esac
+          ./focus version --json | python3 -c '
+          import json, sys
+          info = json.load(sys.stdin)
+          want = ["commit", "go", "lens", "modified", "version"]
+          assert sorted(info) == want, sorted(info)
+          '
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            case "$line" in
+              "focus $GITHUB_REF_NAME ("*) ;;
+              *) echo "::error::a build of tag $GITHUB_REF_NAME reports: $line"; exit 1 ;;
+            esac
+          fi
+
+      - name: pkg/capture builds for wasm
+        run: GOARCH=wasm GOOS=wasip1 go build ./pkg/capture
 
       - name: an unknown network is rejected without a request
         run: |
@@ -244,6 +313,19 @@ jobs:
             go list -deps ./pkg/focus | grep 'spf13'
             exit 1
           fi
+
+      # The require packages are imported into downstream test binaries; the
+      # parity audit that checks them lives in internal/audit so they do not
+      # drag Go's AST tooling in with them.
+      - name: the require packages carry no AST tooling
+        run: |
+          for pkg in ./pkg/focus/require ./pkg/golden/require; do
+            if go list -deps "$pkg" | grep -qE '^go/(ast|parser|token)$'; then
+              echo "::error::$pkg pulls in Go AST tooling"
+              go list -deps "$pkg" | grep -E '^go/(ast|parser|token)$'
+              exit 1
+            fi
+          done
 
       # The AST check states the whole boundary, not just the CLI half: only
       # the standard library, the Stellar SDK, lens and this module itself may
@@ -313,24 +395,82 @@ jobs:
           grep -q '"decoded"' testdata/envelope.golden.json \
             || { echo "::error::the golden file has no decoded section"; exit 1; }
 
-  typescript-check:
-    name: TypeScript type-check
+  deps-bounds:
+    name: Dependency bounds (${{ matrix.bound }})
+    runs-on: ubuntu-latest
+    # A consumer's go-stellar-sdk or Go toolchain will not always match the
+    # module graph this repo tests against day to day. These jobs test the
+    # declared floor and the latest ceiling instead, so breakage against
+    # either is discovered here rather than by a downstream user. They do
+    # not yet block merges — see the issue this job was added for — so a
+    # failure here is a signal to investigate, not a required check.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        bound: [minimum, latest]
+        include:
+          - bound: minimum
+            go-version: "1.25.x"
+          - bound: latest
+            go-version: "1.26.x"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go-version }}
+          cache: true
+
+      - name: Downgrade go-stellar-sdk to its oldest listed version
+        if: matrix.bound == 'minimum'
+        run: |
+          oldest="$(go list -m -versions github.com/stellar/go-stellar-sdk | awk '{print $2}')"
+          if [ -z "$oldest" ]; then
+            echo "::error::could not list any version of go-stellar-sdk older than the one required"
+            exit 1
+          fi
+          echo "oldest listed version: $oldest"
+          go get github.com/stellar/go-stellar-sdk@"$oldest"
+          go mod tidy
+
+      - name: Upgrade every dependency to latest
+        if: matrix.bound == 'latest'
+        run: |
+          go get -u ./...
+          go mod tidy
+
+      - name: Build against the ${{ matrix.bound }} module graph
+        run: go build ./...
+
+      - name: Test against the ${{ matrix.bound }} module graph
+        run: go test ./...
+
+  docs-links:
+    name: Markdown relative links
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v7
+      - name: Check relative Markdown links
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --offline --no-progress --root-dir "${{ github.workspace }}"
+            README.md docs 'pkg/**/README.md'
+          fail: true
+
+  typescript-check:
+    name: TypeScript type-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
           cache-dependency-path: examples/package-lock.json
 
-      - name: Install TypeScript example deps
-        run: |
-          cd examples
-          npm ci
-
-      - name: Type-check lifecycle.ts
-        run: |
-          cd examples
-          npm run typecheck
+      - name: Type-check the examples project
+        run: make examples

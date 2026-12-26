@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 const modulePath = "github.com/stellar-optics/stellar-focus/"
@@ -86,7 +86,7 @@ func TestDecoupledAssertionReportsDiff(t *testing.T) {
 	t.Parallel()
 	want := envelopeValue(t, paymentOp(t, 100))
 	got := envelopeValue(t, paymentOp(t, 200))
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEnvelopeEqual(tb, want, got) {
 		t.Fatal("different envelopes compared equal")
 	}

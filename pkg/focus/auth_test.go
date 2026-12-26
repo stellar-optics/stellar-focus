@@ -7,9 +7,9 @@ import (
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // Contract invocation authorizations are read out of the envelope, so every
@@ -384,7 +384,7 @@ func TestAssertContractAuthValidPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertContractAuthValid(tb, tc.envelope, tc.invoker, tc.call) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -605,7 +605,7 @@ func TestAssertContractAuthValidFailureMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertContractAuthValid(tb, tc.envelope, tc.invoker, tc.call) {
 				t.Fatal("assertion passed when it should have failed")
 			}
@@ -637,7 +637,7 @@ func TestAssertContractAuthValidWithoutAuthorizations(t *testing.T) {
 	t.Run("a classic transaction lists its operations", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertContractAuthValid(tb, envelopeValue(t, paymentOp(t, 100)), testSource, focus.ContractCall{}) {
 			t.Fatal("assertion passed on a transaction with no operations to invoke a contract")
 		}
@@ -664,7 +664,7 @@ func TestAssertContractAuthValidWithoutAuthorizations(t *testing.T) {
 		// A real mainnet fee-bump envelope whose harvest call required no
 		// authorization: the diagnosis must say so rather than suggest the
 		// transaction is classic.
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertContractAuthValid(tb, fixture(t, "tx_soroban.env"), testSource, focus.ContractCall{}) {
 			t.Fatal("assertion passed on an invocation with no authorization entries")
 		}
@@ -696,7 +696,7 @@ func TestAssertContractAuthValidWithoutAuthorizations(t *testing.T) {
 			authOperation(createContractHostFunction(t), nil),
 		)
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertContractAuthValid(tb, env, testSource, focus.ContractCall{}) {
 			t.Fatal("assertion passed on operations with no authorization entries")
 		}
@@ -722,7 +722,7 @@ func TestAssertContractAuthValidWithoutAuthorizations(t *testing.T) {
 		}})
 		wrapped := &lens.Value{Type: "TransactionEnvelope", Raw: &env}
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertContractAuthValid(tb, wrapped, testSource, focus.ContractCall{}) {
 			t.Fatal("assertion passed on an operation with no function")
 		}
@@ -816,7 +816,7 @@ func TestAssertContractAuthValidDiagnosesBadInput(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertContractAuthValid(tb, tc.envelope, tc.invoker, tc.call) {
 				t.Fatal("assertion passed for invalid input")
 			}
@@ -850,7 +850,7 @@ func TestAssertContractAuthValidReportsRatherThanPanics(t *testing.T) {
 	t.Run("an argument with no value", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertContractAuthValid(tb, envelopeValue(t, paymentOp(t, 100)), testSource,
 			focus.ContractCall{Contract: alpha, Args: []any{xdr.ScVal{Type: xdr.ScValTypeScvU32}}})
 		msg, err := tb.Message()
@@ -868,7 +868,7 @@ func TestAssertContractAuthValidReportsRatherThanPanics(t *testing.T) {
 
 		wrapped := &lens.Value{Type: "TransactionEnvelope",
 			Raw: &xdr.TransactionEnvelope{Type: xdr.EnvelopeType(42)}}
-		tb := faketb.New()
+		tb := focustest.New()
 		focus.AssertContractAuthValid(tb, wrapped, testSource, focus.ContractCall{})
 		msg, err := tb.Message()
 		if err != nil {
@@ -893,7 +893,7 @@ func TestRequireContractAuthValidMirror(t *testing.T) {
 	t.Run("silent on success", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		require.ContractAuthValid(tb, valid, testSource, focus.ContractCall{Contract: alpha})
 		if tb.Failed() {
 			t.Errorf("require reported a failure for a valid authorization:\n%s", tb.Output())
@@ -903,7 +903,7 @@ func TestRequireContractAuthValidMirror(t *testing.T) {
 	t.Run("fatal on failure with the assert message", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		require.ContractAuthValid(tb, classic, testSource, focus.ContractCall{})
 		if len(tb.Errors) != 0 || len(tb.Fatals) != 1 {
 			t.Errorf("require used Errorf instead of Fatalf (errors=%d fatals=%d)",

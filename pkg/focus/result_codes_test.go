@@ -6,9 +6,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // operationResultWithCode builds a bare operation result carrying an
@@ -45,7 +45,7 @@ func TestAssertOperationResultCodePasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertOperationResultCode(tb, tc.result, tc.index, tc.want) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -115,7 +115,7 @@ func TestAssertOperationResultCodeFailureMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertOperationResultCode(tb, tc.result, tc.index, tc.want) {
 				t.Fatal("assertion passed when it should have failed")
 			}
@@ -166,7 +166,7 @@ func TestAssertFeeBumpInnerResultCode(t *testing.T) {
 	t.Run("inner failure matches expected short code", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertFeeBumpInnerResultCode(tb, fbFailed, "tx_bad_seq") {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -176,7 +176,7 @@ func TestAssertFeeBumpInnerResultCode(t *testing.T) {
 	t.Run("inner success matches expected short code", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertFeeBumpInnerResultCode(tb, fbSuccess, "tx_success") {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -186,7 +186,7 @@ func TestAssertFeeBumpInnerResultCode(t *testing.T) {
 	t.Run("inner code mismatch reports outer vs inner and remediation", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertFeeBumpInnerResultCode(tb, fbFailed, "tx_bad_auth") {
 			t.Fatal("assertion passed when inner code mismatched")
 		}
@@ -208,7 +208,7 @@ func TestAssertFeeBumpInnerResultCode(t *testing.T) {
 	t.Run("non-fee-bump transaction result fails", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertFeeBumpInnerResultCode(tb, regularFailed, "tx_bad_seq") {
 			t.Fatal("assertion passed for non-fee-bump result")
 		}
@@ -220,7 +220,7 @@ func TestAssertFeeBumpInnerResultCode(t *testing.T) {
 	t.Run("invalid result input fails", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertFeeBumpInnerResultCode(tb, nil, "tx_bad_seq") {
 			t.Fatal("assertion passed for nil input")
 		}

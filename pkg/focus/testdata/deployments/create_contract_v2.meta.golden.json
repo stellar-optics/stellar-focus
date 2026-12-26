@@ -1,0 +1,930 @@
+{
+  "format": "focus/v1",
+  "type": "TransactionMeta",
+  "description": "the meta of the same deployment",
+  "xdr": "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",
+  "captured": {
+    "network": "testnet",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "ledger": 6352989,
+    "txHash": "80fff440f212c04c5a3ffc2299c9443f115c582c267dc945fd24acc766fb5a96",
+    "at": "2026-12-20T17:51:58Z"
+  },
+  "decoded": {
+    "type": "TransactionMeta",
+    "value": {
+      "V": 4,
+      "V4": {
+        "DiagnosticEvents": [
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvVoid"
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "fn_call",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Bytes": "9165c31fb28481a03c5655e86307287f09483dbce30ab20dc44fc7fde424f516",
+                      "Type": "ScValTypeScvBytes"
+                    },
+                    {
+                      "Sym": "__constructor",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvVoid"
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "fn_return",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "__constructor",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "ContractId": "9165c31fb28481a03c5655e86307287f09483dbce30ab20dc44fc7fde424f516",
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 2
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "read_entry",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 1
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "write_entry",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 0
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "ledger_read_byte",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 104
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "ledger_write_byte",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 0
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "read_key_byte",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 0
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "write_key_byte",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 0
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "read_data_byte",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 104
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "write_data_byte",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 0
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "read_code_byte",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 0
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "write_code_byte",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 0
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "emit_event",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 40
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "emit_event_byte",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 791817
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "cpu_insn",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 2447550
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "mem_byte",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 357291
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "invoke_time_nsecs",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 48
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "max_rw_key_byte",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 104
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "max_rw_data_byte",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 0
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "max_rw_code_byte",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "Type": "ScValTypeScvU64",
+                    "U64": 0
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "core_metrics",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Sym": "max_emit_event_byte",
+                      "Type": "ScValTypeScvSymbol"
+                    }
+                  ]
+                }
+              },
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeDiagnostic"
+            },
+            "InSuccessfulContractCall": true
+          }
+        ],
+        "Events": [
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "I128": {
+                      "Hi": 0,
+                      "Lo": 100115
+                    },
+                    "Type": "ScValTypeScvI128"
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "fee",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Address": {
+                        "AccountId": "GDW7IYQ3ODCBQPZNYSZZMCELWPHHGFAHNVWDEDJAKM64EMTBIGJT4HEX",
+                        "Type": "ScAddressTypeScAddressTypeAccount"
+                      },
+                      "Type": "ScValTypeScvAddress"
+                    }
+                  ]
+                }
+              },
+              "ContractId": "d7928b72c2703ccfeaf7eb9ff4ef4d504a55a8b979fc9b450ea2c842b4d1ce61",
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeContract"
+            },
+            "Stage": "TransactionEventStageTransactionEventStageBeforeAllTxs"
+          },
+          {
+            "Event": {
+              "Body": {
+                "V": 0,
+                "V0": {
+                  "Data": {
+                    "I128": {
+                      "Hi": -1,
+                      "Lo": 18446744073709534826
+                    },
+                    "Type": "ScValTypeScvI128"
+                  },
+                  "Topics": [
+                    {
+                      "Sym": "fee",
+                      "Type": "ScValTypeScvSymbol"
+                    },
+                    {
+                      "Address": {
+                        "AccountId": "GDW7IYQ3ODCBQPZNYSZZMCELWPHHGFAHNVWDEDJAKM64EMTBIGJT4HEX",
+                        "Type": "ScAddressTypeScAddressTypeAccount"
+                      },
+                      "Type": "ScValTypeScvAddress"
+                    }
+                  ]
+                }
+              },
+              "ContractId": "d7928b72c2703ccfeaf7eb9ff4ef4d504a55a8b979fc9b450ea2c842b4d1ce61",
+              "Ext": {
+                "V": 0
+              },
+              "Type": "ContractEventTypeContract"
+            },
+            "Stage": "TransactionEventStageTransactionEventStageAfterAllTxs"
+          }
+        ],
+        "Ext": {
+          "V": 0
+        },
+        "Operations": [
+          {
+            "Changes": [
+              {
+                "Created": {
+                  "Data": {
+                    "Ttl": {
+                      "KeyHash": [
+                        219,
+                        183,
+                        16,
+                        156,
+                        208,
+                        186,
+                        6,
+                        49,
+                        249,
+                        12,
+                        220,
+                        215,
+                        165,
+                        78,
+                        207,
+                        94,
+                        175,
+                        93,
+                        181,
+                        167,
+                        25,
+                        57,
+                        180,
+                        251,
+                        126,
+                        211,
+                        155,
+                        91,
+                        178,
+                        130,
+                        206,
+                        141
+                      ],
+                      "LiveUntilLedgerSeq": 6473948
+                    },
+                    "Type": "LedgerEntryTypeTtl"
+                  },
+                  "Ext": {
+                    "V": 0
+                  },
+                  "LastModifiedLedgerSeq": 6352989
+                },
+                "Type": "LedgerEntryChangeTypeLedgerEntryCreated"
+              },
+              {
+                "Created": {
+                  "Data": {
+                    "ContractData": {
+                      "Contract": {
+                        "ContractId": "9165c31fb28481a03c5655e86307287f09483dbce30ab20dc44fc7fde424f516",
+                        "Type": "ScAddressTypeScAddressTypeContract"
+                      },
+                      "Durability": "ContractDataDurabilityPersistent",
+                      "Ext": {
+                        "V": 0
+                      },
+                      "Key": {
+                        "Type": "ScValTypeScvLedgerKeyContractInstance"
+                      },
+                      "Val": {
+                        "Instance": {
+                          "Executable": {
+                            "Type": "ContractExecutableTypeContractExecutableWasm",
+                            "WasmHash": [
+                              175,
+                              239,
+                              131,
+                              74,
+                              191,
+                              131,
+                              102,
+                              41,
+                              255,
+                              164,
+                              122,
+                              252,
+                              119,
+                              155,
+                              30,
+                              51,
+                              233,
+                              52,
+                              250,
+                              65,
+                              255,
+                              161,
+                              95,
+                              62,
+                              233,
+                              21,
+                              163,
+                              92,
+                              212,
+                              67,
+                              75,
+                              181
+                            ]
+                          }
+                        },
+                        "Type": "ScValTypeScvContractInstance"
+                      }
+                    },
+                    "Type": "LedgerEntryTypeContractData"
+                  },
+                  "Ext": {
+                    "V": 0
+                  },
+                  "LastModifiedLedgerSeq": 6352989
+                },
+                "Type": "LedgerEntryChangeTypeLedgerEntryCreated"
+              }
+            ],
+            "Ext": {
+              "V": 0
+            }
+          }
+        ],
+        "SorobanMeta": {
+          "Ext": {
+            "V": 1,
+            "V1": {
+              "Ext": {
+                "V": 0
+              },
+              "RentFeeCharged": 79815,
+              "TotalNonRefundableResourceFeeCharged": 3312,
+              "TotalRefundableResourceFeeCharged": 79913
+            }
+          },
+          "ReturnValue": {
+            "Address": {
+              "ContractId": "9165c31fb28481a03c5655e86307287f09483dbce30ab20dc44fc7fde424f516",
+              "Type": "ScAddressTypeScAddressTypeContract"
+            },
+            "Type": "ScValTypeScvAddress"
+          }
+        },
+        "TxChangesBefore": [
+          {
+            "State": {
+              "Data": {
+                "Account": {
+                  "AccountId": "GDW7IYQ3ODCBQPZNYSZZMCELWPHHGFAHNVWDEDJAKM64EMTBIGJT4HEX",
+                  "Balance": 99949126121,
+                  "Ext": {
+                    "V": 1,
+                    "V1": {
+                      "Ext": {
+                        "V": 2,
+                        "V2": {
+                          "Ext": {
+                            "V": 3,
+                            "V3": {
+                              "Ext": {
+                                "V": 0
+                              },
+                              "SeqLedger": 6352988,
+                              "SeqTime": 1797788596
+                            }
+                          },
+                          "NumSponsored": 0,
+                          "NumSponsoring": 0
+                        }
+                      },
+                      "Liabilities": {
+                        "Buying": 0,
+                        "Selling": 0
+                      }
+                    }
+                  },
+                  "Flags": 0,
+                  "HomeDomain": "",
+                  "NumSubEntries": 0,
+                  "SeqNum": 27285871396913153,
+                  "Thresholds": "01000000"
+                },
+                "Type": "LedgerEntryTypeAccount"
+              },
+              "Ext": {
+                "V": 0
+              },
+              "LastModifiedLedgerSeq": 6352989
+            },
+            "Type": "LedgerEntryChangeTypeLedgerEntryState"
+          },
+          {
+            "Type": "LedgerEntryChangeTypeLedgerEntryUpdated",
+            "Updated": {
+              "Data": {
+                "Account": {
+                  "AccountId": "GDW7IYQ3ODCBQPZNYSZZMCELWPHHGFAHNVWDEDJAKM64EMTBIGJT4HEX",
+                  "Balance": 99949126121,
+                  "Ext": {
+                    "V": 1,
+                    "V1": {
+                      "Ext": {
+                        "V": 2,
+                        "V2": {
+                          "Ext": {
+                            "V": 3,
+                            "V3": {
+                              "Ext": {
+                                "V": 0
+                              },
+                              "SeqLedger": 6352989,
+                              "SeqTime": 1797788601
+                            }
+                          },
+                          "NumSponsored": 0,
+                          "NumSponsoring": 0
+                        }
+                      },
+                      "Liabilities": {
+                        "Buying": 0,
+                        "Selling": 0
+                      }
+                    }
+                  },
+                  "Flags": 0,
+                  "HomeDomain": "",
+                  "NumSubEntries": 0,
+                  "SeqNum": 27285871396913154,
+                  "Thresholds": "01000000"
+                },
+                "Type": "LedgerEntryTypeAccount"
+              },
+              "Ext": {
+                "V": 0
+              },
+              "LastModifiedLedgerSeq": 6352989
+            }
+          }
+        ]
+      }
+    }
+  }
+}

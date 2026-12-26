@@ -7,8 +7,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func TestAssertClawbackClaimableBalanceMeta(t *testing.T) {
@@ -27,12 +27,12 @@ func TestAssertClawbackClaimableBalanceMeta(t *testing.T) {
 		return decoded
 	}
 	metaXDR := decodeMeta(meta)
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertClawbackClaimableBalanceMeta(tb, metaXDR, id) {
 		t.Fatalf("removed balance was not accepted: %s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertClawbackClaimableBalanceMeta(tb, metaXDR, otherClaimableBalanceID()) {
 		t.Fatal("different balance ID passed")
 	}
@@ -40,7 +40,7 @@ func TestAssertClawbackClaimableBalanceMeta(t *testing.T) {
 		t.Errorf("ID mismatch failure was unclear: %s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertClawbackClaimableBalanceMeta(tb, decodeMeta(metaV2(t)), id) {
 		t.Fatal("missing deletion passed")
 	}

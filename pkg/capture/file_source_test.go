@@ -287,8 +287,13 @@ func TestFileSourceRemoteMissingTransaction(t *testing.T) {
 
 func TestFileSourceRemoteOfflineFallbackWithoutCredentials(t *testing.T) {
 	// Ensure standard credentials are not set for this test.
-	os.Unsetenv("AWS_ACCESS_KEY_ID")
-	os.Unsetenv("GOOGLE_APPLICATION_CREDENTIALS")
+	// An unreachable metadata server and an empty PATH keep the GCS token
+	// lookup offline on machines that have either.
+	for _, name := range []string{"AWS_ACCESS_KEY_ID", "AWS_ENDPOINT_URL", "FOCUS_REMOTE_ANONYMOUS",
+		"GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_OAUTH_ACCESS_TOKEN", "PATH"} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("GCE_METADATA_HOST", "127.0.0.1:1")
 
 	s3Src := capture.NewFileSource("s3://production-bucket/dumps").WithCacheDir(t.TempDir())
 	_, err := s3Src.Transaction(context.Background(), dumpHash)

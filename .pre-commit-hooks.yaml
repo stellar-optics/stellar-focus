@@ -1,0 +1,19 @@
+- id: focus-lint
+  name: focus lint
+  description: Check golden fixtures for corruption without contacting the network.
+  entry: focus lint
+  language: golang
+  types: [text]
+  files: '\.golden\.(json|ya?ml|txt)$'
+  pass_filenames: true
+  require_serial: true
+
+- id: focus-verify
+  name: focus verify
+  description: Re-check stored fixtures against the chain (needs network access).
+  entry: focus verify
+  language: golang
+  pass_filenames: false
+  always_run: true
+  require_serial: true
+  stages: [pre-push, manual]

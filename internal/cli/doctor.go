@@ -4,13 +4,17 @@ package cli
 //
 // A contributor whose first run fails should be told which piece is wrong —
 // the toolchain, the endpoint, the cache directory, a missing companion
-// binary — rather than left to infer it from a stack trace. The checks are
-// read-only apart from creating the cache directory, which is the directory
-// the tool would create on its first capture anyway.
+// binary — rather than left to infer it from a stack trace. The checks leave
+// nothing behind in the working directory.
 
 import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -21,12 +25,15 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/stellar/go-stellar-sdk/clients/rpcclient"
 
 	"github.com/stellar-optics/stellar-focus/pkg/capture"
+	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
-// minimumGoMinor is the oldest Go release focus supports: 1.22.
-const minimumGoMinor = 22
+// minimumGoMinor is the oldest Go release focus supports: 1.25, the version
+// go.mod declares. A test fails if the two drift apart.
+const minimumGoMinor = 25
 
 // doctorCheck is the outcome of one check.
 type doctorCheck struct {
@@ -45,27 +52,35 @@ func newDoctorCmd(cfg *config, stdout io.Writer) *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
 		Short: "Validate the local development environment and CLI dependencies",
-		Long: `Check that the local environment can capture and verify fixtures.
+		Long: fmt.Sprintf(`Check that the local environment can capture and verify fixtures.
 
 The checks are:
 
-  - Go Runtime: this binary was built with Go 1.22 or newer.
-  - Soroban RPC: the configured RPC endpoint answers over HTTPS.
-  - Horizon: the configured Horizon endpoint answers over HTTPS.
-  - Cache Directory: .focus/cache exists and is writable.
-  - Companion tools: stellar-xdr-lens and the gh CLI are on PATH. These are
-    optional and only improve diffs and issue links.
+  - Go Runtime: this binary was built with Go 1.%d or newer.
+  - Soroban RPC: getHealth reports healthy and getNetwork reports the
+    passphrase of --network (or --passphrase). The retained ledger range is
+    shown.
+  - Horizon: the root resource reports the same passphrase, and supports the
+    protocol the network is running.
+  - Cache Directory: .focus/cache is writable, or can be created. Nothing is
+    created by this check.
+  - Companion tools: lens (from stellar-xdr-lens), the stellar CLI and the gh
+    CLI are on PATH. These are optional.
 
-Exit status is 0 when every required check passes and 1 when one fails.`,
+The first line is the same one focus version prints, so a pasted doctor
+report says which focus and lens versions it came from.
+
+Exit status is 0 when every required check passes and 1 when one fails.`, minimumGoMinor),
 		Example: `  focus doctor
   focus doctor --network mainnet
   focus doctor --rpc-url http://localhost:8000/rpc`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			fmt.Fprintf(stdout, "%s\n\n", buildVersion())
 			checks := []doctorCheck{
 				checkGoRuntime(),
-				checkRPCEndpoint(cfg),
-				checkHorizonEndpoint(cfg),
+				checkRPCEndpoint(cmd.Context(), cfg),
+				checkHorizonEndpoint(cmd.Context(), cfg),
 				checkCacheDirectory(),
 			}
 			checks = append(checks, checkCompanionTools()...)
@@ -134,8 +149,9 @@ func goMinorVersion(version string) (int, bool) {
 	return minor, true
 }
 
-// checkRPCEndpoint reports whether the Soroban RPC endpoint answers.
-func checkRPCEndpoint(cfg *config) doctorCheck {
+// checkRPCEndpoint reports whether the Soroban RPC endpoint is healthy and
+// serves the expected network.
+func checkRPCEndpoint(ctx context.Context, cfg *config) doctorCheck {
 	override := ""
 	if cfg.source() == sourceRPC {
 		override = cfg.rpcURL()
@@ -144,11 +160,12 @@ func checkRPCEndpoint(cfg *config) doctorCheck {
 	if err != nil {
 		return doctorCheck{Label: "Soroban RPC", Detail: err.Error()}
 	}
-	return probeEndpoint("Soroban RPC", endpoint, cfg.timeout())
+	return probeRPC(ctx, endpoint, expectedPassphrase(cfg), probeTimeout(cfg))
 }
 
-// checkHorizonEndpoint reports whether the Horizon endpoint answers.
-func checkHorizonEndpoint(cfg *config) doctorCheck {
+// checkHorizonEndpoint reports whether the Horizon endpoint serves the
+// expected network.
+func checkHorizonEndpoint(ctx context.Context, cfg *config) doctorCheck {
 	override := ""
 	if cfg.source() == sourceHorizon {
 		override = cfg.rpcURL()
@@ -157,63 +174,150 @@ func checkHorizonEndpoint(cfg *config) doctorCheck {
 	if err != nil {
 		return doctorCheck{Label: "Horizon", Detail: err.Error()}
 	}
-	return probeEndpoint("Horizon", endpoint, cfg.timeout())
+	return probeHorizon(ctx, endpoint, expectedPassphrase(cfg), probeTimeout(cfg))
 }
 
-// probeEndpoint performs one HTTPS request and reports the latency.
+// expectedPassphrase is what an endpoint should report: --passphrase, else
+// that of --network, else empty for a network focus cannot name.
+func expectedPassphrase(cfg *config) string {
+	return cmp.Or(cfg.passphrase(), golden.PassphraseFor(cfg.network()))
+}
+
+func probeTimeout(cfg *config) time.Duration {
+	if timeout := cfg.timeout(); timeout > 0 {
+		return timeout
+	}
+	return 10 * time.Second
+}
+
+// probeRPC asks an endpoint for getHealth and getNetwork with the client the
+// capture path uses, so anything that is not Soroban RPC fails.
 //
 // The request goes through the default transport, so TLS certificate
 // verification and proxy settings are exactly the ones a capture and a
-// verify would use: doctor must diagnose the environment the tool actually
-// runs in, not a simplified one.
-func probeEndpoint(label, endpoint string, timeout time.Duration) doctorCheck {
-	if timeout <= 0 {
-		timeout = 10 * time.Second
+// verify would use.
+func probeRPC(ctx context.Context, endpoint, passphrase string, timeout time.Duration) doctorCheck {
+	fail := func(format string, args ...any) doctorCheck {
+		return doctorCheck{Label: "Soroban RPC", Detail: endpoint + " " + fmt.Sprintf(format, args...)}
 	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	client := rpcclient.NewClient(endpoint, &http.Client{Timeout: timeout})
+	//nolint:errcheck // nothing useful to do if closing a probe client fails.
+	defer client.Close()
 
-	client := &http.Client{Timeout: timeout}
 	start := time.Now()
-	resp, err := client.Get(endpoint + "/.well-known/stellar")
-	latency := time.Since(start)
+	health, err := client.GetHealth(ctx)
 	if err != nil {
-		return doctorCheck{Label: label, Detail: fmt.Sprintf("%s unreachable: %v", endpoint, err)}
+		return fail("getHealth failed: %v", err)
 	}
-	defer resp.Body.Close()
-
-	detail := fmt.Sprintf("%s (latency: %s)", endpoint, latency.Round(time.Millisecond))
-	if resp.StatusCode >= 500 {
-		return doctorCheck{Label: label, Detail: detail + fmt.Sprintf(" (HTTP %d)", resp.StatusCode)}
+	latency := time.Since(start).Round(time.Millisecond)
+	if health.Status != "healthy" {
+		return fail("is not healthy: status %q", health.Status)
 	}
-	return doctorCheck{Label: label, Detail: detail, OK: true}
+	net, err := client.GetNetwork(ctx)
+	if err != nil {
+		return fail("getNetwork failed: %v", err)
+	}
+	if net.Passphrase == "" {
+		return fail("reported no network passphrase")
+	}
+	if passphrase != "" && net.Passphrase != passphrase {
+		return fail("serves the wrong network: passphrase %q, expected %q", net.Passphrase, passphrase)
+	}
+	return doctorCheck{Label: "Soroban RPC", OK: true, Detail: fmt.Sprintf(
+		"%s (latency: %s, healthy, latest ledger %d, retains from ledger %d, passphrase %q)",
+		endpoint, latency, health.LatestLedger, health.OldestLedger, net.Passphrase)}
 }
 
-// checkCacheDirectory reports whether .focus/cache exists and can be written.
+// probeHorizon reads Horizon's root resource.
+func probeHorizon(ctx context.Context, endpoint, passphrase string, timeout time.Duration) doctorCheck {
+	fail := func(format string, args ...any) doctorCheck {
+		return doctorCheck{Label: "Horizon", Detail: endpoint + " " + fmt.Sprintf(format, args...)}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return fail("is not a usable URL: %v", err)
+	}
+	client := &http.Client{Timeout: timeout}
+	start := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		return fail("unreachable: %v", err)
+	}
+	defer resp.Body.Close()
+	latency := time.Since(start).Round(time.Millisecond)
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return fail("answered HTTP %s", resp.Status)
+	}
+
+	var root struct {
+		Passphrase string `json:"network_passphrase"`
+		Supported  int    `json:"core_supported_protocol_version"`
+		Current    int    `json:"current_protocol_version"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&root); err != nil || root.Passphrase == "" {
+		return fail("is not a Horizon root resource (no network_passphrase)")
+	}
+	if passphrase != "" && root.Passphrase != passphrase {
+		return fail("serves the wrong network: passphrase %q, expected %q", root.Passphrase, passphrase)
+	}
+	if root.Current > root.Supported {
+		return fail("is behind the network: it runs protocol %d, its core supports %d", root.Current, root.Supported)
+	}
+	return doctorCheck{Label: "Horizon", OK: true, Detail: fmt.Sprintf(
+		"%s (latency: %s, protocol %d, core supports %d, passphrase %q)",
+		endpoint, latency, root.Current, root.Supported, root.Passphrase)}
+}
+
+// checkCacheDirectory reports whether .focus/cache can be written, without
+// creating it.
 //
 // It lives in the working directory, beside the verify cache, so a project
 // keeps its local artifacts together rather than scattering them under the
 // home directory.
 func checkCacheDirectory() doctorCheck {
-	cacheDir := filepath.Join(".focus", "cache")
-
-	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+	cacheDir := filepath.FromSlash(capture.DefaultCacheDir)
+	fail := func(err error) doctorCheck {
 		return doctorCheck{Label: "Cache Directory", Detail: fmt.Sprintf("%s is not writable: %v", absolutePath(cacheDir), err)}
 	}
 
-	probe, err := os.CreateTemp(cacheDir, ".doctor-*")
+	// Probe the nearest ancestor that exists, which is where creating the
+	// cache would first need to write.
+	existing := cacheDir
+	for {
+		info, err := os.Stat(existing)
+		if err == nil {
+			if !info.IsDir() {
+				return fail(fmt.Errorf("%s is not a directory", existing))
+			}
+			break
+		}
+		if !errors.Is(err, fs.ErrNotExist) || existing == filepath.Dir(existing) {
+			return fail(err)
+		}
+		existing = filepath.Dir(existing)
+	}
+
+	probe, err := os.CreateTemp(existing, ".doctor-*")
 	if err != nil {
-		return doctorCheck{Label: "Cache Directory", Detail: fmt.Sprintf("%s is not writable: %v", absolutePath(cacheDir), err)}
+		return fail(err)
 	}
-	name := probe.Name()
 	_ = probe.Close()
-	_ = os.Remove(name)
+	_ = os.Remove(probe.Name())
 
-	return doctorCheck{Label: "Cache Directory", Detail: absolutePath(cacheDir) + " (writable)", OK: true}
+	state := " (writable)"
+	if existing != cacheDir {
+		state = " (will be created on first capture)"
+	}
+	return doctorCheck{Label: "Cache Directory", Detail: absolutePath(cacheDir) + state, OK: true}
 }
 
 // checkCompanionTools reports the optional tools that improve the CLI.
 func checkCompanionTools() []doctorCheck {
 	return []doctorCheck{
-		optionalTool("stellar-xdr-lens", "enhanced diffs"),
+		optionalTool("lens", "explaining XDR; built from stellar-xdr-lens"),
+		optionalTool("stellar", "the official Stellar CLI"),
 		optionalTool("gh", "pull-request links"),
 	}
 }

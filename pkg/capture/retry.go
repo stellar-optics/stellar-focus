@@ -9,9 +9,11 @@ package capture
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -39,7 +41,15 @@ type RetryConfig struct {
 	BaseInterval time.Duration
 	// MaxInterval is the ceiling for the exponential backoff before jitter.
 	MaxInterval time.Duration
+	// MaxRetryAfter is the longest a server's Retry-After header is obeyed
+	// for. Zero means MaxInterval, but at least 30 seconds.
+	MaxRetryAfter time.Duration
+	// MaxElapsed is the total time budget for retrying: no retry starts if
+	// its wait would end beyond it. Zero means no budget.
+	MaxElapsed time.Duration
 }
+
+const defaultMaxRetryAfter = 30 * time.Second
 
 // DefaultRetryConfig is the retry policy applied when no explicit config is
 // given. It matches the requirements: 5 retries starting at 500 ms.
@@ -60,8 +70,8 @@ var DefaultRetryConfig = RetryConfig{
 type RetryTransport struct {
 	base   http.RoundTripper
 	config RetryConfig
-	// sleep is injectable for tests; nil uses time.Sleep.
-	sleep func(time.Duration)
+	// sleep is injectable for tests; nil uses sleepContext.
+	sleep func(context.Context, time.Duration) error
 }
 
 // NewRetryTransport returns a RetryTransport that delegates to base.
@@ -75,20 +85,37 @@ func NewRetryTransport(base http.RoundTripper, cfg RetryConfig) *RetryTransport 
 
 // SetSleepFn replaces the sleep implementation used between retries. It is
 // intended for unit tests that want to control or observe backoff timing
-// without actually sleeping.
-func (t *RetryTransport) SetSleepFn(fn func(time.Duration)) { t.sleep = fn }
+// without actually sleeping. The function must return the context's error if
+// the context ends before the wait does.
+func (t *RetryTransport) SetSleepFn(fn func(context.Context, time.Duration) error) { t.sleep = fn }
+
+// sleepContext waits for d, or until ctx ends.
+func sleepContext(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
 
 // RoundTrip implements http.RoundTripper.
 //
 // It retries the request on retryable status codes (429, 502, 503, 504) and
 // on transient connection-reset errors. If the response includes a Retry-After
 // header it honours that duration instead of the computed backoff for that
-// attempt.
+// attempt, up to RetryConfig.MaxRetryAfter.
+//
+// Cancelling the request's context interrupts a backoff. When the next wait
+// would overrun RetryConfig.MaxElapsed, it gives up with an error wrapping
+// ErrMaxRetriesExceeded.
 func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	cfg := t.config
 	sleepFn := t.sleep
 	if sleepFn == nil {
-		sleepFn = time.Sleep
+		sleepFn = sleepContext
 	}
 
 	var bodyBytes []byte
@@ -107,15 +134,24 @@ func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		lastErr error
 	)
 
+	start := time.Now()
 	for attempt := 0; attempt <= cfg.MaxRetries; attempt++ {
 		if attempt > 0 {
 			wait := t.backoff(attempt, resp, cfg)
-			sleepFn(wait)
-			// Drain and close the previous response body before retrying.
+			last := lastErr
+			// Drain and close the previous response body before waiting.
 			if resp != nil {
 				//nolint:errcheck // Draining the body is best-effort before retry; read errors can be safely ignored.
 				_, _ = io.Copy(io.Discard, resp.Body)
 				resp.Body.Close()
+				last = fmt.Errorf("HTTP %s", resp.Status)
+			}
+			if elapsed := time.Since(start); cfg.MaxElapsed > 0 && elapsed+wait > cfg.MaxElapsed {
+				return nil, fmt.Errorf("%w: gave up after %s (MaxElapsed %s, next wait %s): %w",
+					ErrMaxRetriesExceeded, elapsed.Round(time.Millisecond), cfg.MaxElapsed, wait, last)
+			}
+			if err := sleepFn(req.Context(), wait); err != nil {
+				return nil, fmt.Errorf("retry backoff interrupted: %w", err)
 			}
 		}
 
@@ -157,7 +193,8 @@ func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // backoff computes the duration to sleep before attempt number n (1-based).
 //
-// If the response carries a Retry-After header its value is used directly.
+// If the response carries a Retry-After header its value is used, clamped to
+// maxRetryAfter.
 // Otherwise exponential backoff with full jitter is applied:
 //
 //	sleep = random(0, min(maxInterval, baseInterval * 2^(attempt-1)))
@@ -167,13 +204,11 @@ func (t *RetryTransport) backoff(attempt int, resp *http.Response, cfg RetryConf
 		if ra := resp.Header.Get("Retry-After"); ra != "" {
 			ra = strings.TrimSpace(ra)
 			if secs, err := strconv.ParseFloat(ra, 64); err == nil && secs > 0 {
-				return time.Duration(secs * float64(time.Second))
+				// min keeps an absurd value from overflowing time.Duration.
+				return clampRetryAfter(time.Duration(min(secs, 1e9)*float64(time.Second)), cfg)
 			}
 			if tm, err := http.ParseTime(ra); err == nil {
-				if d := time.Until(tm); d > 0 {
-					return d
-				}
-				return 0
+				return clampRetryAfter(max(time.Until(tm), 0), cfg)
 			}
 		}
 	}
@@ -196,6 +231,20 @@ func (t *RetryTransport) backoff(attempt int, resp *http.Response, cfg RetryConf
 		return 0
 	}
 	return time.Duration(rand.Int64N(int64(exp) + 1))
+}
+
+// clampRetryAfter bounds the wait a server asked for, and reports when it
+// asked for more.
+func clampRetryAfter(asked time.Duration, cfg RetryConfig) time.Duration {
+	limit := cfg.MaxRetryAfter
+	if limit <= 0 {
+		limit = max(cfg.MaxInterval, defaultMaxRetryAfter)
+	}
+	if asked <= limit {
+		return asked
+	}
+	slog.Warn("server asked for a longer Retry-After than allowed", "asked", asked, "waiting", limit)
+	return limit
 }
 
 // isTransientNetError reports whether err looks like a transient connection

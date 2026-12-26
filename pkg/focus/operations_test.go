@@ -7,9 +7,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // createAccountOpFor builds a create-account operation.
@@ -57,7 +57,7 @@ func TestAssertPayment(t *testing.T) {
 	t.Run("the payment matches", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertPayment(tb, env, 0, testDest, 100_0000000, "native") {
 			t.Errorf("the payment did not match:\n%s", tb.Output())
 		}
@@ -66,7 +66,7 @@ func TestAssertPayment(t *testing.T) {
 	t.Run("a credit asset payment matches", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertPayment(tb, env, 1, testDest, 5, usdc) {
 			t.Errorf("the payment did not match:\n%s", tb.Output())
 		}
@@ -75,7 +75,7 @@ func TestAssertPayment(t *testing.T) {
 	t.Run("the amount differs", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPayment(tb, env, 0, testDest, 200_0000000, "native") {
 			t.Fatal("the assertion passed with the wrong amount")
 		}
@@ -97,7 +97,7 @@ func TestAssertPayment(t *testing.T) {
 	t.Run("the destination differs", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPayment(tb, env, 0, testSource, 100_0000000, "native") {
 			t.Fatal("the assertion passed with the wrong destination")
 		}
@@ -110,7 +110,7 @@ func TestAssertPayment(t *testing.T) {
 	t.Run("the asset differs", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPayment(tb, env, 0, testDest, 100_0000000, usdc) {
 			t.Fatal("the assertion passed with the wrong asset")
 		}
@@ -127,7 +127,7 @@ func TestAssertPayment(t *testing.T) {
 
 		other := buildEnvelope(t, createAccountOpFor(t, testDest, 20_0000000))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPayment(tb, other, 0, testDest, 5, "native") {
 			t.Fatal("the assertion passed on a create account")
 		}
@@ -140,7 +140,7 @@ func TestAssertPayment(t *testing.T) {
 	t.Run("there is no operation at that index", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPayment(tb, env, 9, testDest, 1, "native") {
 			t.Fatal("the assertion passed with no operation at that index")
 		}
@@ -153,7 +153,7 @@ func TestAssertPayment(t *testing.T) {
 	t.Run("the asset cannot be read", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPayment(tb, env, 0, testDest, 1, "not an asset") {
 			t.Fatal("the assertion passed with an unreadable asset")
 		}
@@ -172,7 +172,7 @@ func TestAssertCreateAccount(t *testing.T) {
 	t.Run("the account matches", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertCreateAccount(tb, env, 0, testDest, 20_0000000) {
 			t.Errorf("the create account did not match:\n%s", tb.Output())
 		}
@@ -181,7 +181,7 @@ func TestAssertCreateAccount(t *testing.T) {
 	t.Run("the starting balance differs", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertCreateAccount(tb, env, 0, testDest, 10_0000000) {
 			t.Fatal("the assertion passed with the wrong starting balance")
 		}
@@ -199,7 +199,7 @@ func TestAssertCreateAccount(t *testing.T) {
 	t.Run("the destination differs", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertCreateAccount(tb, env, 0, testSource, 20_0000000) {
 			t.Fatal("the assertion passed with the wrong destination")
 		}
@@ -217,7 +217,7 @@ func TestAssertCreateAccountOnTheWrongOperation(t *testing.T) {
 
 	env := buildEnvelope(t, paymentOp(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertCreateAccount(tb, env, 0, testDest, 1) {
 		t.Fatal("the assertion passed on a payment")
 	}
@@ -235,7 +235,7 @@ func TestAssertChangeTrust(t *testing.T) {
 	t.Run("the change of trust matches", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertChangeTrust(tb, env, 0, usdc, 1000_0000000) {
 			t.Errorf("the change of trust did not match:\n%s", tb.Output())
 		}
@@ -244,7 +244,7 @@ func TestAssertChangeTrust(t *testing.T) {
 	t.Run("the limit differs", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertChangeTrust(tb, env, 0, usdc, 500_0000000) {
 			t.Fatal("the assertion passed with the wrong limit")
 		}
@@ -262,7 +262,7 @@ func TestAssertChangeTrust(t *testing.T) {
 	t.Run("the asset differs", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertChangeTrust(tb, env, 0, "native", 1000_0000000) {
 			t.Fatal("the assertion passed with the wrong asset")
 		}
@@ -280,7 +280,7 @@ func TestAssertChangeTrustOnTheWrongOperation(t *testing.T) {
 
 	env := buildEnvelope(t, paymentOp(t, 100))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertChangeTrust(tb, env, 0, usdc, 1) {
 		t.Fatal("the assertion passed on a payment")
 	}
@@ -297,7 +297,7 @@ func TestAssertChangeTrustWithNoLimit(t *testing.T) {
 
 	env := buildEnvelope(t, changeTrustOpFor(t, "USDC", int64(1<<63-1)))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertChangeTrust(tb, env, 0, usdc, 1) {
 		t.Fatal("the assertion passed with the wrong limit")
 	}
@@ -327,7 +327,7 @@ func TestAssertOperationsMatch(t *testing.T) {
 	t.Run("matches exact pattern of operations", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertOperationsMatch(tb, env,
 			focus.MatchPayment(testDest, 100),
 			focus.MatchSetOptions(),
@@ -352,7 +352,7 @@ func TestAssertOperationsMatch(t *testing.T) {
 			return nil
 		}
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertOperationsMatch(tb, env,
 			customMatcher,
 			focus.MatchSetOptions(),
@@ -365,7 +365,7 @@ func TestAssertOperationsMatch(t *testing.T) {
 	t.Run("reports mismatch at first failing matcher", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertOperationsMatch(tb, env,
 			focus.MatchPayment(testDest, 100),
 			focus.MatchPayment(testDest, 200), // fails here
@@ -385,7 +385,7 @@ func TestAssertOperationsMatch(t *testing.T) {
 	t.Run("reports count mismatch when matcher count differs", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertOperationsMatch(tb, env,
 			focus.MatchPayment(testDest, 100),
 			focus.MatchSetOptions(),

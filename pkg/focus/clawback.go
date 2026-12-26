@@ -273,7 +273,7 @@ func AssertClaimableBalanceRevoked(t TB, meta Value, balanceID Value) bool {
 // If the clawback reduced the balance to zero and removed the trustline, it confirms the
 // trustline entry transition was deleted (StateDeleted).
 // Amounts are provided and reported in stroops and formatted units.
-func AssertClawbackRevocation(t TestingT, metaInput any, fromAccount, asset string, wantClawbackAmount int64, opts ...Option) bool {
+func AssertClawbackRevocation(t TB, metaInput Value, fromAccount, asset string, wantClawbackAmount int64, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertClawbackRevocation"
 	_ = newConfig(opts...)
@@ -571,7 +571,12 @@ func claimableBalanceIDFromKey(key xdr.LedgerKey) (xdr.ClaimableBalanceId, error
 
 // claimableBalanceKeyID reduces a balance id to the canonical identity of the
 // ledger key that holds it, which is what a ledger change is matched by.
-func claimableBalanceKeyID(id xdr.ClaimableBalanceId) (string, error) {
+func claimableBalanceKeyID(id xdr.ClaimableBalanceId) (keyID string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("invalid claimable balance id: %v", r)
+		}
+	}()
 	key := xdr.LedgerKey{
 		Type:             xdr.LedgerEntryTypeClaimableBalance,
 		ClaimableBalance: &xdr.LedgerKeyClaimableBalance{BalanceId: id},

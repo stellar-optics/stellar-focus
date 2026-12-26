@@ -8,26 +8,38 @@ import (
 // directly: the pool it withdraws from, the pool shares it burns, and the
 // minimum amounts of each reserve asset it will accept in return.
 //
+// op accepts the operation in any Value form — an xdr.Operation, base64 XDR,
+// raw bytes or a decoded *lens.Value — and poolID the pool as hex, an
+// xdr.PoolId, a pool-share asset or the pool's LedgerKey.
+//
 // This reads the operation as submitted, not the ledger's record of what the
 // protocol actually paid out — for that, see AssertLiquidityPoolWithdrawal,
 // which measures the movement in the meta.
 func AssertLiquidityPoolWithdraw(
-	t TB, op xdr.Operation, poolID xdr.PoolId, shares xdr.Int64, minA, minB xdr.Int64, opts ...Option,
+	t TB, op Value, poolID Value, shares xdr.Int64, minA, minB xdr.Int64, opts ...Option,
 ) bool {
 	t.Helper()
 	const assertion = "AssertLiquidityPoolWithdraw"
-	_ = newConfig(opts...)
-
-	if op.Body.Type != xdr.OperationTypeLiquidityPoolWithdraw || op.Body.LiquidityPoolWithdrawOp == nil {
-		t.Errorf("%s: operation is %s, want LiquidityPoolWithdraw",
-			assertion, operationTypeName(op.Body.Type))
+	operation, decoded := operationFrom(t, assertion, op)
+	if !decoded {
 		return false
 	}
-	withdraw := op.Body.LiquidityPoolWithdrawOp
+	_ = newConfig(opts...)
 
-	if withdraw.LiquidityPoolId != poolID {
+	if operation.Body.Type != xdr.OperationTypeLiquidityPoolWithdraw || operation.Body.LiquidityPoolWithdrawOp == nil {
+		t.Errorf("%s: operation is %s, want LiquidityPoolWithdraw",
+			assertion, operationTypeName(operation.Body.Type))
+		return false
+	}
+	withdraw := operation.Body.LiquidityPoolWithdrawOp
+
+	wantPool, ok := resolvePoolID(t, assertion, poolID)
+	if !ok {
+		return false
+	}
+	if gotPool := describePoolID(withdraw.LiquidityPoolId); gotPool != wantPool {
 		t.Errorf("%s: operation withdraws from pool %s, want %s",
-			assertion, shortenID(describePoolID(withdraw.LiquidityPoolId)), shortenID(describePoolID(poolID)))
+			assertion, shortenID(gotPool), shortenID(wantPool))
 		return false
 	}
 
@@ -58,6 +70,6 @@ func AssertLiquidityPoolWithdraw(
 	}
 
 	t.Errorf("%s: withdrawal from pool %s does not match\n\n%s",
-		assertion, shortenID(describePoolID(poolID)), indent(renderFieldDiffs(diffs)))
+		assertion, shortenID(wantPool), indent(renderFieldDiffs(diffs)))
 	return false
 }

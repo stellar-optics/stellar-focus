@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // message returns the single failure a recording TB captured.
-func message(t *testing.T, tb *faketb.TB) string {
+func message(t *testing.T, tb *focustest.TB) string {
 	t.Helper()
 	msg, err := tb.Message()
 	if err != nil {
@@ -23,7 +23,7 @@ func message(t *testing.T, tb *faketb.TB) string {
 func TestAssertSnapshotMissingExplainsHowToCreateIt(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	ok := focus.AssertSnapshot(tb, "missing", "hello", focus.WithSnapshotDir(t.TempDir()))
 	if ok {
 		t.Fatal("a missing snapshot passed")
@@ -40,7 +40,7 @@ func TestAssertSnapshotUpdateCreatesThenMatches(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertSnapshot(tb, "payment", "first line\nsecond line\n",
 		focus.WithSnapshotDir(dir), focus.WithSnapshotUpdate(true)) {
 		t.Fatalf("update failed:\n%s", tb.Output())
@@ -56,7 +56,7 @@ func TestAssertSnapshotUpdateCreatesThenMatches(t *testing.T) {
 	}
 
 	// A normal run now matches without rewriting anything.
-	tb = faketb.New()
+	tb = focustest.New()
 	if !focus.AssertSnapshot(tb, "payment", "first line\nsecond line\n", focus.WithSnapshotDir(dir)) {
 		t.Fatalf("matching snapshot failed:\n%s", tb.Output())
 	}
@@ -66,10 +66,10 @@ func TestAssertSnapshotReportsTheFirstChangedLine(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	focus.AssertSnapshot(faketb.New(), "layout", "one\ntwo\nthree\n",
+	focus.AssertSnapshot(focustest.New(), "layout", "one\ntwo\nthree\n",
 		focus.WithSnapshotDir(dir), focus.WithSnapshotUpdate(true))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertSnapshot(tb, "layout", "one\nTWO\nthree\n", focus.WithSnapshotDir(dir)) {
 		t.Fatal("a changed snapshot passed")
 	}
@@ -85,9 +85,9 @@ func TestAssertSnapshotReportsAddedLines(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	focus.AssertSnapshot(faketb.New(), "added", "one\n", focus.WithSnapshotDir(dir), focus.WithSnapshotUpdate(true))
+	focus.AssertSnapshot(focustest.New(), "added", "one\n", focus.WithSnapshotDir(dir), focus.WithSnapshotUpdate(true))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertSnapshot(tb, "added", "one\ntwo\n", focus.WithSnapshotDir(dir)) {
 		t.Fatal("an added line passed")
 	}
@@ -103,7 +103,7 @@ func TestAssertSnapshotNormalizesLineEndings(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertSnapshot(tb, "crlf", "a\r\nb\r\n", focus.WithSnapshotDir(dir), focus.WithSnapshotUpdate(true)) {
 		t.Fatalf("update failed:\n%s", tb.Output())
 	}
@@ -117,7 +117,7 @@ func TestAssertSnapshotNormalizesLineEndings(t *testing.T) {
 	}
 
 	// Different final-newline and line-ending spelling is the same text.
-	tb = faketb.New()
+	tb = focustest.New()
 	if !focus.AssertSnapshot(tb, "crlf", "a\nb\n\n", focus.WithSnapshotDir(dir)) {
 		t.Fatalf("normalised snapshot did not match:\n%s", tb.Output())
 	}
@@ -127,7 +127,7 @@ func TestAssertSnapshotEmptyContent(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertSnapshot(tb, "empty", "", focus.WithSnapshotDir(dir), focus.WithSnapshotUpdate(true)) {
 		t.Fatalf("empty update failed:\n%s", tb.Output())
 	}
@@ -138,7 +138,7 @@ func TestAssertSnapshotEmptyContent(t *testing.T) {
 	if len(data) != 0 {
 		t.Errorf("empty snapshot = %q, want an empty file", data)
 	}
-	if !focus.AssertSnapshot(faketb.New(), "empty", "", focus.WithSnapshotDir(dir)) {
+	if !focus.AssertSnapshot(focustest.New(), "empty", "", focus.WithSnapshotDir(dir)) {
 		t.Error("an empty snapshot did not match")
 	}
 }
@@ -147,7 +147,7 @@ func TestAssertSnapshotAcceptsNestedNames(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertSnapshot(tb, "messages/payment", "text", focus.WithSnapshotDir(dir), focus.WithSnapshotUpdate(true)) {
 		t.Fatalf("nested update failed:\n%s", tb.Output())
 	}
@@ -160,7 +160,7 @@ func TestAssertSnapshotAcceptsAnExplicitSuffix(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	focus.AssertSnapshot(faketb.New(), "already.snap", "text",
+	focus.AssertSnapshot(focustest.New(), "already.snap", "text",
 		focus.WithSnapshotDir(dir), focus.WithSnapshotUpdate(true))
 	if _, err := os.Stat(filepath.Join(dir, "already.snap")); err != nil {
 		t.Errorf("explicitly suffixed snapshot was not written: %v", err)
@@ -194,7 +194,7 @@ func TestAssertSnapshotRejectsUnsafeNames(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertSnapshot(tb, tc.snap, "text", focus.WithSnapshotDir(tc.dir)) {
 				t.Fatal("an unsafe snapshot name was accepted")
 			}
@@ -214,7 +214,7 @@ func TestAssertSnapshotReportsReadAndWriteErrors(t *testing.T) {
 		t.Fatalf("creating blocking directory: %v", err)
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertSnapshot(tb, "blocked", "text", focus.WithSnapshotDir(dir)) {
 		t.Fatal("a snapshot path that is a directory passed")
 	}
@@ -227,7 +227,7 @@ func TestAssertSnapshotReportsReadAndWriteErrors(t *testing.T) {
 	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
 		t.Fatalf("creating blocker: %v", err)
 	}
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertSnapshot(tb, "written", "text",
 		focus.WithSnapshotDir(blocker), focus.WithSnapshotUpdate(true)) {
 		t.Fatal("a snapshot into a non-directory passed")
@@ -241,10 +241,10 @@ func TestAssertSnapshotDoesNotRewriteOnMismatch(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	focus.AssertSnapshot(faketb.New(), "stable", "original\n",
+	focus.AssertSnapshot(focustest.New(), "stable", "original\n",
 		focus.WithSnapshotDir(dir), focus.WithSnapshotUpdate(true))
 
-	focus.AssertSnapshot(faketb.New(), "stable", "different\n", focus.WithSnapshotDir(dir))
+	focus.AssertSnapshot(focustest.New(), "stable", "different\n", focus.WithSnapshotDir(dir))
 
 	data, err := os.ReadFile(filepath.Join(dir, "stable.snap"))
 	if err != nil {
@@ -276,7 +276,7 @@ func TestSnapshotUpdateEnvironment(t *testing.T) {
 			t.Setenv(focus.SnapshotUpdateEnv, tc.value)
 			dir := t.TempDir()
 
-			focus.AssertSnapshot(faketb.New(), "value", "text", focus.WithSnapshotDir(dir))
+			focus.AssertSnapshot(focustest.New(), "value", "text", focus.WithSnapshotDir(dir))
 			_, err := os.Stat(filepath.Join(dir, "value.snap"))
 			got := err == nil
 			if got != tc.want {
@@ -291,7 +291,7 @@ func TestWithSnapshotUpdateOverridesTheEnvironment(t *testing.T) {
 	t.Setenv(focus.SnapshotUpdateEnv, "1")
 
 	dir := t.TempDir()
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertSnapshot(tb, "forced-off", "text",
 		focus.WithSnapshotDir(dir), focus.WithSnapshotUpdate(false)) {
 		t.Fatal("WithSnapshotUpdate(false) did not override the environment")
@@ -302,7 +302,7 @@ func TestWithSnapshotUpdateOverridesTheEnvironment(t *testing.T) {
 
 	t.Setenv(focus.SnapshotUpdateEnv, "")
 	dir = t.TempDir()
-	if !focus.AssertSnapshot(faketb.New(), "forced-on", "text",
+	if !focus.AssertSnapshot(focustest.New(), "forced-on", "text",
 		focus.WithSnapshotDir(dir), focus.WithSnapshotUpdate(true)) {
 		t.Fatal("WithSnapshotUpdate(true) did not turn updating on")
 	}
@@ -312,7 +312,7 @@ func TestAssertFailureSnapshotCapturesReportedText(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	tb := faketb.New()
+	tb := focustest.New()
 	ok := focus.AssertFailureSnapshot(tb, "failure", func(tb focus.TB) {
 		tb.Helper()
 		tb.Errorf("first problem: %d", 1)
@@ -335,7 +335,7 @@ func TestAssertFailureSnapshotCapturesReportedText(t *testing.T) {
 func TestAssertFailureSnapshotRequiresAFailure(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertFailureSnapshot(tb, "quiet", func(focus.TB) {},
 		focus.WithSnapshotDir(t.TempDir())) {
 		t.Fatal("a function that reported nothing passed")
@@ -348,7 +348,7 @@ func TestAssertFailureSnapshotRequiresAFailure(t *testing.T) {
 func TestAssertFailureSnapshotRequiresAFunction(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertFailureSnapshot(tb, "nil", nil, focus.WithSnapshotDir(t.TempDir())) {
 		t.Fatal("a nil function passed")
 	}
@@ -375,7 +375,7 @@ func TestFailureMessageSnapshot(t *testing.T) {
 func TestSnapshotHelperReportsErrorsAsFailures(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	func() {
 		defer func() {
 			if r := recover(); r != nil {

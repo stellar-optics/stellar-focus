@@ -7,8 +7,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // Fixed windows rather than the clock: an assertion that used time.Now would
@@ -72,7 +72,7 @@ func TestAssertTimeboundsValidPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertTimeboundsValid(tb, tc.envelope, tc.min, tc.max) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -156,7 +156,7 @@ func TestAssertTimeboundsValidMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertTimeboundsValid(tb, tc.envelope, tc.min, tc.max) {
 				t.Fatal("assertion passed when it should have failed")
 			}
@@ -198,7 +198,7 @@ func TestAssertLedgerboundsValidPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertLedgerboundsValid(tb, tc.envelope, tc.min, tc.max) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -267,7 +267,7 @@ func TestAssertLedgerboundsValidMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertLedgerboundsValid(tb, tc.envelope, tc.min, tc.max) {
 				t.Fatal("assertion passed when it should have failed")
 			}
@@ -330,7 +330,7 @@ func TestAssertTimeBoundsPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertTimeBounds(tb, tc.envelope, tc.min, tc.max) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -349,7 +349,7 @@ func TestAssertTimeBoundsMessages(t *testing.T) {
 		MaxTime: xdr.TimePoint(testMaxTime),
 	})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertTimeBounds(tb, bounded, testMinTime, testMaxTime+60) {
 		t.Fatal("assertion passed when it should have failed")
 	}
@@ -406,7 +406,7 @@ func TestAssertTimeBoundsWindowPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertTimeBoundsWindow(tb, tc.envelope, tc.window) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -429,7 +429,7 @@ func TestAssertTimeBoundsWindowMessages(t *testing.T) {
 	t.Run("the window is the wrong length", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTimeBoundsWindow(tb, bounded, 10*time.Minute) {
 			t.Fatal("assertion passed when it should have failed")
 		}
@@ -452,7 +452,7 @@ func TestAssertTimeBoundsWindowMessages(t *testing.T) {
 	t.Run("a transaction with no window", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTimeBoundsWindow(tb, envelopeValue(t, paymentOp(t, 100)), 5*time.Minute) {
 			t.Fatal("assertion passed for a transaction with no time bounds")
 		}
@@ -476,7 +476,7 @@ func TestAssertTimeBoundsWindowMessages(t *testing.T) {
 			MaxTime: 0,
 		})
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTimeBoundsWindow(tb, oneSided, 5*time.Minute) {
 			t.Fatal("assertion passed for a transaction with one bound only")
 		}
@@ -512,7 +512,7 @@ func TestAssertNoTimeBounds(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertNoTimeBounds(tb, tc.envelope) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -528,7 +528,7 @@ func TestAssertNoTimeBounds(t *testing.T) {
 			MaxTime: xdr.TimePoint(testMaxTime),
 		})
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertNoTimeBounds(tb, bounded) {
 			t.Fatal("assertion passed for a transaction that expires")
 		}
@@ -571,7 +571,7 @@ func TestAssertLedgerBoundsPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertLedgerBounds(tb, tc.envelope, tc.min, tc.max) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -587,7 +587,7 @@ func TestAssertLedgerBoundsMessages(t *testing.T) {
 	bounded := envelopeValue(t, paymentOp(t, 100))
 	bounded.V1.Tx.Cond = precondV2(nil, &xdr.LedgerBounds{MinLedger: 100, MaxLedger: 200})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertLedgerBounds(tb, bounded, 100, 300) {
 		t.Fatal("assertion passed when it should have failed")
 	}
@@ -628,7 +628,7 @@ func TestPreconditionAssertionsOnBadInput(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if tc.call(tb) {
 				t.Fatal("assertion passed on a non-envelope value")
 			}

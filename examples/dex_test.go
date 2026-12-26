@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // This file is the runnable companion to
@@ -294,9 +294,9 @@ func TestDEXTradeExecutedWithClaimAtoms(t *testing.T) {
 	// the matched offer was paid.
 	focus.AssertTradeVolume(t, result, testDest, dexUSDC, "native", 1000, 500)
 
-	// A result that did not match anything reports no trade. Use a faketb
+	// A result that did not match anything reports no trade. Use a focustest
 	// here to show the diagnostic without failing the test.
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertTradeExecuted(tb, dexTradeResult(), focus.Trade{Seller: testDest}) {
 		t.Fatal("AssertTradeExecuted passed for a result with no claim atoms")
 	}

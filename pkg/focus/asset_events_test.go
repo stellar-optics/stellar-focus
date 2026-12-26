@@ -9,8 +9,8 @@ import (
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 const testNetworkPassphrase = "Test SDF Network ; September 2015"
@@ -153,7 +153,7 @@ func TestAssertAssetTransfer(t *testing.T) {
 
 	t.Run("classic payment V4 meta with native string", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		ok := focus.AssertAssetTransfer(tb, nativeMeta, focus.TransferEvent{
 			From:   testSource,
 			To:     testDest,
@@ -167,7 +167,7 @@ func TestAssertAssetTransfer(t *testing.T) {
 
 	t.Run("accepts xdr.Asset and verifies SAC contract ID offline", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		ok := focus.AssertAssetTransfer(tb, nativeMeta, focus.TransferEvent{
 			From:   mustAccountID(t, testSource),
 			To:     mustAccountID(t, testDest),
@@ -181,7 +181,7 @@ func TestAssertAssetTransfer(t *testing.T) {
 
 	t.Run("fails when SAC contract ID mismatches network passphrase", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		ok := focus.AssertAssetTransfer(tb, nativeMeta, focus.TransferEvent{
 			From:   testSource,
 			To:     testDest,
@@ -202,7 +202,7 @@ func TestAssertAssetTransfer(t *testing.T) {
 
 	t.Run("supports explicit ContractID", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		ok := focus.AssertAssetTransfer(tb, bigMeta, focus.TransferEvent{
 			ContractID: usdcContract,
 			Asset:      usdc,
@@ -218,7 +218,7 @@ func TestAssertAssetTransfer(t *testing.T) {
 
 	t.Run("supports big.Int value", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		ok := focus.AssertAssetTransfer(tb, bigMeta, focus.TransferEvent{
 			From:   testSource,
 			To:     testDest,
@@ -232,7 +232,7 @@ func TestAssertAssetTransfer(t *testing.T) {
 
 	t.Run("failure renders stroops, units, and canonical asset", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		ok := focus.AssertAssetTransfer(tb, nativeMeta, focus.TransferEvent{
 			From:   testSource,
 			To:     testDest,
@@ -260,7 +260,7 @@ func TestAssertAssetTransfer(t *testing.T) {
 
 	t.Run("fails clearly on V3 meta", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAssetTransfer(tb, metaV3WithTx(t), focus.TransferEvent{}) {
 			t.Fatal("assertion passed on V3 meta")
 		}
@@ -339,7 +339,7 @@ func TestAssertAssetTransferMuxedDestinations(t *testing.T) {
 			meta := metaV4WithOpEvents(t, []xdr.ContractEvent{
 				cap67TransferEvent(t, xlmCID, testDest, "native", tc.eventData),
 			})
-			tb := faketb.New()
+			tb := focustest.New()
 			got := focus.AssertAssetTransfer(tb, meta, focus.TransferEvent{
 				From:      testSource,
 				To:        testDest,
@@ -393,7 +393,7 @@ func TestAssertAssetEventsOrdered(t *testing.T) {
 
 	t.Run("matches ordered sequence with SAC resolution", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertAssetEvents(tb, meta, want, focus.WithNetworkPassphrase(testNetworkPassphrase)) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -402,7 +402,7 @@ func TestAssertAssetEventsOrdered(t *testing.T) {
 	t.Run("fails when order is swapped", func(t *testing.T) {
 		t.Parallel()
 		swapped := []focus.AssetEvent{want[1], want[0], want[2], want[3]}
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAssetEvents(tb, meta, swapped) {
 			t.Fatal("assertion passed with swapped event order")
 		}
@@ -423,7 +423,7 @@ func TestAssertAssetEventsOrdered(t *testing.T) {
 
 	t.Run("fails when count differs", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAssetEvents(tb, meta, want[:2]) {
 			t.Fatal("assertion passed with wrong event count")
 		}

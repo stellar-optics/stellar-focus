@@ -1,0 +1,57 @@
+{
+  "format": "focus/v1",
+  "type": "TransactionEnvelope",
+  "description": "a testnet payment transaction",
+  "xdr": "AAAAAgAAAABhLIlDOIFXrZldxN5Mu7pbXexmTBknkOIhKknNcM+FTgAPQkAAYPCsAAAAAgAAAAEAAAAAAAAAAAAAAABrKIrsAAAAAAAAAAEAAAAAAAAAAQAAAAD7lYdQt30MP41yZcPvBJ6AUGGGEPJz8deoHOwAixNTGAAAAAFYUkYAAAAAAGEsiUM4gVetmV3E3ky7ultd7GZMGSeQ4iEqSc1wz4VODeC2s6dkAAAAAAAAAAAAAXDPhU4AAABAV3cKexg+GOsg7H9baTcyv7Afb64NsJfjELm0qMszfVa+oDlxXPO8l67E3du3JOR8dxMFpIttv27kWMQuxU8iCA==",
+  "captured": {
+    "network": "testnet",
+    "networkPassphrase": "Test SDF Network ; September 2015",
+    "ledger": 6353093,
+    "txHash": "5c9b4b52e296d1e6cebbc522284814e8d2a08ea6be34edc122ff82bf92ef9441",
+    "at": "2026-12-20T18:00:51Z"
+  },
+  "decoded": {
+    "type": "TransactionEnvelope",
+    "value": {
+      "Type": "EnvelopeTypeEnvelopeTypeTx",
+      "V1": {
+        "Signatures": [
+          {
+            "Hint": "70cf854e",
+            "Signature": "V3cKexg+GOsg7H9baTcyv7Afb64NsJfjELm0qMszfVa+oDlxXPO8l67E3du3JOR8dxMFpIttv27kWMQuxU8iCA=="
+          }
+        ],
+        "Tx": {
+          "Cond": {
+            "TimeBounds": {
+              "MaxTime": 1797819116,
+              "MinTime": 0
+            },
+            "Type": "PreconditionTypePrecondTime"
+          },
+          "Ext": {
+            "V": 0
+          },
+          "Fee": 1000000,
+          "Memo": {
+            "Type": "MemoTypeMemoNone"
+          },
+          "Operations": [
+            {
+              "Body": {
+                "PaymentOp": {
+                  "Amount": 1000000000000000000,
+                  "Asset": "XRF:GBQSZCKDHCAVPLMZLXCN4TF3XJNV33DGJQMSPEHCEEVETTLQZ6CU4K52",
+                  "Destination": "GD5ZLB2QW56QYP4NOJS4H3YET2AFAYMGCDZHH4OXVAOOYAELCNJRRIWS"
+                },
+                "Type": "OperationTypePayment"
+              }
+            }
+          ],
+          "SeqNum": 27286219289264130,
+          "SourceAccount": "GBQSZCKDHCAVPLMZLXCN4TF3XJNV33DGJQMSPEHCEEVETTLQZ6CU4K52"
+        }
+      }
+    }
+  }
+}

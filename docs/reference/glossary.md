@@ -92,6 +92,6 @@ Each term links to the assertion helper that most directly addresses it:
 - `pkg/golden`: Golden file management, schema validation, table-driven assertion (`AssertAll`), require mirrors, lint, refresh
 - `pkg/ledgerkey`: Account, trustline, contract data, contract code key builders
 - `pkg/fuzz`: Embedded fuzz corpus of real mainnet XDR seed values
-- `internal/faketb`: Recording test harness for assertion message testing
+- `pkg/focustest`: Recording test harness for assertion message testing
 - `internal/fakesource`: In-memory capture source for offline testing of capture/verify/simulate
 - `cmd/focus`: CLI tool for capture, verify, encode, refresh, lint, golden resolve

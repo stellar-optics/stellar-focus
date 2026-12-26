@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func TestAssertEntryCreated(t *testing.T) {
@@ -42,7 +42,7 @@ func TestAssertEntryCreated(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertEntryCreated(tb, tc.meta, tc.key) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -60,7 +60,7 @@ func TestAssertEntryCreatedFailureMessage(t *testing.T) {
 	meta := metaV2(t, []xdr.LedgerEntryChange{stateChange(before), updatedChange(after)})
 	key := ledgerKeyOf(t, after)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEntryCreated(tb, meta, key) {
 		t.Fatal("assertion passed for an entry that was only modified")
 	}
@@ -88,7 +88,7 @@ func TestAssertEntryCreatedEmptyMeta(t *testing.T) {
 	acct := accountEntryValue(t, testDest, 10_0000000, xdr.NewThreshold(1, 0, 0, 0))
 	key := ledgerKeyOf(t, acct)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEntryCreated(tb, metaV2(t), key) {
 		t.Fatal("assertion passed with no ledger changes at all")
 	}
@@ -112,7 +112,7 @@ func TestAssertEntryModified(t *testing.T) {
 		t.Parallel()
 
 		meta := metaV2(t, []xdr.LedgerEntryChange{stateChange(before), updatedChange(after)})
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertEntryModified(tb, meta, key) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -122,7 +122,7 @@ func TestAssertEntryModified(t *testing.T) {
 		t.Parallel()
 
 		meta := metaV2(t, []xdr.LedgerEntryChange{createdChange(after)})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEntryModified(tb, meta, key) {
 			t.Fatal("assertion passed for a creation")
 		}
@@ -152,7 +152,7 @@ func TestAssertEntryDeleted(t *testing.T) {
 		t.Parallel()
 
 		meta := metaV2(t, []xdr.LedgerEntryChange{stateChange(trustline), removedChange(key)})
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertEntryDeleted(tb, meta, key) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -162,7 +162,7 @@ func TestAssertEntryDeleted(t *testing.T) {
 		t.Parallel()
 
 		meta := metaV2(t, []xdr.LedgerEntryChange{stateChange(trustline), updatedChange(trustline)})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEntryDeleted(tb, meta, key) {
 			t.Fatal("assertion passed for an update")
 		}
@@ -194,7 +194,7 @@ func TestAssertLedgerEntryState(t *testing.T) {
 		for _, form := range forms {
 			t.Run("", func(t *testing.T) {
 				t.Parallel()
-				tb := faketb.New()
+				tb := focustest.New()
 				if !focus.AssertLedgerEntryState(tb, meta, form, focus.StateCreated) {
 					t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 				}
@@ -205,7 +205,7 @@ func TestAssertLedgerEntryState(t *testing.T) {
 	t.Run("restored counts as created", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertLedgerEntryState(tb, metaV2(t, []xdr.LedgerEntryChange{restoredChange(acct)}), key, focus.StateCreated) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -218,7 +218,7 @@ func TestAssertLedgerEntryState(t *testing.T) {
 		after := trustlineEntryValue(t, 500, 1000)
 		key := ledgerKeyOf(t, after)
 		meta := metaV2(t, []xdr.LedgerEntryChange{stateChange(before), updatedChange(after)})
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertLedgerEntryState(tb, meta, key, focus.StateUpdated) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -230,7 +230,7 @@ func TestAssertLedgerEntryState(t *testing.T) {
 		trustline := trustlineEntryValue(t, 100, 1000)
 		key := ledgerKeyOf(t, trustline)
 		meta := metaV2(t, []xdr.LedgerEntryChange{stateChange(trustline), removedChange(key)})
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertLedgerEntryState(tb, meta, key, focus.StateDeleted) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -254,7 +254,7 @@ func TestAssertLedgerEntryState(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 
-				tb := faketb.New()
+				tb := focustest.New()
 				if focus.AssertLedgerEntryState(tb, tc.meta, key, tc.want) {
 					t.Fatal("assertion passed for the wrong state")
 				}
@@ -280,7 +280,7 @@ func TestAssertLedgerEntryStateFailureMessage(t *testing.T) {
 	meta := metaV2(t, []xdr.LedgerEntryChange{stateChange(before), updatedChange(after)})
 	key := ledgerKeyOf(t, after)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertLedgerEntryState(tb, meta, key, focus.StateCreated) {
 		t.Fatal("assertion passed for an entry that was only modified")
 	}
@@ -308,7 +308,7 @@ func TestAssertLedgerEntryStateEmptyMeta(t *testing.T) {
 	acct := accountEntryValue(t, testDest, 10_0000000, xdr.NewThreshold(1, 0, 0, 0))
 	key := ledgerKeyOf(t, acct)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertLedgerEntryState(tb, metaV2(t), key, focus.StateCreated) {
 		t.Fatal("assertion passed with no ledger changes at all")
 	}
@@ -354,7 +354,7 @@ func TestLedgerKeyRendering(t *testing.T) {
 
 			// The key is used to look for an entry that is not there, so the
 			// failure message must render it.
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertEntryCreated(tb, metaV2(t), tc.key) {
 				t.Fatal("assertion passed with an empty meta")
 			}
@@ -410,7 +410,7 @@ func TestEntryAssertionInputErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if tc.fn(tb) {
 				t.Fatal("assertion passed with invalid input")
 			}
@@ -503,7 +503,7 @@ func TestAssertEntryRestoredAndNoEntriesRestored(t *testing.T) {
 
 	t.Run("AssertEntryRestored passes for restored entry", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertEntryRestored(tb, meta, restoredKey) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -511,7 +511,7 @@ func TestAssertEntryRestoredAndNoEntriesRestored(t *testing.T) {
 
 	t.Run("AssertEntryRestored rejects created entry and separates restored vs created", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEntryRestored(tb, meta, createdKey) {
 			t.Fatal("assertion passed for a created entry")
 		}
@@ -530,7 +530,7 @@ func TestAssertEntryRestoredAndNoEntriesRestored(t *testing.T) {
 	t.Run("AssertEntryCreated failure separates restored vs created", func(t *testing.T) {
 		t.Parallel()
 		missingKey, _, _ := contractDataEntryAndKey(t, contractID, "missing")
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEntryCreated(tb, meta, missingKey) {
 			t.Fatal("assertion passed for missing entry")
 		}
@@ -548,7 +548,7 @@ func TestAssertEntryRestoredAndNoEntriesRestored(t *testing.T) {
 	t.Run("AssertNoEntriesRestored passes when none restored", func(t *testing.T) {
 		t.Parallel()
 		onlyCreated := metaV4WithChanges(t, []xdr.LedgerEntryChange{createdChange(createdData)})
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertNoEntriesRestored(tb, onlyCreated) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -556,7 +556,7 @@ func TestAssertEntryRestoredAndNoEntriesRestored(t *testing.T) {
 
 	t.Run("AssertNoEntriesRestored fails and lists restored entries", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertNoEntriesRestored(tb, meta) {
 			t.Fatal("assertion passed when entries were restored")
 		}
@@ -574,12 +574,12 @@ func TestAssertEntryRestoredAndNoEntriesRestored(t *testing.T) {
 
 	t.Run("AssertRestoredTTL checks inner key and TTL value", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertRestoredTTL(tb, meta, restoredKey, 5_500_000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
 
-		failTB := faketb.New()
+		failTB := focustest.New()
 		if focus.AssertRestoredTTL(failTB, meta, restoredKey, 6_000_000) {
 			t.Fatal("assertion passed with wrong restored TTL")
 		}
@@ -597,7 +597,7 @@ func TestAssertEntryRestoredAndNoEntriesRestored(t *testing.T) {
 
 		// Updated TTL does not satisfy AssertRestoredTTL.
 		updatedOnly := metaV4WithChanges(t, []xdr.LedgerEntryChange{updatedChange(ttlEntry(restoredHash, 5_500_000))})
-		wrongKindTB := faketb.New()
+		wrongKindTB := focustest.New()
 		if focus.AssertRestoredTTL(wrongKindTB, updatedOnly, restoredKey, 5_500_000) {
 			t.Fatal("assertion passed when TTL was updated rather than restored")
 		}

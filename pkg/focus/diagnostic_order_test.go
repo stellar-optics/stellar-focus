@@ -8,9 +8,9 @@ import (
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // testDiagnosticLedger and testDiagnosticCloseTime are the timeline a
@@ -186,7 +186,7 @@ func TestDiagnosticEvents(t *testing.T) {
 
 	meta := diagnosticMeta(t, pinChanges(t, testDiagnosticLedger), nestedStream(t)...)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	events := focus.DiagnosticEvents(tb, meta)
 	if len(events) != 7 {
 		t.Fatalf("DiagnosticEvents returned %d events, want 7:\\n%s", len(events), tb.Output())
@@ -252,7 +252,7 @@ func TestDiagnosticEventsRecordsFailedCalls(t *testing.T) {
 		fnReturn("transfer", diagVoid(), false),
 	)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	events := focus.DiagnosticEvents(tb, meta)
 	for _, e := range events {
 		if e.InSuccessfulContractCall {
@@ -262,7 +262,7 @@ func TestDiagnosticEventsRecordsFailedCalls(t *testing.T) {
 
 	// A failure listing has to say so, or two streams that differ only in this
 	// flag would read identically.
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertDiagnosticEventOrder(tb, meta, []focus.DiagnosticEventMatch{
 		{Kind: focus.DiagnosticFnCall, Call: focus.CallOutcomeSucceeded},
 	}) {
@@ -358,7 +358,7 @@ func TestAssertDiagnosticEventOrderPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertDiagnosticEventOrder(tb, tc.meta, tc.want) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -482,7 +482,7 @@ func TestAssertDiagnosticEventOrderMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertDiagnosticEventOrder(tb, tc.meta, tc.want) {
 				t.Fatal("assertion passed when it should have failed")
 			}
@@ -537,7 +537,7 @@ func TestAssertDiagnosticEventTimelinePasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertDiagnosticEventTimeline(tb, tc.meta, tc.timeline) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -622,7 +622,7 @@ func TestAssertDiagnosticEventTimelineMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertDiagnosticEventTimeline(tb, tc.meta, tc.timeline) {
 				t.Fatal("assertion passed when it should have failed")
 			}
@@ -645,7 +645,7 @@ func TestAssertDiagnosticEventTimelineMessages(t *testing.T) {
 func TestDiagnosticEventsEscapeHatch(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if events := focus.DiagnosticEvents(tb, nil); events != nil {
 		t.Errorf("DiagnosticEvents returned %d events for a nil meta, want none", len(events))
 	}
@@ -680,7 +680,7 @@ func TestDiagnosticEventKindNames(t *testing.T) {
 			t.Parallel()
 
 			meta := diagnosticMeta(t, pinChanges(t, testDiagnosticLedger), tc.event)
-			tb := faketb.New()
+			tb := focustest.New()
 			events := focus.DiagnosticEvents(tb, meta)
 			if len(events) != 1 {
 				t.Fatalf("read %d events, want 1:\n%s", len(events), tb.Output())
@@ -704,7 +704,7 @@ func TestAssertContractLogMessage(t *testing.T) {
 	t.Run("matches literal substring in diagnostic log", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertContractLogMessage(tb, meta, "deposited 500") {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -714,7 +714,7 @@ func TestAssertContractLogMessage(t *testing.T) {
 	t.Run("matches regular expression enclosed in slashes", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertContractLogMessage(tb, meta, `/user \d+ deposited/`) {
 			t.Errorf("assertion failed with regex:\n%s", tb.Output())
 		}
@@ -724,7 +724,7 @@ func TestAssertContractLogMessage(t *testing.T) {
 	t.Run("fails and dumps captured events when no match is found", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertContractLogMessage(tb, meta, "withdrew") {
 			t.Fatal("assertion passed when log message was absent")
 		}
@@ -743,7 +743,7 @@ func TestAssertContractLogMessage(t *testing.T) {
 	t.Run("fails when regex is invalid", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertContractLogMessage(tb, meta, "/[unclosed/") {
 			t.Fatal("assertion passed with invalid regex")
 		}
@@ -756,7 +756,7 @@ func TestAssertContractLogMessage(t *testing.T) {
 		t.Parallel()
 
 		emptyMeta := diagnosticMeta(t, pinChanges(t, testDiagnosticLedger))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertContractLogMessage(tb, emptyMeta, "hello") {
 			t.Fatal("assertion passed on empty diagnostic stream")
 		}

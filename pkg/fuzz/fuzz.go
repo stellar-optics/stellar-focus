@@ -309,7 +309,37 @@ func loadGoldenSeeds() []GoldenSeed {
 		GoldenSeed{Name: "corrupt/yaml-flow-nested", Format: golden.YAML,
 			Data: []byte("type: X\nxdr: AAAA\ndecoded: [[a], b]\n")},
 	)
+
+	// A hand-wrapped payload is what block scalars are read for.
+	yamlSeed := seeds[1].Data
+	seeds = append(seeds,
+		GoldenSeed{Name: "valid/yaml-block-literal", Format: golden.YAML, Data: wrapYAMLXDR(yamlSeed, "|")},
+		GoldenSeed{Name: "valid/yaml-block-folded", Format: golden.YAML, Data: wrapYAMLXDR(yamlSeed, ">-")},
+		GoldenSeed{Name: "corrupt/yaml-block-bad-header", Format: golden.YAML,
+			Data: []byte("format: focus/v1\ntype: X\nxdr: |x\n  AAAA\n")},
+	)
 	return seeds
+}
+
+// wrapYAMLXDR rewrites a YAML fixture's one-line xdr value as a block scalar
+// with the given header, wrapped at 76 columns.
+func wrapYAMLXDR(data []byte, header string) []byte {
+	lines := strings.Split(string(data), "\n")
+	for i, line := range lines {
+		payload, ok := strings.CutPrefix(line, "xdr: ")
+		if !ok {
+			continue
+		}
+		block := "xdr: " + header
+		for payload != "" {
+			n := min(76, len(payload))
+			block += "\n  " + payload[:n]
+			payload = payload[n:]
+		}
+		lines[i] = block
+		return []byte(strings.Join(lines, "\n"))
+	}
+	panic("fuzz: the YAML golden seed has no one-line xdr")
 }
 
 // goldenSeedFixture is the fixture the valid golden seeds are built from: a

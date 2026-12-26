@@ -1,81 +1,142 @@
 /**
  * Stellar Full Lifecycle Example
  *
- * This example demonstrates the complete lifecycle of a Stellar transaction flow:
- * 1. FUND   - Create a claimable balance (funds locked with claim predicates)
+ * This example drives a complete Stellar testnet flow from TypeScript:
+ * 1. FUND   - Create a claimable balance
  * 2. CLAIM  - Claim the balance by the designated claimant
- * 3. ATTEST - Invoke a Soroban contract to attest/record the claim
- * 4. SETTLE - Finalize/settle via contract (e.g., release escrow, mint tokens)
+ * 3. ATTEST - Optionally invoke an attestation contract
+ * 4. SETTLE - Transfer XLM through the native Stellar Asset Contract so the
+ *             transaction emits a contract event
+ *
+ * By default it generates throwaway keypairs and funds them through Friendbot,
+ * so no secrets are required. Each transaction hash is written to
+ * examples/out/hashes.txt in a form accepted by:
+ *
+ *   focus capture tx --batch examples/out/hashes.txt --out examples/testdata/lifecycle
  *
  * Run: npm run dev (after npm install)
- * Requires: Testnet accounts with XLM for fees
  */
 
+import { mkdir, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import {
+  Account,
+  Address,
+  Asset,
+  BASE_FEE,
+  Claimant,
+  Contract,
   Keypair,
   Networks,
-  TransactionBuilder,
   Operation,
-  Asset,
-  Claimant,
-  SorobanRpc,
-  Contract,
-  Address,
-  nativeToScVal,
-  xdr,
-  BASE_FEE,
   Transaction,
+  TransactionBuilder,
+  getClaimableBalanceIdFromResult,
+  nativeToScVal,
+  rpc,
+  scValToNative,
+  xdr,
 } from "@stellar/stellar-sdk";
 
 /* ============================================================================
- * CONFIGURATION - Replace with your testnet keys
+ * CONFIGURATION
  * ============================================================================ */
 
-// Generate these with: npm run generate:keys
-// Or use stellar-cli: stellar keys generate --network testnet
-const FUNDER_SECRET = process.env["FUNDER_SECRET"] || "SAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWH";
-const CLAIMANT_SECRET = process.env["CLAIMANT_SECRET"] || "SBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBWH";
-const ATTESTOR_SECRET = process.env["ATTESTOR_SECRET"] || "SCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCWH";
-const ATTESTATION_CONTRACT_ID = process.env["ATTESTATION_CONTRACT_ID"] || "";
-
-// Testnet RPC endpoint
-const RPC_URL = "https://soroban-testnet.stellar.org";
+const RPC_URL = process.env["RPC_URL"] || "https://soroban-testnet.stellar.org";
+const FRIENDBOT_URL = process.env["FRIENDBOT_URL"] || "https://friendbot.stellar.org";
 const NETWORK_PASSPHRASE = Networks.TESTNET;
+const ATTESTATION_CONTRACT_ID = process.env["ATTESTATION_CONTRACT_ID"]?.trim() || "";
+
+const FUND_AMOUNT_XLM = "10";
+const FUND_AMOUNT_STROOPS = 10_0000000n;
+const SETTLE_AMOUNT_STROOPS = 1_0000000n;
+
+const server = new rpc.Server(RPC_URL, { allowHttp: true });
 
 /* ============================================================================
  * UTILITIES
  * ============================================================================ */
 
-const funder = Keypair.fromSecret(FUNDER_SECRET);
-const claimant = Keypair.fromSecret(CLAIMANT_SECRET);
-const attestor = ATTESTOR_SECRET ? Keypair.fromSecret(ATTESTOR_SECRET) : null;
-
-const server = new SorobanRpc.Server(RPC_URL, { allowHttp: true });
-
-async function getAccount(accountId: string) {
-  return server.getAccount(accountId);
+interface Signer {
+  keypair: Keypair;
+  generated: boolean;
 }
 
-async function submitTransaction(tx: Transaction, signerKeys: Keypair[]): Promise<string> {
-  const prepared = await server.prepareTransaction(tx);
-  prepared.sign(...signerKeys);
-  const result = await server.sendTransaction(prepared);
-  if (result.status === "ERROR") {
-    throw new Error(`Transaction failed: ${result.errorResult}`);
+async function resolveSigner(envName: string, label: string): Promise<Signer> {
+  const secret = process.env[envName]?.trim();
+  if (secret) {
+    const keypair = Keypair.fromSecret(secret);
+    await server.getAccount(keypair.publicKey());
+    return { keypair, generated: false };
   }
-  return result.hash;
+
+  const keypair = Keypair.random();
+  await server.fundAddress(keypair.publicKey(), FRIENDBOT_URL);
+  console.log(`   ${label} generated and funded via Friendbot: ${keypair.publicKey()}`);
+  return { keypair, generated: true };
 }
 
-async function waitForTx(hash: string): Promise<void> {
-  let attempts = 0;
-  while (attempts < 30) {
+function contractEventsFromMeta(meta: xdr.TransactionMeta): xdr.ContractEvent[] {
+  switch (meta.type) {
+    case "v3":
+      return meta.v3.sorobanMeta ? meta.v3.sorobanMeta.events : [];
+    case "v4": {
+      const events: xdr.ContractEvent[] = [];
+      for (const op of meta.v4.operations) {
+        events.push(...op.events);
+      }
+      return events;
+    }
+    default:
+      return [];
+  }
+}
+
+async function waitForTx(hash: string): Promise<rpc.Api.GetSuccessfulTransactionResponse> {
+  for (let attempts = 0; attempts < 40; attempts++) {
     const status = await server.getTransaction(hash);
-    if (status.status === "SUCCESS") return;
-    if (status.status === "FAILED") throw new Error(`Transaction failed: ${status.resultXdr}`);
-    await new Promise(r => setTimeout(r, 2000));
-    attempts++;
+    if (status.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+      return status;
+    }
+    if (status.status === rpc.Api.GetTransactionStatus.FAILED) {
+      throw new Error(
+        `Transaction failed: ${hash}\n${JSON.stringify(status.resultXdr.toJson())}`
+      );
+    }
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 2000));
   }
-  throw new Error("Transaction confirmation timeout");
+  throw new Error(`Transaction confirmation timeout: ${hash}`);
+}
+
+async function sendSignedTransaction(
+  tx: Transaction,
+  signers: Keypair[],
+  label: string
+): Promise<{ hash: string; response: rpc.Api.GetSuccessfulTransactionResponse }> {
+  tx.sign(...signers);
+  const sent = await server.sendTransaction(tx);
+  if (sent.status === "ERROR") {
+    throw new Error(`${label} rejected (${sent.status}): ${sent.hash}`);
+  }
+  const response = await waitForTx(sent.hash);
+  return { hash: sent.hash, response };
+}
+
+async function submitClassic(
+  tx: Transaction,
+  signers: Keypair[],
+  label: string
+): Promise<{ hash: string; response: rpc.Api.GetSuccessfulTransactionResponse }> {
+  return sendSignedTransaction(tx, signers, label);
+}
+
+async function submitSoroban(
+  tx: Transaction,
+  signers: Keypair[],
+  label: string
+): Promise<{ hash: string; response: rpc.Api.GetSuccessfulTransactionResponse }> {
+  const prepared = await server.prepareTransaction(tx);
+  return sendSignedTransaction(prepared, signers, label);
 }
 
 function logStep(step: string, detail: string) {
@@ -87,288 +148,244 @@ function logSuccess(step: string, hash: string) {
   console.log(`   ✅ ${step} confirmed: ${hash}`);
 }
 
-/* ============================================================================
- * STEP 1: FUND - Create a Claimable Balance
- * ============================================================================
+function logContractEvents(response: rpc.Api.GetSuccessfulTransactionResponse) {
+  const events = contractEventsFromMeta(response.resultMetaXdr);
+  console.log(`   Contract events emitted: ${events.length}`);
+  for (const event of events) {
+    if (event.type.name !== "contract") continue;
+    const body = event.body.v0;
+    if (!body) continue;
+    const topics = body.topics.map((topic) => {
+      try {
+        return scValToNative(topic);
+      } catch {
+        return topic.toXdr("base64");
+      }
+    });
+    console.log(`     topics: ${JSON.stringify(topics)}`);
+  }
+}
 
- * A claimable balance locks XLM with predicates that determine who can claim
- * and when. This is the "funding" step - funds are committed but not yet
- * accessible to the recipient.
- */
-async function step1_fund(): Promise<{ balanceId: string; txHash: string }> {
-  logStep("STEP 1: FUND", "Creating claimable balance...");
-
-  const funderAccount = await getAccount(funder.publicKey());
-  const amount = "10"; // 10 XLM
-
-  // Define claimants with predicates
-  // Claimant 1: The designated recipient can claim anytime
-  const claimantPredicate = Claimant.predicateUnconditional();
-  const claimant1 = new Claimant(claimant.publicKey(), claimantPredicate);
-
-  // Claimant 2: Funder can reclaim after 24 hours (clawback)
-  const reclaimTime = Math.floor(Date.now() / 1000) + 86400; // 24 hours from now
-  const reclaimPredicate = Claimant.predicateBeforeAbsoluteTime(reclaimTime.toString());
-  const claimant2 = new Claimant(funder.publicKey(), reclaimPredicate);
-
-  const tx = new TransactionBuilder(funderAccount, {
-    fee: BASE_FEE,
+function buildTransaction(
+  account: Account,
+  operation: ReturnType<typeof Operation.createClaimableBalance>,
+  fee: string = BASE_FEE
+): Transaction {
+  return new TransactionBuilder(account, {
+    fee,
     networkPassphrase: NETWORK_PASSPHRASE,
   })
-    .addOperation(
-      Operation.createClaimableBalance({
-        asset: Asset.native(),
-        amount: amount,
-        claimants: [claimant1, claimant2],
-      })
-    )
+    .addOperation(operation)
     .setTimeout(300)
     .build();
+}
 
-  const hash = await submitTransaction(tx, [funder]);
-  await waitForTx(hash);
+/* ============================================================================
+ * STEP 1: FUND - Create a Claimable Balance
+ * ============================================================================ */
 
-  // The balance ID can be derived from the transaction hash and operation index
-  // In practice, parse from transaction meta. Here we use a simplified form.
-  const balanceId = `${hash}-0`;
+async function step1Fund(funder: Signer, claimant: Keypair): Promise<{ balanceId: string; txHash: string }> {
+  logStep("STEP 1: FUND", "Creating claimable balance...");
+
+  const funderAccount = await server.getAccount(funder.keypair.publicKey());
+
+  const claimantEntry = new Claimant(claimant.publicKey(), Claimant.predicateUnconditional());
+  const reclaimTime = Math.floor(Date.now() / 1000) + 86400;
+  const reclaimEntry = new Claimant(
+    funder.keypair.publicKey(),
+    Claimant.predicateNot(Claimant.predicateBeforeAbsoluteTime(reclaimTime.toString()))
+  );
+
+  const tx = buildTransaction(
+    funderAccount,
+    Operation.createClaimableBalance({
+      asset: Asset.native(),
+      amount: FUND_AMOUNT_XLM,
+      claimants: [claimantEntry, reclaimEntry],
+    })
+  );
+
+  const { hash, response } = await submitClassic(tx, [funder.keypair], "FUND");
+  const balanceId = getClaimableBalanceIdFromResult(response.resultXdr, 0);
 
   logSuccess("FUND", hash);
   console.log(`   Balance ID: ${balanceId}`);
-  console.log(`   Amount: ${amount} XLM`);
-  console.log(`   Claimants: ${claimant.publicKey()} (immediate), ${funder.publicKey()} (after 24h)`);
+  console.log(`   Amount: ${FUND_AMOUNT_XLM} XLM`);
+  console.log(
+    `   Claimants: ${claimant.publicKey()} (immediate), ${funder.keypair.publicKey()} (after 24h)`
+  );
 
   return { balanceId, txHash: hash };
 }
 
 /* ============================================================================
  * STEP 2: CLAIM - Claim the Balance
- * ============================================================================
+ * ============================================================================ */
 
- * The designated claimant claims the balance. This transfers the XLM from
- * the claimable balance entry to the claimant's account.
- */
-async function step2_claim(balanceId: string): Promise<string> {
+async function step2Claim(claimant: Signer, balanceId: string): Promise<string> {
   logStep("STEP 2: CLAIM", "Claiming the balance...");
 
-  const claimantAccount = await getAccount(claimant.publicKey());
+  const claimantAccount = await server.getAccount(claimant.keypair.publicKey());
+  const tx = buildTransaction(
+    claimantAccount,
+    Operation.claimClaimableBalance({ balanceId })
+  );
 
-  // The balance ID format is "txHash-opIndex"
-  // For the actual ClaimClaimableBalance operation, we need the raw balance ID
-  // In practice, this would be extracted from the CreateClaimableBalance result
-  // Here we use a deterministic ID derived from the transaction
-  const txHashPart = balanceId.split("-")[0];
-  if (!txHashPart) {
-    throw new Error(`Invalid balance ID format: ${balanceId}`);
-  }
-  const balanceIdBuffer = Buffer.from(txHashPart, "hex").subarray(0, 32);
-  const claimableBalanceId = xdr.ClaimableBalanceId.claimableBalanceIdTypeV0(balanceIdBuffer);
-
-  const tx = new TransactionBuilder(claimantAccount, {
-    fee: BASE_FEE,
-    networkPassphrase: NETWORK_PASSPHRASE,
-  })
-    .addOperation(
-      Operation.claimClaimableBalance({
-        balanceId: claimableBalanceId.toXDR("hex"),
-      })
-    )
-    .setTimeout(300)
-    .build();
-
-  const hash = await submitTransaction(tx, [claimant]);
-  await waitForTx(hash);
-
+  const { hash } = await submitClassic(tx, [claimant.keypair], "CLAIM");
   logSuccess("CLAIM", hash);
-  console.log(`   Claimed by: ${claimant.publicKey()}`);
+  console.log(`   Claimed by: ${claimant.keypair.publicKey()}`);
   console.log(`   Balance ID: ${balanceId}`);
-
   return hash;
 }
 
 /* ============================================================================
- * STEP 3: ATTEST - Record the Claim on a Soroban Contract
- * ============================================================================
+ * STEP 3: ATTEST - Record the Claim on a Soroban Contract (optional)
+ * ============================================================================ */
 
- * An attestation contract can record that a claim occurred, providing
- * on-chain proof. This is useful for compliance, auditing, or triggering
- * downstream logic.
- */
-async function step3_attest(claimTxHash: string): Promise<string | null> {
-  if (!ATTESTATION_CONTRACT_ID) {
-    logStep("STEP 3: ATTEST", "Skipped - no contract ID configured");
-    console.log("   Set ATTESTATION_CONTRACT_ID to enable this step");
+async function step3Attest(attestor: Signer | null, claimTxHash: string): Promise<string | null> {
+  if (!ATTESTATION_CONTRACT_ID || !attestor) {
+    logStep("STEP 3: ATTEST", "Skipped - no ATTESTATION_CONTRACT_ID configured");
     return null;
   }
 
   logStep("STEP 3: ATTEST", "Recording claim on Soroban contract...");
 
-  const attestorAccount = await getAccount(attestor!.publicKey());
-
+  const attestorAccount = await server.getAccount(attestor.keypair.publicKey());
   const contract = new Contract(ATTESTATION_CONTRACT_ID);
-
-  // Build the attest call: attest(claimer: Address, claim_tx_hash: BytesN<32>)
-  const claimTxHashBytes = Buffer.from(claimTxHash, "hex");
-  const tx = new TransactionBuilder(attestorAccount, {
-    fee: "1000000", // Higher fee for contract calls
-    networkPassphrase: NETWORK_PASSPHRASE,
-  })
-    .addOperation(
-      contract.call(
-        "attest",
-        nativeToScVal(claimant.publicKey(), { type: "address" }),
-        nativeToScVal(claimTxHashBytes, { type: "bytes" })
-      )
-    )
-    .setTimeout(300)
-    .build();
-
-  // Simulate first to get auth and resource costs
-  const simulation = await server.simulateTransaction(tx);
-  if (SorobanRpc.Api.isSimulationError(simulation)) {
-    throw new Error(`Simulation failed: ${simulation.error}`);
-  }
-
-  const prepared = SorobanRpc.assembleTransaction(tx, simulation).build();
-  prepared.sign(attestor!);
-
-  const result = await server.sendTransaction(prepared);
-  if (result.status === "ERROR") {
-    throw new Error(`Attestation failed: ${result.errorResult}`);
-  }
-
-  await waitForTx(result.hash);
-
-  logSuccess("ATTEST", result.hash);
-  console.log(`   Contract: ${ATTESTATION_CONTRACT_ID}`);
-  console.log(`   Attested claim: ${claimTxHash}`);
-
-  return result.hash;
-}
-
-/* ============================================================================
- * STEP 4: SETTLE - Finalize via Contract
- * ============================================================================
-
- * Settlement could mean releasing escrowed funds, minting tokens, updating
- * state, or any final action that completes the business logic.
- */
-async function step4_settle(attestTxHash: string | null): Promise<string | null> {
-  if (!ATTESTATION_CONTRACT_ID) {
-    logStep("STEP 4: SETTLE", "Skipped - no contract ID configured");
-    return null;
-  }
-
-  logStep("STEP 4: SETTLE", "Settling via contract...");
-
-  const attestorAccount = await getAccount(attestor!.publicKey());
-
-  const contract = new Contract(ATTESTATION_CONTRACT_ID);
-
-  // Build the settle call: settle(attestation_id: BytesN<32>)
-  // In practice, this might reference the attestation or the original claim
-  const referenceHash = attestTxHash || claimant.publicKey(); // fallback
-  const referenceBytes = Buffer.from(referenceHash, "hex");
-
   const tx = new TransactionBuilder(attestorAccount, {
     fee: "1000000",
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
       contract.call(
-        "settle",
-        nativeToScVal(referenceBytes, { type: "bytes" })
+        "attest",
+        Address.fromString(attestor.keypair.publicKey()).toScVal(),
+        nativeToScVal(Buffer.from(claimTxHash, "hex"), { type: "bytes" })
       )
     )
     .setTimeout(300)
     .build();
 
-  const simulation = await server.simulateTransaction(tx);
-  if (SorobanRpc.Api.isSimulationError(simulation)) {
-    throw new Error(`Simulation failed: ${simulation.error}`);
-  }
-
-  const prepared = SorobanRpc.assembleTransaction(tx, simulation).build();
-  prepared.sign(attestor!);
-
-  const result = await server.sendTransaction(prepared);
-  if (result.status === "ERROR") {
-    throw new Error(`Settlement failed: ${result.errorResult}`);
-  }
-
-  await waitForTx(result.hash);
-
-  logSuccess("SETTLE", result.hash);
+  const { hash, response } = await submitSoroban(tx, [attestor.keypair], "ATTEST");
+  logSuccess("ATTEST", hash);
   console.log(`   Contract: ${ATTESTATION_CONTRACT_ID}`);
-  console.log(`   Reference: ${referenceHash}`);
+  console.log(`   Attested claim: ${claimTxHash}`);
+  logContractEvents(response);
+  return hash;
+}
 
-  return result.hash;
+/* ============================================================================
+ * STEP 4: SETTLE - Transfer via the Native Stellar Asset Contract
+ * ============================================================================ */
+
+async function step4Settle(funder: Signer, claimant: Keypair): Promise<string> {
+  logStep("STEP 4: SETTLE", "Transferring XLM through the native asset contract...");
+
+  const funderAccount = await server.getAccount(funder.keypair.publicKey());
+  const nativeContractId = Asset.native().contractId(NETWORK_PASSPHRASE);
+  const contract = new Contract(nativeContractId);
+
+  const tx = new TransactionBuilder(funderAccount, {
+    fee: "1000000",
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      contract.call(
+        "transfer",
+        Address.fromString(funder.keypair.publicKey()).toScVal(),
+        Address.fromString(claimant.publicKey()).toScVal(),
+        nativeToScVal(SETTLE_AMOUNT_STROOPS, { type: "i128" })
+      )
+    )
+    .setTimeout(300)
+    .build();
+
+  const { hash, response } = await submitSoroban(tx, [funder.keypair], "SETTLE");
+  logSuccess("SETTLE", hash);
+  console.log(`   Native asset contract: ${nativeContractId}`);
+  console.log(`   Amount: ${SETTLE_AMOUNT_STROOPS} stroops`);
+  logContractEvents(response);
+  return hash;
 }
 
 /* ============================================================================
  * MAIN - Run Full Lifecycle
  * ============================================================================ */
 
+async function writeHashes(hashes: Record<string, string>): Promise<string> {
+  const outDir = resolve(process.cwd(), "out");
+  await mkdir(outDir, { recursive: true });
+  const path = join(outDir, "hashes.txt");
+  const lines = [
+    "# stellar-focus lifecycle transaction hashes (prefix hash)",
+    ...Object.entries(hashes).map(([step, hash]) => `${step} ${hash}`),
+  ];
+  await writeFile(path, `${lines.join("\n")}\n`, "utf8");
+  return path;
+}
+
 async function main() {
   console.log("╔══════════════════════════════════════════════════════════════╗");
   console.log("║     Stellar Full Lifecycle Example (Testnet)                 ║");
-  console.log("║     Fund → Claim → Attest → Settle                           ║");
+  console.log("║     Fund → Claim → Attest (optional) → Settle                ║");
   console.log("╚══════════════════════════════════════════════════════════════╝");
 
-  console.log(`\n📋 Configuration:`);
-  console.log(`   Funder:    ${funder.publicKey()}`);
-  console.log(`   Claimant:  ${claimant.publicKey()}`);
-  console.log(`   Attestor:  ${attestor?.publicKey() || "not configured"}`);
-  console.log(`   RPC:       ${RPC_URL}`);
-  console.log(`   Contract:  ${ATTESTATION_CONTRACT_ID || "not configured"}`);
+  const funder = await resolveSigner("FUNDER_SECRET", "Funder");
+  const claimant = await resolveSigner("CLAIMANT_SECRET", "Claimant");
+  const attestor =
+    ATTESTATION_CONTRACT_ID
+      ? await resolveSigner("ATTESTOR_SECRET", "Attestor")
+      : null;
 
-  // Verify accounts exist and have XLM
-  try {
-    await getAccount(funder.publicKey());
-    await getAccount(claimant.publicKey());
-    if (attestor) await getAccount(attestor.publicKey());
-  } catch (e) {
-    console.error("\n❌ Account not found or network error. Ensure accounts exist on testnet.");
-    console.error("   Get testnet XLM: https://laboratory.stellar.org/#account-creator?network=testnet");
-    process.exit(1);
-  }
+  console.log("\n📋 Configuration:");
+  console.log(`   Funder:    ${funder.keypair.publicKey()}${funder.generated ? " (throwaway)" : ""}`);
+  console.log(`   Claimant:  ${claimant.keypair.publicKey()}${claimant.generated ? " (throwaway)" : ""}`);
+  console.log(
+    `   Attestor:  ${attestor ? `${attestor.keypair.publicKey()}${attestor.generated ? " (throwaway)" : ""}` : "not configured"}`
+  );
+  console.log(`   RPC:       ${RPC_URL}`);
+  console.log(`   Friendbot: ${FRIENDBOT_URL}`);
+  console.log(`   Contract:  ${ATTESTATION_CONTRACT_ID || "not configured (native SAC settle)"}`);
 
   const hashes: Record<string, string> = {};
 
   try {
-    // Step 1: Fund
-    const fundResult = await step1_fund();
+    const fundResult = await step1Fund(funder, claimant.keypair);
     hashes["fund"] = fundResult.txHash;
 
-    // Step 2: Claim
-    const claimHash = await step2_claim(fundResult.balanceId);
+    const claimHash = await step2Claim(claimant, fundResult.balanceId);
     hashes["claim"] = claimHash;
 
-    // Step 3: Attest
-    const attestHash = await step3_attest(claimHash);
+    const attestHash = await step3Attest(attestor, claimHash);
     if (attestHash) hashes["attest"] = attestHash;
 
-    // Step 4: Settle
-    const settleHash = await step4_settle(attestHash);
-    if (settleHash) hashes["settle"] = settleHash;
+    const settleHash = await step4Settle(funder, claimant.keypair);
+    hashes["settle"] = settleHash;
 
-    // Summary
+    const hashesPath = await writeHashes(hashes);
+
     console.log("\n╔══════════════════════════════════════════════════════════════╗");
     console.log("║                    LIFECYCLE COMPLETE                         ║");
     console.log("╚══════════════════════════════════════════════════════════════╝");
-    console.log("\n📝 Transaction Hashes (save for verification):");
+    console.log("\n📝 Transaction Hashes:");
     Object.entries(hashes).forEach(([step, hash]) => {
       console.log(`   ${step.toUpperCase()}: ${hash}`);
     });
+    console.log(`\n   Saved to: ${hashesPath}`);
+    console.log("\n   Capture fixtures with:");
+    console.log(`   focus capture tx --batch ${hashesPath} --out examples/testdata/lifecycle`);
 
     console.log("\n🔗 View on Stellar Expert:");
     Object.entries(hashes).forEach(([step, hash]) => {
       console.log(`   ${step}: https://stellar.expert/explorer/testnet/tx/${hash}`);
     });
-
   } catch (error) {
     console.error("\n❌ Lifecycle failed:", error);
     process.exit(1);
   }
 }
 
-main().catch(console.error);
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

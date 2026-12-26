@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // propertyIterations is the number of generated inputs per property. A fixed
@@ -194,5 +194,5 @@ func checkNoPanic(t *testing.T, name string, assert func(TB)) {
 			t.Fatalf("%s panicked: %v", name, recovered)
 		}
 	}()
-	assert(faketb.New())
+	assert(focustest.New())
 }

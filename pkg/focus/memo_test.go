@@ -7,8 +7,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // testHash is a fixed 32-byte memo hash, so tests can compare hex, bytes and
@@ -134,7 +134,7 @@ func TestAssertMemoTypedPasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !tc.call(tb) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -261,7 +261,7 @@ func TestAssertMemoTypedMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if tc.call(tb) {
 				t.Fatal("assertion passed when it should have failed")
 			}
@@ -341,7 +341,7 @@ func TestAssertMemoVariantsPass(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !tc.call(tb) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -453,7 +453,7 @@ func TestAssertMemoVariantsFail(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if tc.call(tb) {
 				t.Fatal("assertion passed, want a failure")
 			}
@@ -475,7 +475,7 @@ func TestAssertMemoVariantsFail(t *testing.T) {
 func TestMemoAssertionsOnBadInput(t *testing.T) {
 	t.Parallel()
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertMemoTextEqual(tb, 42, "hello") {
 		t.Fatal("assertion passed on a non-envelope value")
 	}
@@ -487,7 +487,7 @@ func TestMemoAssertionsOnBadInput(t *testing.T) {
 		t.Errorf("message does not name the bad input:\n%s", msg)
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertMemoHashEqual(tb, envelopeWithMemo(t, hashMemo(testHash)), 42) {
 		t.Fatal("assertion passed on an unsupported hash want")
 	}

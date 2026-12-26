@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func TestAssertAccountDataEqual(t *testing.T) {
@@ -33,7 +33,7 @@ func TestAssertAccountDataEqual(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertAccountDataEqual(tb, meta, "config", tc.value) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -44,7 +44,7 @@ func TestAssertAccountDataEqual(t *testing.T) {
 		t.Parallel()
 
 		before := dataLedgerEntryValue(t, testDest, "config", []byte("v1"))
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertAccountDataEqual(tb, metaV2(t,
 			[]xdr.LedgerEntryChange{stateChange(before), updatedChange(entry)}), "config", "v2") {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
@@ -59,11 +59,11 @@ func TestAssertAccountDataEqual(t *testing.T) {
 			[]xdr.LedgerEntryChange{createdChange(entry)},
 			[]xdr.LedgerEntryChange{stateChange(entry), updatedChange(final)})
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertAccountDataEqual(tb, m, "config", "v3") {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
-		stale := faketb.New()
+		stale := focustest.New()
 		if focus.AssertAccountDataEqual(stale, m, "config", "v2") {
 			t.Error("assertion passed against a value the transaction overwrote")
 		}
@@ -76,11 +76,11 @@ func TestAssertAccountDataEqual(t *testing.T) {
 		empty := dataLedgerEntryValue(t, testDest, "empty", []byte{})
 		m := metaV2(t, []xdr.LedgerEntryChange{createdChange(binary), createdChange(empty)})
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertAccountDataEqual(tb, m, "blob", []byte{0x00, 0xff, 0x10}) {
 			t.Errorf("binary value: assertion failed unexpectedly:\n%s", tb.Output())
 		}
-		tb = faketb.New()
+		tb = focustest.New()
 		if !focus.AssertAccountDataEqual(tb, m, "empty", "") {
 			t.Errorf("empty value: assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -94,7 +94,7 @@ func TestAssertAccountDataEqual(t *testing.T) {
 		m := metaV2(t, []xdr.LedgerEntryChange{createdChange(mine), createdChange(theirs)})
 
 		for _, want := range []string{"mine", "theirs"} {
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertAccountDataEqual(tb, m, "config", want) {
 				t.Errorf("value %q: assertion failed unexpectedly:\n%s", want, tb.Output())
 			}
@@ -111,7 +111,7 @@ func TestAssertAccountDataEqualFailureMessages(t *testing.T) {
 	t.Run("a wrong value names the first differing byte", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataEqual(tb, meta, "config", "v3") {
 			t.Fatal("assertion passed with the wrong value")
 		}
@@ -136,7 +136,7 @@ func TestAssertAccountDataEqualFailureMessages(t *testing.T) {
 		t.Parallel()
 
 		padded := dataLedgerEntryValue(t, testDest, "config", []byte("v2\n"))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataEqual(tb,
 			metaV2(t, []xdr.LedgerEntryChange{createdChange(padded)}), "config", "v2") {
 			t.Fatal("assertion passed with a trailing newline")
@@ -158,7 +158,7 @@ func TestAssertAccountDataEqualFailureMessages(t *testing.T) {
 	t.Run("a missing trailing byte is named too", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataEqual(tb, meta, "config", "v2\n") {
 			t.Fatal("assertion passed with a short value")
 		}
@@ -172,7 +172,7 @@ func TestAssertAccountDataEqualFailureMessages(t *testing.T) {
 		t.Parallel()
 
 		binary := dataLedgerEntryValue(t, testDest, "blob", []byte{0x00, 0xff})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataEqual(tb,
 			metaV2(t, []xdr.LedgerEntryChange{createdChange(binary)}), "blob", []byte{0x00, 0xfe}) {
 			t.Fatal("assertion passed with the wrong bytes")
@@ -196,7 +196,7 @@ func TestAssertAccountDataEqualFailureMessages(t *testing.T) {
 
 		long := strings.Repeat("a", 64)
 		longEntry := dataLedgerEntryValue(t, testDest, "long", []byte(long))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataEqual(tb,
 			metaV2(t, []xdr.LedgerEntryChange{createdChange(longEntry)}), "long", "short") {
 			t.Fatal("assertion passed with the wrong value")
@@ -213,7 +213,7 @@ func TestAssertAccountDataEqualFailureMessages(t *testing.T) {
 	t.Run("an absent name lists what was written", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataEqual(tb, meta, "missing", "v2") {
 			t.Fatal("assertion passed for a name that was never written")
 		}
@@ -235,7 +235,7 @@ func TestAssertAccountDataEqualFailureMessages(t *testing.T) {
 		t.Parallel()
 
 		key := ledgerKeyOf(t, entry)
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataEqual(tb,
 			metaV2(t, []xdr.LedgerEntryChange{stateChange(entry), removedChange(key)}),
 			"config", "v2") {
@@ -259,7 +259,7 @@ func TestAssertAccountDataEqualFailureMessages(t *testing.T) {
 		t.Parallel()
 
 		account := accountEntryValue(t, testSource, 100, xdr.Thresholds{1, 1, 1, 1})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataEqual(tb,
 			metaV2(t, []xdr.LedgerEntryChange{updatedChange(account)}), "config", "v2") {
 			t.Fatal("assertion passed with no data entry in the meta")
@@ -274,7 +274,7 @@ func TestAssertAccountDataEqualFailureMessages(t *testing.T) {
 
 		mine := dataLedgerEntryValue(t, testSource, "config", []byte("mine"))
 		theirs := dataLedgerEntryValue(t, testDest, "config", []byte("theirs"))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataEqual(tb, metaV2(t,
 			[]xdr.LedgerEntryChange{createdChange(mine), createdChange(theirs)}),
 			"config", "other") {
@@ -298,7 +298,7 @@ func TestAssertAccountDataEqualFailureMessages(t *testing.T) {
 		t.Parallel()
 
 		for _, v := range []focus.Value{42, struct{}{}, (*xdr.DataValue)(nil), nil} {
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertAccountDataEqual(tb, meta, "config", v) {
 				t.Fatalf("assertion passed with value %#v", v)
 			}
@@ -329,7 +329,7 @@ func TestAssertAccountDataEqualFor(t *testing.T) {
 			{mustMuxed(t, testDest), "theirs"},
 		}
 		for _, tc := range cases {
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertAccountDataEqualFor(tb, meta, tc.account, "config", tc.value) {
 				t.Errorf("assertion failed unexpectedly for %v:\n%s", tc.account, tb.Output())
 			}
@@ -339,7 +339,7 @@ func TestAssertAccountDataEqualFor(t *testing.T) {
 	t.Run("the other account's value does not satisfy it", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataEqualFor(tb, meta, testSource, "config", "theirs") {
 			t.Fatal("assertion passed against another account's value")
 		}
@@ -360,7 +360,7 @@ func TestAssertAccountDataEqualFor(t *testing.T) {
 	t.Run("an account with no entry of that name", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataEqualFor(tb, meta, testIssuer, "config", "mine") {
 			t.Fatal("assertion passed for an account that wrote nothing")
 		}
@@ -382,7 +382,7 @@ func TestAssertAccountDataEqualFor(t *testing.T) {
 		t.Parallel()
 
 		other := dataLedgerEntryValue(t, testSource, "other", []byte("x"))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataEqualFor(tb, metaV2(t,
 			[]xdr.LedgerEntryChange{createdChange(other), createdChange(theirs)}),
 			testSource, "config", "mine") {
@@ -403,7 +403,7 @@ func TestAssertAccountDataEqualFor(t *testing.T) {
 	t.Run("a bad account is an input error", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataEqualFor(tb, meta, "nope", "config", "mine") {
 			t.Fatal("assertion passed with an unreadable account")
 		}
@@ -423,7 +423,7 @@ func TestAssertAccountDataDeleted(t *testing.T) {
 	t.Run("a removed entry", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertAccountDataDeleted(tb, deleted, "config") {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -432,7 +432,7 @@ func TestAssertAccountDataDeleted(t *testing.T) {
 	t.Run("an entry still present", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataDeleted(tb,
 			metaV2(t, []xdr.LedgerEntryChange{createdChange(entry)}), "config") {
 			t.Fatal("assertion passed for an entry that was created")
@@ -454,7 +454,7 @@ func TestAssertAccountDataDeleted(t *testing.T) {
 	t.Run("an entry deleted and written again is not deleted", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataDeleted(tb, metaV2(t,
 			[]xdr.LedgerEntryChange{stateChange(entry), removedChange(key)},
 			[]xdr.LedgerEntryChange{createdChange(entry)}), "config") {
@@ -468,7 +468,7 @@ func TestAssertAccountDataDeleted(t *testing.T) {
 	t.Run("a name that was never touched", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataDeleted(tb, deleted, "missing") {
 			t.Fatal("assertion passed for a name the transaction never touched")
 		}
@@ -484,7 +484,7 @@ func TestAssertAccountDataDeleted(t *testing.T) {
 	t.Run("a non-meta value is reported as such", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertAccountDataDeleted(tb, buildEnvelope(t, paymentOp(t, 1)), "config") {
 			t.Fatal("assertion passed with an envelope")
 		}
@@ -516,7 +516,7 @@ func TestAccountDataValueRendering(t *testing.T) {
 			t.Parallel()
 
 			entry := dataLedgerEntryValue(t, testDest, "k", tc.value)
-			tb := faketb.New()
+			tb := focustest.New()
 			// A deliberately wrong expectation is the route to the listing.
 			if focus.AssertAccountDataEqual(tb,
 				metaV2(t, []xdr.LedgerEntryChange{createdChange(entry)}), "k", "\x00mismatch") {

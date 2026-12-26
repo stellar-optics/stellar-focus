@@ -1,0 +1,5 @@
+# Unreachable functions in cmd/focus and internal/cli that predate the
+# deadcode check (scripts/deadcode.sh). Each is listed in the pull request
+# that switched the check on; remove a line when its function goes.
+cmd/focus/root.go: RootCmd
+internal/cli/cli.go: NewRootCmdForTest

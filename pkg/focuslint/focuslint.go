@@ -70,7 +70,10 @@ const (
 var secretSeedPattern = regexp.MustCompile(`^S[A-Z2-7]{55}$`)
 
 func run(pass *analysis.Pass) (any, error) {
-	insp := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
+	insp, ok := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
+	if !ok {
+		return nil, nil
+	}
 
 	focusAlias := importAlias(pass, focusImportPath)
 	requireAlias := importAlias(pass, requireImportPath)

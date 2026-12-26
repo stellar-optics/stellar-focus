@@ -185,9 +185,9 @@ require parity audit failed:
 Every new assertion requires unit tests in `pkg/focus/*_test.go`:
 
 1. **Passing Cases**: Test valid matches with various input shapes (envelopes, operations, ledger entries, metadata changes).
-2. **Failure Cases with Message Verification**: Use `internal/faketb` to assert on failure message content:
+2. **Failure Cases with Message Verification**: Use `pkg/focustest` to assert on failure message content:
    ```go
-   tb := faketb.New()
+   tb := focustest.New()
    if focus.AssertSignerWeight(tb, op, "GA...", 20) {
        t.Fatal("assertion passed with mismatched weight")
    }
@@ -213,6 +213,27 @@ Before submitting a pull request adding an assertion:
 - [ ] Code touches generated XDR accessors within `SafeExec` or `guard`.
 - [ ] Failure message provides readable, formatted diffs and shortens long addresses.
 - [ ] Matching mirror created in `pkg/focus/require/require.go` taking `focus.TestingT` and returning void.
-- [ ] Unit tests added verifying passing conditions, failure diffs (via `faketb`), and invalid inputs.
+- [ ] Unit tests added verifying passing conditions, failure diffs (via `focustest`), and invalid inputs.
 - [ ] `go test -v ./pkg/focus/require/ -run TestAudit` passes with zero drift.
 - [ ] All package tests pass (`go test ./...`) with race detector (`-race`).
+
+## 9. Worked Examples
+
+- `pkg/focus/sponsorship_pair.go`: `AssertSponsoringPair` walks a
+  transaction's operations with a stack, matching every
+  `BeginSponsoringFutureReserves` with the nearest unmatched
+  `EndSponsoringFutureReserves`, the way parentheses are matched.
+  Nesting is valid (a sponsored operation may itself open another
+  sponsorship); only an unmatched Begin or End, or a pair whose
+  sponsor/sponsored identities do not match what the caller asked for,
+  fails.
+- `pkg/focus/asset_events_sep41.go`: `AssertSEP41Transfer`,
+  `AssertSEP41Mint` and `AssertSEP41Burn` are thin, SEP-41-named
+  wrappers over the CAP-67 unified asset event decoding
+  `AssertAssetTransfer` already does — SEP-41 and CAP-67 share the
+  same wire shape for those three events. `AssertSEP41Approve` decodes
+  independently, since "approve" has no CAP-67 analogue.
+  `AssertSEP41Conservation` is the odd one out: it is not a
+  single-event matcher but an invariant over every transfer/mint/burn
+  event for one contract across the whole meta, which is why it
+  returns a pass/fail on a *sum* rather than on a matched event.

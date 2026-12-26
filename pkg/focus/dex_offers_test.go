@@ -8,9 +8,9 @@ import (
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func TestAssertOfferCreated(t *testing.T) {
@@ -47,7 +47,7 @@ func TestAssertOfferCreated(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertOfferCreated(tb, meta, tc.want) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -61,7 +61,7 @@ func TestAssertOfferCreated(t *testing.T) {
 		second := offerEntryValue(t, testDest, 77, eur, nativeAsset(), 500, priceValue(3, 1))
 		m := metaV2(t, []xdr.LedgerEntryChange{createdChange(offer), createdChange(second)})
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertOfferCreated(tb, m, focus.Offer{
 			Seller: testDest, Selling: eurAsset, Buying: "native", Amount: 500, Price: "3/1"}) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
@@ -71,7 +71,7 @@ func TestAssertOfferCreated(t *testing.T) {
 	t.Run("a restored offer counts as created", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertOfferCreated(tb,
 			metaV2(t, []xdr.LedgerEntryChange{restoredChange(offer)}),
 			focus.Offer{OfferID: 4242}) {
@@ -90,7 +90,7 @@ func TestAssertOfferCreatedFailureMessages(t *testing.T) {
 	t.Run("one offer created names every field that differs", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertOfferCreated(tb, meta, focus.Offer{
 			Seller:  testDest,
 			OfferID: 1,
@@ -130,7 +130,7 @@ func TestAssertOfferCreatedFailureMessages(t *testing.T) {
 		t.Parallel()
 
 		account := accountEntryValue(t, testSource, 100, xdr.Thresholds{1, 1, 1, 1})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertOfferCreated(tb,
 			metaV2(t, []xdr.LedgerEntryChange{updatedChange(account)}),
 			focus.Offer{Selling: usdcAsset, Buying: "native", Amount: 1000}) {
@@ -158,7 +158,7 @@ func TestAssertOfferCreatedFailureMessages(t *testing.T) {
 
 		second := offerEntryValue(t, testDest, 77, mustCreditAsset(t, "EUR"),
 			nativeAsset(), 500, priceValue(3, 1))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertOfferCreated(tb, metaV2(t,
 			[]xdr.LedgerEntryChange{createdChange(offer), createdChange(second)}),
 			focus.Offer{Selling: usdcAsset, Buying: "native", Amount: 999}) {
@@ -183,7 +183,7 @@ func TestAssertOfferCreatedFailureMessages(t *testing.T) {
 	t.Run("a modified offer is not a created one", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertOfferCreated(tb,
 			metaV2(t, []xdr.LedgerEntryChange{stateChange(offer), updatedChange(offer)}),
 			focus.Offer{OfferID: 4242}) {
@@ -216,7 +216,7 @@ func TestAssertOfferCreatedFailureMessages(t *testing.T) {
 			{"a nil price pointer", focus.Offer{Price: (*xdr.Price)(nil)}, "nil *xdr.Price"},
 		}
 		for _, tc := range cases {
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertOfferCreated(tb, meta, tc.want) {
 				t.Fatalf("%s: assertion passed with an unreadable field", tc.name)
 			}
@@ -260,7 +260,7 @@ func TestAssertTradeExecutedFromResult(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertTradeExecuted(tb, result, tc.want) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -274,7 +274,7 @@ func TestAssertTradeExecutedFromResult(t *testing.T) {
 		pooled := buildResult(t, xdr.TransactionResultCodeTxSuccess,
 			manageSellOfferResult(poolClaim(id, usdc, 300, nativeAsset(), 150)))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTradeExecuted(tb, pooled, focus.Trade{
 			Pool: id, Sold: usdcAsset, Bought: "native", AmountSold: 300, AmountBought: 150}) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
@@ -301,7 +301,7 @@ func TestAssertTradeExecutedFromResult(t *testing.T) {
 				},
 			}))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTradeExecuted(tb, v0, focus.Trade{Seller: testDest, OfferID: 99}) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -318,7 +318,7 @@ func TestAssertTradeExecutedFromResult(t *testing.T) {
 			},
 		}
 		for _, v := range []focus.Value{res, &res} {
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertTradeExecuted(tb, v, focus.Trade{AmountSold: 1000}) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -379,7 +379,7 @@ func TestAssertTradeExecutedFromResult(t *testing.T) {
 		}
 
 		for i, op := range ops {
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertTradeExecuted(tb,
 				buildResult(t, xdr.TransactionResultCodeTxSuccess, op),
 				focus.Trade{Seller: testDest, OfferID: 1, AmountSold: 10, AmountBought: 5}) {
@@ -399,7 +399,7 @@ func TestAssertTradeExecutedFromMeta(t *testing.T) {
 	t.Run("a partial fill measures what the offer gave up", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTradeExecuted(tb,
 			metaV2(t, []xdr.LedgerEntryChange{stateChange(before), updatedChange(after)}),
 			focus.Trade{Seller: testDest, OfferID: 99, Sold: usdcAsset,
@@ -411,7 +411,7 @@ func TestAssertTradeExecutedFromMeta(t *testing.T) {
 	t.Run("a full fill removes the offer", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTradeExecuted(tb, metaV2(t,
 			[]xdr.LedgerEntryChange{stateChange(before), removedChange(ledgerKeyOf(t, before))}),
 			focus.Trade{Seller: testDest, AmountSold: 1000}) {
@@ -422,7 +422,7 @@ func TestAssertTradeExecutedFromMeta(t *testing.T) {
 	t.Run("an offer the transaction created gave nothing up", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeExecuted(tb,
 			metaV2(t, []xdr.LedgerEntryChange{createdChange(before)}), focus.Trade{}) {
 			t.Fatal("assertion passed for a newly created offer")
@@ -437,7 +437,7 @@ func TestAssertTradeExecutedFromMeta(t *testing.T) {
 		t.Parallel()
 
 		bigger := offerEntryValue(t, testDest, 99, usdc, nativeAsset(), 2000, priceValue(1, 2))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeExecuted(tb,
 			metaV2(t, []xdr.LedgerEntryChange{stateChange(before), updatedChange(bigger)}),
 			focus.Trade{}) {
@@ -451,7 +451,7 @@ func TestAssertTradeExecutedFromMeta(t *testing.T) {
 	t.Run("a meta cannot answer the bought amount", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeExecuted(tb,
 			metaV2(t, []xdr.LedgerEntryChange{stateChange(before), updatedChange(after)}),
 			focus.Trade{AmountSold: 600, AmountBought: 300}) {
@@ -484,7 +484,7 @@ func TestAssertTradeExecutedFromMeta(t *testing.T) {
 			},
 		}
 		for _, v := range []focus.Value{m, &m} {
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertTradeExecuted(tb, v, focus.Trade{AmountSold: 600}) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -502,7 +502,7 @@ func TestAssertTradeExecutedFailureMessages(t *testing.T) {
 	t.Run("no matching trade lists the trades recorded", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeExecuted(tb, result, focus.Trade{AmountSold: 900}) {
 			t.Fatal("assertion passed with the wrong amount")
 		}
@@ -526,7 +526,7 @@ func TestAssertTradeExecutedFailureMessages(t *testing.T) {
 	t.Run("a result with no claims at all", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeExecuted(tb,
 			buildResult(t, xdr.TransactionResultCodeTxSuccess,
 				paymentResult(xdr.PaymentResultCodePaymentSuccess)),
@@ -552,7 +552,7 @@ func TestAssertTradeExecutedFailureMessages(t *testing.T) {
 
 		before := offerEntryValue(t, testDest, 99, usdc, nativeAsset(), 1000, priceValue(1, 2))
 		after := offerEntryValue(t, testDest, 99, usdc, nativeAsset(), 400, priceValue(1, 2))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeExecuted(tb,
 			metaV2(t, []xdr.LedgerEntryChange{stateChange(before), updatedChange(after)}),
 			focus.Trade{AmountSold: 1}) {
@@ -576,7 +576,7 @@ func TestAssertTradeExecutedFailureMessages(t *testing.T) {
 		t.Parallel()
 
 		before := offerEntryValue(t, testDest, 99, usdc, nativeAsset(), 1000, priceValue(1, 2))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeExecuted(tb, metaV2(t,
 			[]xdr.LedgerEntryChange{stateChange(before), removedChange(ledgerKeyOf(t, before))}),
 			focus.Trade{AmountSold: 1}) {
@@ -593,7 +593,7 @@ func TestAssertTradeExecutedFailureMessages(t *testing.T) {
 		id := poolIDValue(0x7a)
 		pooled := buildResult(t, xdr.TransactionResultCodeTxSuccess,
 			manageSellOfferResult(poolClaim(id, usdc, 300, nativeAsset(), 150)))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeExecuted(tb, pooled, focus.Trade{Seller: testDest}) {
 			t.Fatal("assertion passed for a pool trade matched against a seller")
 		}
@@ -614,7 +614,7 @@ func TestAssertTradeExecutedFailureMessages(t *testing.T) {
 	t.Run("a value that is neither a result nor a meta", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeExecuted(tb, buildEnvelope(t, paymentOp(t, 1)), focus.Trade{}) {
 			t.Fatal("assertion passed with an envelope")
 		}
@@ -644,7 +644,7 @@ func TestAssertTradeExecutedFailureMessages(t *testing.T) {
 			{"meta", (*xdr.TransactionMeta)(nil), "nil *xdr.TransactionMeta"},
 		}
 		for _, tc := range cases {
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertTradeExecuted(tb, tc.value, focus.Trade{}) {
 				t.Fatalf("%s: assertion passed with a nil pointer", tc.name)
 			}
@@ -668,7 +668,7 @@ func TestAssertTradeExecutedFailureMessages(t *testing.T) {
 			{"bought", focus.Trade{Bought: 42}, "Bought could not be read as an asset"},
 		}
 		for _, tc := range cases {
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertTradeExecuted(tb, result, tc.want) {
 				t.Fatalf("%s: assertion passed with an unreadable field", tc.name)
 			}
@@ -698,7 +698,7 @@ func TestAssertTradeVolume(t *testing.T) {
 	t.Run("totals the claims across every operation", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTradeVolume(tb, result, testDest, usdcAsset, "native", 1500, 750) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -713,7 +713,7 @@ func TestAssertTradeVolume(t *testing.T) {
 				claim(testSource, 2, 900, 450),
 			))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTradeVolume(tb, mixed, testDest, usdcAsset, "native", 1000, 500) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -728,7 +728,7 @@ func TestAssertTradeVolume(t *testing.T) {
 				orderBookClaim(t, testDest, 2, eur, 900, nativeAsset(), 450),
 			))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTradeVolume(tb, mixed, testDest, usdcAsset, "native", 1000, 500) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -757,7 +757,7 @@ func TestAssertTradeVolume(t *testing.T) {
 				},
 			))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTradeVolume(tb, mixed, testDest, usdcAsset, "native", 1400, 700) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -772,7 +772,7 @@ func TestAssertTradeVolume(t *testing.T) {
 				poolClaim(poolIDValue(0x7a), usdc, 900, nativeAsset(), 450),
 			))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTradeVolume(tb, mixed, testDest, usdcAsset, "native", 1000, 500) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -785,7 +785,7 @@ func TestAssertTradeVolume(t *testing.T) {
 			manageSellOfferResult(claim(testDest, 1, 1000, 500), claim(testDest, 2, 400, 200)),
 		)
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertTradeVolume(tb, decoded, testDest, usdcAsset, "native", 1400, 700) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -794,13 +794,13 @@ func TestAssertTradeVolume(t *testing.T) {
 	t.Run("the require mirror stops the test on a mismatch", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		require.TradeVolume(tb, result, testDest, usdcAsset, "native", 1500, 750)
 		if tb.FatalCount() != 0 {
 			t.Errorf("require mirror failed a matching volume:\n%s", tb.Output())
 		}
 
-		tb = faketb.New()
+		tb = focustest.New()
 		require.TradeVolume(tb, result, testDest, usdcAsset, "native", 1400, 700)
 		if tb.FatalCount() != 1 {
 			t.Errorf("require mirror reported %d fatals, want 1:\n%s", tb.FatalCount(), tb.Output())
@@ -826,7 +826,7 @@ func TestAssertTradeVolumeFailureMessages(t *testing.T) {
 	t.Run("a total that deviates names both totals and the claims", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeVolume(tb, result, testDest, usdcAsset, "native", 1400, 700) {
 			t.Fatal("assertion passed with the wrong totals")
 		}
@@ -852,7 +852,7 @@ func TestAssertTradeVolumeFailureMessages(t *testing.T) {
 	t.Run("one deviating total names only that total", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeVolume(tb, result, testDest, usdcAsset, "native", 1500, 700) {
 			t.Fatal("assertion passed with the wrong bought total")
 		}
@@ -874,7 +874,7 @@ func TestAssertTradeVolumeFailureMessages(t *testing.T) {
 	t.Run("no matching claim lists the trades recorded", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeVolume(tb, result, testSource, usdcAsset, "native", 1500, 750) {
 			t.Fatal("assertion passed for a seller with no claims")
 		}
@@ -897,7 +897,7 @@ func TestAssertTradeVolumeFailureMessages(t *testing.T) {
 	t.Run("a result with no claim atoms says so", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeVolume(tb,
 			buildResult(t, xdr.TransactionResultCodeTxSuccess,
 				paymentResult(xdr.PaymentResultCodePaymentSuccess)),
@@ -914,7 +914,7 @@ func TestAssertTradeVolumeFailureMessages(t *testing.T) {
 
 		before := offerEntryValue(t, testDest, 99, usdc, nativeAsset(), 1000, priceValue(1, 2))
 		after := offerEntryValue(t, testDest, 99, usdc, nativeAsset(), 400, priceValue(1, 2))
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeVolume(tb,
 			metaV2(t, []xdr.LedgerEntryChange{stateChange(before), updatedChange(after)}),
 			testDest, usdcAsset, "native", 600, 300) {
@@ -966,7 +966,7 @@ func TestAssertTradeVolumeFailureMessages(t *testing.T) {
 				"want a TransactionResult or a TransactionMeta"},
 		}
 		for _, tc := range cases {
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertTradeVolume(tb, tc.value, tc.seller, tc.sold, tc.bought,
 				tc.wantSold, tc.wantBought) {
 				t.Fatalf("%s: assertion passed with an unreadable input", tc.name)
@@ -980,7 +980,7 @@ func TestAssertTradeVolumeFailureMessages(t *testing.T) {
 	t.Run("the label option names the scenario", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeVolume(tb, result, testDest, usdcAsset, "native", 1, 1,
 			focus.WithLabel("step 1")) {
 			t.Fatal("assertion passed with the wrong totals")
@@ -1004,7 +1004,7 @@ func TestDexEdgeCases(t *testing.T) {
 		t.Parallel()
 
 		p := priceValue(1, 2)
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertOfferCreated(tb, meta, focus.Offer{
 			Price: &lens.Value{Type: "Price", Raw: &p}}) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
@@ -1019,7 +1019,7 @@ func TestDexEdgeCases(t *testing.T) {
 			(*lens.Value)(nil),
 		}
 		for _, v := range cases {
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertOfferCreated(tb, meta, focus.Offer{Price: v}) {
 				t.Fatalf("assertion passed with %#v as a price", v)
 			}
@@ -1032,7 +1032,7 @@ func TestDexEdgeCases(t *testing.T) {
 	t.Run("a wrong selling asset is named", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertOfferCreated(tb, meta, focus.Offer{Selling: eurAsset}) {
 			t.Fatal("assertion passed for a different asset")
 		}
@@ -1045,7 +1045,7 @@ func TestDexEdgeCases(t *testing.T) {
 	t.Run("a restored offer is labelled restored in the listing", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertOfferCreated(tb,
 			metaV2(t, []xdr.LedgerEntryChange{restoredChange(offer)}),
 			focus.Offer{OfferID: 1}) {
@@ -1059,7 +1059,7 @@ func TestDexEdgeCases(t *testing.T) {
 	t.Run("a failed operation carries no claims", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeExecuted(tb,
 			buildResult(t, xdr.TransactionResultCodeTxFailed, xdr.OperationResult{
 				Code: xdr.OperationResultCodeOpNoAccount,
@@ -1074,7 +1074,7 @@ func TestDexEdgeCases(t *testing.T) {
 	t.Run("an unknown claim atom arm is skipped", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeExecuted(tb,
 			decodedResult(manageSellOfferResult(xdr.ClaimAtom{Type: xdr.ClaimAtomType(99)})),
 			focus.Trade{}) {
@@ -1093,23 +1093,23 @@ func TestDexEdgeCases(t *testing.T) {
 		pooled := buildResult(t, xdr.TransactionResultCodeTxSuccess,
 			manageSellOfferResult(poolClaim(id, usdc, 300, nativeAsset(), 150)))
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertTradeExecuted(tb, pooled, focus.Trade{Pool: other}) {
 			t.Fatal("assertion passed for a different pool")
 		}
-		tb = faketb.New()
+		tb = focustest.New()
 		if focus.AssertTradeExecuted(tb, pooled, focus.Trade{OfferID: 7}) {
 			t.Fatal("assertion passed for an offer id a pool trade has not got")
 		}
-		tb = faketb.New()
+		tb = focustest.New()
 		if focus.AssertTradeExecuted(tb, pooled, focus.Trade{Sold: eurAsset}) {
 			t.Fatal("assertion passed for a different sold asset")
 		}
-		tb = faketb.New()
+		tb = focustest.New()
 		if focus.AssertTradeExecuted(tb, pooled, focus.Trade{Bought: eurAsset}) {
 			t.Fatal("assertion passed for a different bought asset")
 		}
-		tb = faketb.New()
+		tb = focustest.New()
 		if focus.AssertTradeExecuted(tb, pooled, focus.Trade{AmountBought: 1}) {
 			t.Fatal("assertion passed for a different bought amount")
 		}
@@ -1163,7 +1163,7 @@ func TestAssertPassiveOffer(t *testing.T) {
 
 	t.Run("passive sell offer operation is passive", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertPassiveOffer(tb, passiveOp, true) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -1172,7 +1172,7 @@ func TestAssertPassiveOffer(t *testing.T) {
 
 	t.Run("manage sell offer operation is not passive", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertPassiveOffer(tb, manageSellOp, false) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -1181,7 +1181,7 @@ func TestAssertPassiveOffer(t *testing.T) {
 
 	t.Run("manage buy offer operation is not passive", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertPassiveOffer(tb, manageBuyOp, false) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -1190,7 +1190,7 @@ func TestAssertPassiveOffer(t *testing.T) {
 
 	t.Run("offer entry with passive flag is passive", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertPassiveOffer(tb, passiveOfferEntry, true) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -1199,7 +1199,7 @@ func TestAssertPassiveOffer(t *testing.T) {
 
 	t.Run("offer entry without passive flag is not passive", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertPassiveOffer(tb, standardOfferEntry, false) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -1208,7 +1208,7 @@ func TestAssertPassiveOffer(t *testing.T) {
 
 	t.Run("mismatch reports failure", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertPassiveOffer(tb, manageSellOp, true) {
 			t.Fatal("assertion passed when wanting passive for standard offer")
 		}
@@ -1248,7 +1248,7 @@ func TestAssertOfferPriceRatio(t *testing.T) {
 	t.Run("exact price ratio matching across operations", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertOfferPriceRatio(tb, passiveOp, 1, 2) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -1268,7 +1268,7 @@ func TestAssertOfferPriceRatio(t *testing.T) {
 	t.Run("fraction equivalence matches (1/2 == 2/4 == 50/100)", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertOfferPriceRatio(tb, passiveOp, 2, 4) {
 			t.Errorf("assertion failed for equivalent fraction 2/4:\n%s", tb.Output())
 		}
@@ -1280,7 +1280,7 @@ func TestAssertOfferPriceRatio(t *testing.T) {
 	t.Run("ratio mismatch reports fractions and decimals", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertOfferPriceRatio(tb, passiveOp, 3, 4) {
 			t.Fatal("assertion passed for mismatched ratio")
 		}
@@ -1296,7 +1296,7 @@ func TestAssertOfferPriceRatio(t *testing.T) {
 	t.Run("non-positive denominator is rejected", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertOfferPriceRatio(tb, passiveOp, 1, 0) {
 			t.Fatal("assertion passed for denominator 0")
 		}

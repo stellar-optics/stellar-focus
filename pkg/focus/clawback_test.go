@@ -6,9 +6,9 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // testClaimableBalanceID returns a deterministic balance id, so failure
@@ -128,7 +128,7 @@ func TestAssertClawbackOp(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertClawbackOp(tb, tc.envelope, tc.index, tc.from, tc.asset, tc.amount) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -143,7 +143,7 @@ func TestAssertClawbackOpFailureMessage(t *testing.T) {
 
 	envelope := buildEnvelope(t, clawbackOpValue(t, testSource, 100_0000000))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertClawbackOp(tb, envelope, 0, testDest, mustCreditAsset(t, "USDX"), 200_0000000) {
 		t.Fatal("assertion passed for a mismatched clawback")
 	}
@@ -178,7 +178,7 @@ func TestAssertClawbackOpRejectsBadInput(t *testing.T) {
 	t.Run("non-positive amount", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClawbackOp(tb, envelope, 0, testDest, mustCreditAsset(t, "USDC"), 0) {
 			t.Fatal("assertion passed with a zero amount")
 		}
@@ -190,7 +190,7 @@ func TestAssertClawbackOpRejectsBadInput(t *testing.T) {
 	t.Run("native asset", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClawbackOp(tb, envelope, 0, testDest, "native", 100) {
 			t.Fatal("assertion passed for a native clawback")
 		}
@@ -202,7 +202,7 @@ func TestAssertClawbackOpRejectsBadInput(t *testing.T) {
 	t.Run("wrong operation type", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClawbackOp(tb, buildEnvelope(t, paymentOp(t, 1)), 0,
 			testDest, mustCreditAsset(t, "USDC"), 100) {
 			t.Fatal("assertion passed for a payment")
@@ -216,7 +216,7 @@ func TestAssertClawbackOpRejectsBadInput(t *testing.T) {
 	t.Run("index out of range", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClawbackOp(tb, envelope, 3, testDest, mustCreditAsset(t, "USDC"), 100) {
 			t.Fatal("assertion passed for an out-of-range index")
 		}
@@ -275,7 +275,7 @@ func TestAssertClawbackClaimableBalanceOp(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertClawbackClaimableBalanceOp(tb, tc.envelope, tc.index, tc.balanceID) {
 				t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 			}
@@ -303,7 +303,7 @@ func TestAssertClawbackClaimableBalanceOpRejectsBadInput(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if focus.AssertClawbackClaimableBalanceOp(tb, envelope, 0, tc.balanceID) {
 				t.Fatal("assertion passed for a bad balance id")
 			}
@@ -319,7 +319,7 @@ func TestAssertClawbackClaimableBalanceOpFailure(t *testing.T) {
 
 	envelope := buildEnvelope(t, clawbackBalanceOpValue(testClaimableBalanceID()))
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertClawbackClaimableBalanceOp(tb, envelope, 0, otherClaimableBalanceID()) {
 		t.Fatal("assertion passed for a different balance")
 	}
@@ -352,7 +352,7 @@ func TestAssertBalanceForfeited(t *testing.T) {
 	t.Run("partial forfeiture", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertBalanceForfeited(tb, partial, testDest, "USDC:"+testIssuer, 60_0000000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -361,7 +361,7 @@ func TestAssertBalanceForfeited(t *testing.T) {
 	t.Run("full forfeiture removes the trustline", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertBalanceForfeited(tb, full, testDest, mustCreditAsset(t, "USDC"), 100_0000000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -370,7 +370,7 @@ func TestAssertBalanceForfeited(t *testing.T) {
 	t.Run("wrong amount", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertBalanceForfeited(tb, partial, testDest, mustCreditAsset(t, "USDC"), 100_0000000) {
 			t.Fatal("assertion passed with the wrong amount")
 		}
@@ -386,7 +386,7 @@ func TestAssertBalanceForfeited(t *testing.T) {
 	t.Run("native asset rejected", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertBalanceForfeited(tb, partial, testDest, "native", 1) {
 			t.Fatal("assertion passed for the native asset")
 		}
@@ -420,7 +420,7 @@ func TestAssertClaimableBalanceRevoked(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				tb := faketb.New()
+				tb := focustest.New()
 				if !focus.AssertClaimableBalanceRevoked(tb, revoked, v) {
 					t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 				}
@@ -435,7 +435,7 @@ func TestAssertClaimableBalanceRevoked(t *testing.T) {
 			stateChange(before),
 			updatedChange(claimableBalanceEntryValue(t, id, 1)),
 		})
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClaimableBalanceRevoked(tb, meta, id) {
 			t.Fatal("assertion passed for a modified balance")
 		}
@@ -451,7 +451,7 @@ func TestAssertClaimableBalanceRevoked(t *testing.T) {
 	t.Run("fails when the balance is absent", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClaimableBalanceRevoked(tb, metaV2(t), id) {
 			t.Fatal("assertion passed for an untouched balance")
 		}
@@ -476,7 +476,7 @@ func TestAssertClawbackRevocation(t *testing.T) {
 	t.Run("partial clawback revocation verifies balance decrease", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertClawbackRevocation(tb, partial, testDest, "USDC:"+testIssuer, 60_0000000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -486,7 +486,7 @@ func TestAssertClawbackRevocation(t *testing.T) {
 	t.Run("full clawback revocation removing trustline verifies deletion", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertClawbackRevocation(tb, full, testDest, "USDC:"+testIssuer, 100_0000000) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -496,7 +496,7 @@ func TestAssertClawbackRevocation(t *testing.T) {
 	t.Run("amount mismatch reports diff in stroops and units", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClawbackRevocation(tb, partial, testDest, "USDC:"+testIssuer, 50_0000000) {
 			t.Fatal("assertion passed for incorrect clawback amount")
 		}
@@ -512,7 +512,7 @@ func TestAssertClawbackRevocation(t *testing.T) {
 	t.Run("negative or zero amount fails", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClawbackRevocation(tb, partial, testDest, "USDC:"+testIssuer, -10) {
 			t.Fatal("assertion passed for negative amount")
 		}
@@ -524,7 +524,7 @@ func TestAssertClawbackRevocation(t *testing.T) {
 	t.Run("native asset cannot be clawed back", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClawbackRevocation(tb, partial, testDest, "native", 100) {
 			t.Fatal("assertion passed for native asset")
 		}
@@ -536,7 +536,7 @@ func TestAssertClawbackRevocation(t *testing.T) {
 	t.Run("untouched account fails", func(t *testing.T) {
 		t.Parallel()
 
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertClawbackRevocation(tb, partial, testSource, "USDC:"+testIssuer, 60_0000000) {
 			t.Fatal("assertion passed for untouched account")
 		}

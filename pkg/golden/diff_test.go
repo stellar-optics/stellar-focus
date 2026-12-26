@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -210,7 +210,7 @@ func TestGoldenAssertEmitsStreamDiffForLargeFixture(t *testing.T) {
 		t.Fatalf("fixture file size %d, want > 1MB", fi.Size())
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir))
 	if g.Assert("large", buildEnvelope(t, 200)) {
 		t.Fatal("Assert() passed; want failure due to diff")

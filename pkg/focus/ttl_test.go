@@ -9,8 +9,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/ledgerkey"
 )
 
@@ -118,7 +118,7 @@ func TestAssertTTLAssertions(t *testing.T) {
 
 			t.Run("AssertTTLExtended updated key", func(t *testing.T) {
 				t.Parallel()
-				tb := faketb.New()
+				tb := focustest.New()
 				if !focus.AssertTTLExtended(tb, metaCase.meta, dataKeyB64, 5_000_000) {
 					t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 				}
@@ -126,7 +126,7 @@ func TestAssertTTLAssertions(t *testing.T) {
 
 			t.Run("AssertTTLExtended created key", func(t *testing.T) {
 				t.Parallel()
-				tb := faketb.New()
+				tb := focustest.New()
 				if !focus.AssertTTLExtended(tb, metaCase.meta, codeKey, 6_000_000) {
 					t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 				}
@@ -134,12 +134,12 @@ func TestAssertTTLAssertions(t *testing.T) {
 
 			t.Run("AssertTTLAtLeast passes and fails", func(t *testing.T) {
 				t.Parallel()
-				tb := faketb.New()
+				tb := focustest.New()
 				if !focus.AssertTTLAtLeast(tb, metaCase.meta, dataKey, 4_900_000) {
 					t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 				}
 
-				failTB := faketb.New()
+				failTB := focustest.New()
 				if focus.AssertTTLAtLeast(failTB, metaCase.meta, dataKey, 5_100_000) {
 					t.Fatal("assertion passed when liveUntil < minLiveUntil")
 				}
@@ -160,12 +160,12 @@ func TestAssertTTLAssertions(t *testing.T) {
 
 			t.Run("AssertTTLExtendedBy compares before and after", func(t *testing.T) {
 				t.Parallel()
-				tb := faketb.New()
+				tb := focustest.New()
 				if !focus.AssertTTLExtendedBy(tb, metaCase.meta, dataKey, 200_000) {
 					t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 				}
 
-				failTB := faketb.New()
+				failTB := focustest.New()
 				if focus.AssertTTLExtendedBy(failTB, metaCase.meta, dataKey, 100_000) {
 					t.Fatal("assertion passed with wrong delta")
 				}
@@ -174,7 +174,7 @@ func TestAssertTTLAssertions(t *testing.T) {
 					t.Errorf("message missing delta details:\n%s", msg)
 				}
 
-				createdFail := faketb.New()
+				createdFail := focustest.New()
 				if focus.AssertTTLExtendedBy(createdFail, metaCase.meta, codeKey, 100) {
 					t.Fatal("assertion passed for created TTL without prior state")
 				}

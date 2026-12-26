@@ -3,6 +3,7 @@ package focus
 import (
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 
 	rpcproto "github.com/stellar/go-stellar-sdk/protocols/rpc"
@@ -63,6 +64,13 @@ type Event struct {
 	//
 	// focus.ContractSpec extracts one from a compiled contract.
 	Spec []xdr.ScSpecEntry
+	// OperationIndex is the zero-based operation that emitted the event.
+	// Nil matches any operation. Since protocol 23 a TransactionMetaV4
+	// records events per operation, so a transaction that bundles several
+	// operations can say which one emitted what; a V3 meta has one list,
+	// and its events all count as operation 0 (a Soroban transaction has
+	// exactly one operation). Events fills it in.
+	OperationIndex *int
 
 	// The fields below are populated when the Event comes from
 	// DiagnosticEvents, where a stream position and call depth matter. They
@@ -160,10 +168,32 @@ func (c *eventConfig) ignoredFields() string {
 // contract event.
 func AssertEventEmitted(t TB, meta Value, want Event) bool {
 	t.Helper()
+	return assertEventEmitted(t, "AssertEventEmitted", meta, want)
+}
 
-	events, ok := contractEvents(t, "AssertEventEmitted", meta)
+// AssertOperationEventEmitted checks that operation opIndex of a
+// transaction emitted a matching contract event: "operation 2 emitted a
+// transfer" rather than "the transaction did". It is AssertEventEmitted with
+// want.OperationIndex set to opIndex.
+func AssertOperationEventEmitted(t TB, meta Value, opIndex int, want Event) bool {
+	t.Helper()
+	want.OperationIndex = &opIndex
+	return assertEventEmitted(t, "AssertOperationEventEmitted", meta, want)
+}
+
+func assertEventEmitted(t TB, assertion string, meta Value, want Event) bool {
+	t.Helper()
+
+	all, ok := metaContractEvents(t, assertion, meta)
 	if !ok {
 		return false
+	}
+	events := all.events
+	if want.OperationIndex != nil {
+		if !all.checkOperation(t, assertion, *want.OperationIndex) {
+			return false
+		}
+		events = all.ofOperation(*want.OperationIndex)
 	}
 
 	spec := newSpecIndex(want.Spec)
@@ -174,8 +204,8 @@ func AssertEventEmitted(t TB, meta Value, want Event) bool {
 		}
 	}
 
-	t.Errorf("AssertEventEmitted: no event matched %s\n\n%s%s%s",
-		describeWantedEvent(want), indent(describeEvents(events, spec)),
+	t.Errorf("%s: no event matched %s\n\n%s%s%s",
+		assertion, describeWantedEvent(want), indent(all.describe(spec)),
 		describeEventDiffs(events, want, spec), describeSpecHint(want))
 	return false
 }
@@ -245,6 +275,25 @@ func AssertEventCount(t TB, meta Value, want int) bool {
 	return true
 }
 
+// AssertOperationEventCount checks how many contract events operation
+// opIndex of a transaction emitted. In a V3 meta every event belongs to
+// operation 0.
+func AssertOperationEventCount(t TB, meta Value, opIndex, want int) bool {
+	t.Helper()
+	const assertion = "AssertOperationEventCount"
+
+	all, ok := metaContractEvents(t, assertion, meta)
+	if !ok || !all.checkOperation(t, assertion, opIndex) {
+		return false
+	}
+	if got := len(all.ofOperation(opIndex)); got != want {
+		t.Errorf("%s: operation %d emitted %d event(s), want %d\n\n%s",
+			assertion, opIndex, got, want, indent(all.describe(nil)))
+		return false
+	}
+	return true
+}
+
 // AssertNoEvents checks that a transaction emitted no contract events.
 func AssertNoEvents(t TB, meta Value) bool {
 	t.Helper()
@@ -272,30 +321,137 @@ func AssertEventsEqual(t TB, meta Value, want []Event, opts ...EventOption) bool
 	t.Helper()
 	const assertion = "AssertEventsEqual"
 
-	events, ok := contractEvents(t, assertion, meta)
+	all, ok := metaContractEvents(t, assertion, meta)
 	if !ok {
 		return false
 	}
+	events := all.events
 
 	cfg := newEventConfig(opts...)
 
 	if len(events) != len(want) {
 		t.Errorf("%s: meta has %d event(s), want %d\n\n%s",
-			assertion, len(events), len(want), indent(describeEvents(events, nil)))
+			assertion, len(events), len(want), indent(all.describe(nil)))
 		return false
 	}
 
 	for i, w := range want {
-		if eventMatchesWith(events[i], w, cfg, newSpecIndex(w.Spec)) {
+		if eventMatchesWith(events[i], w, cfg, newSpecIndex(w.Spec)) &&
+			(w.OperationIndex == nil || *w.OperationIndex == all.operation(i)) {
 			continue
 		}
-		t.Errorf("%s: %s\n\n%s",
-			assertion,
-			describeEventMismatch(i, len(want), events[i], w, cfg),
-			indent(describeEvents(events, nil)))
+		mismatch := describeEventMismatch(i, len(want), events[i], w, cfg)
+		if all.perOperation {
+			mismatch = all.position(i) + ": " + mismatch
+		}
+		if w.OperationIndex != nil && *w.OperationIndex != all.operation(i) {
+			mismatch += fmt.Sprintf("\n  operation: emitted by operation %d, want operation %d",
+				all.operation(i), *w.OperationIndex)
+		}
+		t.Errorf("%s: %s\n\n%s", assertion, mismatch, indent(all.describe(nil)))
 		return false
 	}
 	return true
+}
+
+// AssertEventsContainInOrder checks that the wanted events appear in a
+// meta's contract events in the wanted order, with any number of other
+// events before, between or after them.
+//
+// It sits between AssertEventEmitted, which finds one event anywhere, and
+// AssertEventsEqual, which pins the whole list. A test that cares that
+// approve, transfer and burn happened in that order — but not about the
+// unrelated events a token contract or a CAP-67 classic balance movement
+// emits alongside them — says exactly that, and stays green when a harmless
+// event is added.
+//
+// Each wanted event is matched with the same rules as AssertEventsEqual: a
+// zero field matches anything, a nil topic matches any single topic, a
+// specification names payload fields, and the options relax the comparison
+// for the whole list. Matching is greedy: each wanted event takes the first
+// emitted event after the previous match that satisfies it. Greedy matching
+// finds a subsequence whenever one exists, so a failure means the events are
+// missing or out of order, not that a different pairing would have passed.
+//
+// A failure says how far matching got — which emitted event each matched
+// wanted event took — names the first wanted event that was not found, and
+// lists the events emitted after the last match, which is where it was being
+// looked for. When that event was emitted earlier, the failure says so,
+// because the order is then what is wrong.
+func AssertEventsContainInOrder(t TB, meta Value, want []Event, opts ...EventOption) bool {
+	t.Helper()
+	const assertion = "AssertEventsContainInOrder"
+
+	events, ok := contractEvents(t, assertion, meta)
+	if !ok {
+		return false
+	}
+	cfg := newEventConfig(opts...)
+
+	matchedAt := make([]int, 0, len(want))
+	next := 0
+	for _, w := range want {
+		spec := newSpecIndex(w.Spec)
+		found := -1
+		for i := next; i < len(events); i++ {
+			if eventMatchesWith(events[i], w, cfg, spec) {
+				found = i
+				break
+			}
+		}
+		if found < 0 {
+			break
+		}
+		matchedAt = append(matchedAt, found)
+		next = found + 1
+	}
+	if len(matchedAt) == len(want) {
+		return true
+	}
+
+	missing := want[len(matchedAt)]
+	spec := newSpecIndex(missing.Spec)
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s: matched %d of %d wanted event(s) in order; next wanted (#%d): %s\n",
+		assertion, len(matchedAt), len(want), len(matchedAt)+1, describeWantedFields(missing, cfg))
+	for i, at := range matchedAt {
+		fmt.Fprintf(&b, "  wanted #%d matched event [%d]\n", i+1, at)
+	}
+	if ignored := cfg.ignoredFields(); ignored != "" {
+		fmt.Fprintf(&b, "  (%s ignored by option, so it did not have to match)\n", ignored)
+	}
+
+	earlier := -1
+	for i := 0; i < next && i < len(events); i++ {
+		if eventMatchesWith(events[i], missing, cfg, spec) {
+			earlier = i
+			break
+		}
+	}
+	if earlier >= 0 {
+		fmt.Fprintf(&b, "\n  wanted #%d was emitted at event [%d], before the event wanted #%d matched; "+
+			"the events are out of order\n", len(matchedAt)+1, earlier, len(matchedAt))
+	}
+
+	b.WriteString("\n")
+	switch {
+	case len(events) == 0:
+		b.WriteString(indent("the transaction emitted no contract events"))
+	case next >= len(events):
+		fmt.Fprintf(&b, "%s", indent(fmt.Sprintf(
+			"no events were emitted after the last match (event [%d])", next-1)))
+	default:
+		label := "events searched"
+		if len(matchedAt) > 0 {
+			label = fmt.Sprintf("events after the last match (event [%d])", next-1)
+		}
+		b.WriteString(indent(describeEventRange(events, next, label, spec)))
+	}
+	b.WriteString(describeSpecHint(missing))
+
+	t.Errorf("%s", strings.TrimRight(b.String(), "\n"))
+	return false
 }
 
 // AssertReturnValue checks the value a contract invocation returned.
@@ -329,7 +485,7 @@ func AssertReturnValueWithSpec(t TB, meta Value, want Value, function string, sp
 func assertReturnValue(t TB, assertion string, meta Value, want Value, function string, entries []xdr.ScSpecEntry) bool {
 	t.Helper()
 
-	soroban, ok := sorobanMeta(t, assertion, meta)
+	returned, ok := returnValue(t, assertion, meta)
 	if !ok {
 		return false
 	}
@@ -344,11 +500,11 @@ func assertReturnValue(t TB, assertion string, meta Value, want Value, function 
 			t.Errorf("%s: want value could not be read as an ScVal", assertion)
 			return false
 		}
-		if soroban.ReturnValue.Equals(wantVal) {
+		if returned.Equals(wantVal) {
 			return true
 		}
 		t.Errorf("%s: contract returned %s, want %s",
-			assertion, describeScVal(soroban.ReturnValue), describeScVal(wantVal))
+			assertion, describeScVal(returned), describeScVal(wantVal))
 		return false
 	}
 
@@ -357,7 +513,7 @@ func assertReturnValue(t TB, assertion string, meta Value, want Value, function 
 		only, ok := index.onlyFunction()
 		if !ok {
 			t.Errorf("%s: the contract specification declares %d function(s), so the one to check "+
-				"must be named", assertion, len(index.functions))
+				"must be named", assertion, index.functionCount())
 			return false
 		}
 		name = only
@@ -370,14 +526,14 @@ func assertReturnValue(t TB, assertion string, meta Value, want Value, function 
 	}
 
 	returnType := index.resolveType(&output)
-	diffs := index.specDiff(returnType, want, soroban.ReturnValue)
+	diffs := index.specDiff(returnType, want, returned)
 	if len(diffs) == 0 {
 		return true
 	}
 
 	t.Errorf("%s: contract returned %s, want %s\n\n%s",
 		assertion,
-		index.describeSpecValue(returnType, soroban.ReturnValue),
+		index.describeSpecValue(returnType, returned),
 		index.describeWantedValue(returnType, want),
 		indent(strings.Join(diffs, "\n")))
 	return false
@@ -527,21 +683,25 @@ func AssertSorobanResources(t TB, envelope Value, maxInstructions uint32, readBy
 // AssertInvokeHostFunctionArgs checks the contract, function, and arguments
 // of an InvokeHostFunction operation.
 func AssertInvokeHostFunctionArgs(
-	t TB, op xdr.Operation, wantContractID string, wantFunction string, wantArgs []any, opts ...Option,
+	t TB, op Value, wantContractID string, wantFunction string, wantArgs []any, opts ...Option,
 ) bool {
 	t.Helper()
 	const assertion = "AssertInvokeHostFunctionArgs"
-	_ = newConfig(opts...)
-
-	if op.Body.Type != xdr.OperationTypeInvokeHostFunction || op.Body.InvokeHostFunctionOp == nil {
-		t.Errorf("%s: operation is %s, want InvokeHostFunction",
-			assertion, operationTypeName(op.Body.Type))
+	operation, decoded := operationFrom(t, assertion, op)
+	if !decoded {
 		return false
 	}
-	invoke, ok := op.Body.InvokeHostFunctionOp.HostFunction.GetInvokeContract()
+	_ = newConfig(opts...)
+
+	if operation.Body.Type != xdr.OperationTypeInvokeHostFunction || operation.Body.InvokeHostFunctionOp == nil {
+		t.Errorf("%s: operation is %s, want InvokeHostFunction",
+			assertion, operationTypeName(operation.Body.Type))
+		return false
+	}
+	invoke, ok := operation.Body.InvokeHostFunctionOp.HostFunction.GetInvokeContract()
 	if !ok {
 		t.Errorf("%s: host function is %s, want InvokeContract",
-			assertion, op.Body.InvokeHostFunctionOp.HostFunction.Type)
+			assertion, operation.Body.InvokeHostFunctionOp.HostFunction.Type)
 		return false
 	}
 	wantIDBytes, err := strkey.Decode(strkey.VersionByteContract, wantContractID)
@@ -700,7 +860,7 @@ func AssertResourceFee(t TB, envelope Value, wantFee int64) bool {
 // beside the one that was wanted. If the transaction wrote no entry for the
 // key, the failure lists the contract data the meta does carry, so a wrong key
 // or a wrong contract id is visible at a glance.
-func AssertContractDataDurability(t TestingT, metaInput any, contractID string, key xdr.ScVal, wantDurability xdr.ContractDataDurability, opts ...Option) bool {
+func AssertContractDataDurability(t TB, metaInput Value, contractID string, key Value, wantDurability xdr.ContractDataDurability, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertContractDataDurability"
 
@@ -717,7 +877,12 @@ func AssertContractDataDurability(t TestingT, metaInput any, contractID string, 
 		return false
 	}
 
-	keyID, err := scValID(key)
+	keyVal, err := storageScVal(key)
+	if err != nil {
+		t.Errorf("%s: key could not be read: %v", name, err)
+		return false
+	}
+	keyID, err := scValID(keyVal)
 	if err != nil {
 		t.Errorf("%s: key could not be read: %v", name, err)
 		return false
@@ -777,7 +942,7 @@ func AssertContractDataDurability(t TestingT, metaInput any, contractID string, 
 		t.Errorf("%s: the transaction wrote no contract data for key %s on contract %s\n\n%s\n\n"+
 			"The durability of an entry is recorded in the meta of the transaction that created or "+
 			"modified it, so check the contract id, the storage key, and that this is that transaction.",
-			name, describeStorageKey(key), shorten(contractID), indent(describeContractDataPresent(present)))
+			name, describeStorageKey(keyVal), shorten(contractID), indent(describeContractDataPresent(present)))
 		return false
 	}
 
@@ -786,7 +951,7 @@ func AssertContractDataDurability(t TestingT, metaInput any, contractID string, 
 	}
 
 	t.Errorf("%s: contract data %s for %s has %s durability, want %s\n\n%s",
-		name, describeStorageKey(key), shorten(contractID),
+		name, describeStorageKey(keyVal), shorten(contractID),
 		durabilityLabel(got.Durability), durabilityLabel(wantDurability),
 		indent(describeContractDataPresent(present)))
 	return false
@@ -1179,13 +1344,16 @@ func scErrorCodeName(code uint32) string {
 func Events(t TB, meta Value) []Event {
 	t.Helper()
 
-	raw, ok := contractEvents(t, "Events", meta)
+	all, ok := metaContractEvents(t, "Events", meta)
 	if !ok {
 		return nil
 	}
-	out := make([]Event, 0, len(raw))
-	for _, e := range raw {
-		out = append(out, toEvent(e))
+	out := make([]Event, 0, len(all.events))
+	for i, e := range all.events {
+		ev := toEvent(e)
+		op := all.operation(i)
+		ev.OperationIndex = &op
+		out = append(out, ev)
 	}
 	return out
 }
@@ -1221,50 +1389,152 @@ func sorobanMeta(t TB, assertion string, meta Value) (*xdr.SorobanTransactionMet
 	return soroban, true
 }
 
-// contractEvents returns the contract events in a meta.
-// For V3 metas these live in SorobanMeta.Events; for V4 metas (Protocol 23 /
-// CAP-67) they live in Operations[i].Events.
-func contractEvents(t TB, assertion string, meta Value) ([]xdr.ContractEvent, bool) {
+// returnValue reads the value a contract invocation returned, from whichever
+// meta version carries it.
+func returnValue(t TB, assertion string, meta Value) (xdr.ScVal, bool) {
 	t.Helper()
 
 	decoded, ok := resolve(t, assertion, "", meta, "TransactionMeta")
 	if !ok {
-		return nil, false
+		return xdr.ScVal{}, false
 	}
 	m, ok := decoded.Raw.(*xdr.TransactionMeta)
 	if !ok {
 		t.Errorf("%s: value is a %s, want a TransactionMeta", assertion, decoded.Type)
-		return nil, false
+		return xdr.ScVal{}, false
 	}
 
 	var (
-		events []xdr.ContractEvent
-		found  bool
+		value xdr.ScVal
+		found bool
 	)
-	if !guard(t, assertion, func() {
-		switch m.V {
-		case 3:
-			if m.V3 != nil && m.V3.SorobanMeta != nil {
-				events = m.V3.SorobanMeta.Events
-				found = true
-			}
-		case 4:
-			if m.V4 != nil {
-				found = true
-				for _, op := range m.V4.Operations {
-					events = append(events, op.Events...)
-				}
-			}
-		}
-	}) {
-		return nil, false
+	if !guard(t, assertion, func() { value, found = metaReturnValue(m) }) {
+		return xdr.ScVal{}, false
 	}
 	if !found {
 		t.Errorf("%s: this transaction meta carries no Soroban section, so it has no "+
 			"contract events or return value (was the transaction a contract invocation?)", assertion)
-		return nil, false
+		return xdr.ScVal{}, false
 	}
-	return events, true
+	return value, true
+}
+
+// contractEvents returns the contract events in a meta, in order: for a V4
+// meta, operation by operation.
+func contractEvents(t TB, assertion string, meta Value) ([]xdr.ContractEvent, bool) {
+	t.Helper()
+	all, ok := metaContractEvents(t, assertion, meta)
+	return all.events, ok
+}
+
+// metaEvents is the contract events of a meta with the operation that
+// emitted each.
+type metaEvents struct {
+	events []xdr.ContractEvent
+	// ops[i] is the operation of events[i]; nil for a V3 meta, whose
+	// events all belong to operation 0.
+	ops []int
+	// operations is how many operations the meta records.
+	operations int
+	// perOperation reports a V4 meta, whose events are recorded per
+	// operation, so positions are worth naming.
+	perOperation bool
+}
+
+func (m metaEvents) operation(i int) int {
+	if m.ops == nil {
+		return 0
+	}
+	return m.ops[i]
+}
+
+// ofOperation returns the events operation op emitted.
+func (m metaEvents) ofOperation(op int) []xdr.ContractEvent {
+	var out []xdr.ContractEvent
+	for i, e := range m.events {
+		if m.operation(i) == op {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// checkOperation reports an operation index the meta does not have.
+func (m metaEvents) checkOperation(t TB, assertion string, op int) bool {
+	t.Helper()
+	if op < 0 || op >= m.operations {
+		t.Errorf("%s: operation %d is out of range: the meta records %d operation(s), indexed from 0",
+			assertion, op, m.operations)
+		return false
+	}
+	return true
+}
+
+// position names event i the way a reader finds it: "op[2] event[0]" in a
+// V4 meta, where events are recorded per operation, "event[3]" otherwise.
+func (m metaEvents) position(i int) string {
+	if !m.perOperation {
+		return fmt.Sprintf("event[%d]", i)
+	}
+	n := 0
+	for j := 0; j < i; j++ {
+		if m.ops[j] == m.ops[i] {
+			n++
+		}
+	}
+	return fmt.Sprintf("op[%d] event[%d]", m.ops[i], n)
+}
+
+// describe lists the events, naming each one's operation in a V4 meta.
+func (m metaEvents) describe(spec *specIndex) string {
+	if !m.perOperation {
+		return describeEvents(m.events, spec)
+	}
+	out := describeEvents(m.events, spec)
+	lines := strings.Split(out, "\n")
+	for i := range m.events {
+		// describeEvents puts event i on line i+1, as "  [i] …".
+		lines[i+1] = strings.Replace(lines[i+1], fmt.Sprintf("[%d]", i), m.position(i), 1)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// metaContractEvents reads the contract events of a meta with their
+// operations. A V4 meta records them per operation (OperationMetaV2.Events);
+// a V3 meta has one list in its Soroban section.
+func metaContractEvents(t TB, assertion string, meta Value) (metaEvents, bool) {
+	t.Helper()
+
+	decoded, ok := resolve(t, assertion, "", meta, "TransactionMeta")
+	if !ok {
+		return metaEvents{}, false
+	}
+	m, ok := decoded.Raw.(*xdr.TransactionMeta)
+	if !ok {
+		t.Errorf("%s: value is a %s, want a TransactionMeta", assertion, decoded.Type)
+		return metaEvents{}, false
+	}
+
+	if v4, has := m.GetV4(); has {
+		out := metaEvents{operations: len(v4.Operations), perOperation: true, ops: []int{}}
+		if !guard(t, assertion, func() {
+			for op, opMeta := range v4.Operations {
+				for _, e := range opMeta.Events {
+					out.events = append(out.events, e)
+					out.ops = append(out.ops, op)
+				}
+			}
+		}) {
+			return metaEvents{}, false
+		}
+		return out, true
+	}
+
+	soroban, ok := sorobanMeta(t, assertion, meta)
+	if !ok {
+		return metaEvents{}, false
+	}
+	return metaEvents{events: soroban.Events, operations: 1}, true
 }
 
 // v4OperationEvents extracts every contract event emitted across operations in
@@ -1460,10 +1730,17 @@ func describeEvents(events []xdr.ContractEvent, spec *specIndex) string {
 	if len(events) == 0 {
 		return "the transaction emitted no contract events"
 	}
+	return describeEventRange(events, 0, "events present", spec)
+}
 
+// describeEventRange renders events[from:] under a heading, keeping each
+// event's index in the whole list so it can be read against the rest of a
+// failure message.
+func describeEventRange(events []xdr.ContractEvent, from int, heading string, spec *specIndex) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "events present (%d):\n", len(events))
-	for i, e := range events {
+	fmt.Fprintf(&b, "%s (%d):\n", heading, len(events)-from)
+	for i := from; i < len(events); i++ {
+		e := events[i]
 		contract := "(no contract)"
 		if e.ContractId != nil {
 			if id, err := contractIDString(*e.ContractId); err == nil {
@@ -1892,26 +2169,26 @@ func shorten(s string) string {
 	return s[:5] + "…" + s[len(s)-4:]
 }
 
-// FootprintKey converts a xdr.LedgerKey to a comparable string.)
-
+// FootprintKey returns the form AssertFootprintExact and
+// AssertFootprintContains compare a ledger key in: its canonical base64 XDR,
+// which is also what pkg/ledgerkey builds and capture.Source expects.
 func FootprintKey(key xdr.LedgerKey) (string, error) {
-	// LedgerKey is a union type; use the SDK's DecodeAs or comparable
-	// representation. For now, return empty string since String() is not
-	// available on LedgerKey in SDK v0.7.3.
-	return "", nil
+	encoded, err := xdr.MarshalBase64(key)
+	if err != nil {
+		return "", fmt.Errorf("encoding a footprint key: %w", err)
+	}
+	return encoded, nil
 }
 
 // AssertFootprintExact checks that the envelope's Soroban transaction data
 // declares exactly the wanted read-only and read-write ledger keys.
 //
-// The wantReadOnly and wantReadWrite parameters are slices of strings
-// representing ledger key paths or IDs. Each slice is treated as an
-// unordered set: the order of elements does not matter for matching.
+// Keys are base64 LedgerKey XDR, the form pkg/ledgerkey builds. Each slice is
+// treated as an unordered set: the order of elements does not matter for
+// matching, but which of the two sets a key is in does.
 //
-// A budget of zero leaves that dimension unchecked.
-//
-// Failure names every dimension that went over its wanted set, and shows
-// the limits the transaction asked for.
+// Failure names every missing and every unexpected key, and shows both
+// footprints.
 func AssertFootprintExact(t TB, envelope Value, wantReadOnly, wantReadWrite []string, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertFootprintExact"
@@ -1942,36 +2219,10 @@ func AssertFootprintExact(t TB, envelope Value, wantReadOnly, wantReadWrite []st
 		gotReadWrite = append(gotReadWrite, k)
 	}
 
-	// Build want sets.
-	wantSet := make(map[string]bool, len(wantReadOnly)+len(wantReadWrite))
-	for _, k := range wantReadOnly {
-		wantSet[k] = true
-	}
-	for _, k := range wantReadWrite {
-		wantSet[k] = true
-	}
-
-	gotSet := make(map[string]bool, len(gotReadOnly)+len(gotReadWrite))
-	for _, k := range gotReadOnly {
-		gotSet[k] = true
-	}
-	for _, k := range gotReadWrite {
-		gotSet[k] = true
-	}
-
-	// Check for keys in want that are missing from got.
-	var over []string
-	for k := range wantSet {
-		if !gotSet[k] {
-			over = append(over, fmt.Sprintf("missing key %s", k))
-		}
-	}
-	// Check for keys in got that are not wanted.
-	for k := range gotSet {
-		if !wantSet[k] {
-			over = append(over, fmt.Sprintf("unexpected key %s", k))
-		}
-	}
+	// The two sets are compared separately: a key declared read-only that the
+	// test wants writable is a real difference.
+	over := footprintDiff("read-only", wantReadOnly, gotReadOnly)
+	over = append(over, footprintDiff("read-write", wantReadWrite, gotReadWrite)...)
 
 	if len(over) == 0 {
 		return true
@@ -1987,14 +2238,29 @@ func AssertFootprintExact(t TB, envelope Value, wantReadOnly, wantReadWrite []st
 	return false
 }
 
+// footprintDiff names the keys in one half of a footprint that are missing or
+// unexpected, in the order each side lists them.
+func footprintDiff(set string, want, got []string) []string {
+	var out []string
+	for _, k := range want {
+		if !slices.Contains(got, k) {
+			out = append(out, fmt.Sprintf("missing %s key %s", set, k))
+		}
+	}
+	for _, k := range got {
+		if !slices.Contains(want, k) {
+			out = append(out, fmt.Sprintf("unexpected %s key %s", set, k))
+		}
+	}
+	return out
+}
+
 // AssertFootprintContains checks that the envelope's Soroban transaction data
 // declares at least the wanted read-only and read-write ledger keys.
 //
-// The wantReadOnly and wantReadWrite parameters are slices of strings
-// representing ledger key paths or IDs. Each slice is treated as an
-// unordered set: the order of elements does not matter for matching.
-//
-// A budget of zero leaves that dimension unchecked.
+// Keys are base64 LedgerKey XDR, the form pkg/ledgerkey builds. Each slice is
+// treated as an unordered set: the order of elements does not matter for
+// matching. An empty slice leaves that half of the footprint unchecked.
 //
 // Failure names every wanted key that is missing from the transaction, and
 // shows the transaction's footprint for reference.
