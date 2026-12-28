@@ -7,8 +7,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func claimClaimableBalanceResult(code xdr.ClaimClaimableBalanceResultCode) xdr.OperationResult {
