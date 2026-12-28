@@ -18,6 +18,11 @@ import (
 // checkout both fill in.
 var Version = "dev"
 
+// Commit is an optional VCS revision injected at build time via
+// -ldflags "-X ...cli.Commit=abc1234"; left empty, it is read from the
+// binary's build information.
+var Commit string
+
 // lensModule is the module focus delegates decoding and diff rendering to.
 // Its version is reported because two lens versions can render the same
 // fixture differently.
@@ -46,7 +51,7 @@ type VersionInfo struct {
 
 // buildVersion resolves the version of the running binary.
 func buildVersion() VersionInfo {
-	info := VersionInfo{Version: Version, Go: runtime.Version()}
+	info := VersionInfo{Version: Version, Commit: Commit, Go: runtime.Version()}
 	bi, ok := readBuildInfo()
 	if !ok || bi == nil {
 		return info
@@ -60,9 +65,11 @@ func buildVersion() VersionInfo {
 	for _, s := range bi.Settings {
 		switch s.Key {
 		case "vcs.revision":
-			info.Commit = s.Value
-			if len(info.Commit) > 12 {
-				info.Commit = info.Commit[:12]
+			if info.Commit == "" {
+				info.Commit = s.Value
+				if len(info.Commit) > 12 {
+					info.Commit = info.Commit[:12]
+				}
 			}
 		case "vcs.modified":
 			info.Modified = s.Value == "true"

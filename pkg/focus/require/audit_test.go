@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/stellar-optics/stellar-focus/internal/audit"
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
 	"github.com/stellar-optics/stellar-focus/pkg/focustest"

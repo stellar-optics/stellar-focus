@@ -8,8 +8,8 @@ import (
 
 	"github.com/stellar-optics/stellar-xdr-lens/pkg/lens"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -64,7 +64,7 @@ func TestValueFailsNamingThePath(t *testing.T) {
 	dir := t.TempDir()
 
 	missing := filepath.Join(dir, "missing.golden.json")
-	tb := faketb.New()
+	tb := focustest.New()
 	if v := golden.Value(tb, missing); v != nil {
 		t.Errorf("a missing fixture returned %v", v)
 	}
@@ -82,7 +82,7 @@ func TestValueFailsNamingThePath(t *testing.T) {
 	if err := golden.Save(wrong, fixture); err != nil {
 		t.Fatal(err)
 	}
-	tb = faketb.New()
+	tb = focustest.New()
 	golden.Value(tb, wrong)
 	if !tb.FatalfCalled() || !strings.Contains(tb.LastFatal(), wrong) ||
 		!strings.Contains(tb.LastFatal(), "TransactionResult") {
@@ -122,12 +122,12 @@ func TestFixturesReturnsATable(t *testing.T) {
 		t.Errorf("Fixtures(*.yaml*) = %v", keys(yamlOnly))
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	golden.Fixtures(tb, dir, "*.nothing")
 	if !tb.FatalfCalled() || !strings.Contains(tb.LastFatal(), "no fixture") {
 		t.Errorf("an empty table did not fail: %q", tb.Fatals)
 	}
-	tb = faketb.New()
+	tb = focustest.New()
 	golden.Fixtures(tb, dir, "[")
 	if !tb.FatalfCalled() {
 		t.Error("a malformed pattern did not fail")

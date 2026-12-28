@@ -11,9 +11,9 @@ import (
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
 	"github.com/stellar-optics/stellar-focus/pkg/focus/require"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 const sep10Passphrase = "sep-10 test network passphrase"
@@ -156,12 +156,12 @@ func TestAssertSEP10ChallengePasses(t *testing.T) {
 	client := newSEP10TestAccount(t)
 	envelope := sep10Challenge(t, server, client, sep10ChallengeOptions{skipClientSig: true})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertSEP10Challenge(tb, envelope, server.address, "example.com", sep10Passphrase) {
 		t.Fatalf("AssertSEP10Challenge() = false, want true; errors: %v", tb.Errors)
 	}
 
-	tb2 := faketb.New()
+	tb2 := focustest.New()
 	require.SEP10Challenge(tb2, envelope, server.address, "example.com", sep10Passphrase)
 	if tb2.Failed() {
 		t.Errorf("require.SEP10Challenge() failed: %v", tb2.Errors)
@@ -174,13 +174,13 @@ func TestAssertSEP10ChallengeWithClientSignature(t *testing.T) {
 	client := newSEP10TestAccount(t)
 	envelope := sep10Challenge(t, server, client, sep10ChallengeOptions{})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertSEP10Challenge(tb, envelope, server.address, "example.com", sep10Passphrase,
 		focus.WithSEP10ClientAccount(client.address)) {
 		t.Fatalf("AssertSEP10Challenge() = false, want true; errors: %v", tb.Errors)
 	}
 
-	tb2 := faketb.New()
+	tb2 := focustest.New()
 	if focus.AssertSEP10Challenge(tb2, envelope, server.address, "example.com", sep10Passphrase,
 		focus.WithSEP10ClientAccount(newSEP10TestAccount(t).address)) {
 		t.Fatal("AssertSEP10Challenge() = true against the wrong client account")
@@ -194,13 +194,13 @@ func TestAssertSEP10ChallengeWithWebAuthDomain(t *testing.T) {
 	envelope := sep10Challenge(t, server, client,
 		sep10ChallengeOptions{webAuthDomain: "auth.example.com", skipClientSig: true})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertSEP10Challenge(tb, envelope, server.address, "example.com", sep10Passphrase,
 		focus.WithSEP10WebAuthDomain("auth.example.com")) {
 		t.Fatalf("AssertSEP10Challenge() = false, want true; errors: %v", tb.Errors)
 	}
 
-	tb2 := faketb.New()
+	tb2 := focustest.New()
 	if focus.AssertSEP10Challenge(tb2, envelope, server.address, "example.com", sep10Passphrase,
 		focus.WithSEP10WebAuthDomain("wrong.example.com")) {
 		t.Fatal("AssertSEP10Challenge() = true for the wrong web_auth_domain")
@@ -213,14 +213,14 @@ func TestAssertSEP10ChallengeWithNow(t *testing.T) {
 	client := newSEP10TestAccount(t)
 	envelope := sep10Challenge(t, server, client, sep10ChallengeOptions{skipClientSig: true})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	inWindow := time.Unix(1_700_000_100, 0).UTC()
 	if !focus.AssertSEP10Challenge(tb, envelope, server.address, "example.com", sep10Passphrase,
 		focus.WithSEP10Now(inWindow)) {
 		t.Fatalf("AssertSEP10Challenge() = false, want true; errors: %v", tb.Errors)
 	}
 
-	tb2 := faketb.New()
+	tb2 := focustest.New()
 	tooLate := time.Unix(1_800_000_000, 0).UTC()
 	if focus.AssertSEP10Challenge(tb2, envelope, server.address, "example.com", sep10Passphrase,
 		focus.WithSEP10Now(tooLate)) {
@@ -239,13 +239,13 @@ func TestAssertSEP10ChallengeWithMemoID(t *testing.T) {
 	memo := xdr.Memo{Type: xdr.MemoTypeMemoId, Id: &id}
 	envelope := sep10Challenge(t, server, client, sep10ChallengeOptions{memo: &memo, skipClientSig: true})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertSEP10Challenge(tb, envelope, server.address, "example.com", sep10Passphrase,
 		focus.WithSEP10MemoID(42)) {
 		t.Fatalf("AssertSEP10Challenge() = false, want true; errors: %v", tb.Errors)
 	}
 
-	tb2 := faketb.New()
+	tb2 := focustest.New()
 	if focus.AssertSEP10Challenge(tb2, envelope, server.address, "example.com", sep10Passphrase,
 		focus.WithSEP10MemoID(43)) {
 		t.Fatal("AssertSEP10Challenge() = true for the wrong memo ID")
@@ -258,7 +258,7 @@ func TestAssertSEP10ChallengeFailsOnNonzeroSequence(t *testing.T) {
 	client := newSEP10TestAccount(t)
 	envelope := sep10Challenge(t, server, client, sep10ChallengeOptions{tamperSeqNum: true, skipClientSig: true})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertSEP10Challenge(tb, envelope, server.address, "example.com", sep10Passphrase) {
 		t.Fatal("AssertSEP10Challenge() = true for a nonzero sequence number")
 	}
@@ -273,7 +273,7 @@ func TestAssertSEP10ChallengeFailsOnMissingFirstOperation(t *testing.T) {
 	client := newSEP10TestAccount(t)
 	envelope := sep10Challenge(t, server, client, sep10ChallengeOptions{omitFirstOp: true, skipClientSig: true})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertSEP10Challenge(tb, envelope, server.address, "example.com", sep10Passphrase) {
 		t.Fatal("AssertSEP10Challenge() = true with no manage_data operation")
 	}
@@ -288,7 +288,7 @@ func TestAssertSEP10ChallengeFailsOnWrongHomeDomain(t *testing.T) {
 	client := newSEP10TestAccount(t)
 	envelope := sep10Challenge(t, server, client, sep10ChallengeOptions{homeDomain: "example.com", skipClientSig: true})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertSEP10Challenge(tb, envelope, server.address, "different.com", sep10Passphrase) {
 		t.Fatal("AssertSEP10Challenge() = true for the wrong home domain")
 	}
@@ -303,7 +303,7 @@ func TestAssertSEP10ChallengeFailsOnShortNonce(t *testing.T) {
 	client := newSEP10TestAccount(t)
 	envelope := sep10Challenge(t, server, client, sep10ChallengeOptions{nonceLen: 10, skipClientSig: true})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertSEP10Challenge(tb, envelope, server.address, "example.com", sep10Passphrase) {
 		t.Fatal("AssertSEP10Challenge() = true for a short random nonce")
 	}
@@ -318,7 +318,7 @@ func TestAssertSEP10ChallengeFailsOnMissingServerSignature(t *testing.T) {
 	client := newSEP10TestAccount(t)
 	envelope := sep10Challenge(t, server, client, sep10ChallengeOptions{skipServerSig: true, skipClientSig: true})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertSEP10Challenge(tb, envelope, server.address, "example.com", sep10Passphrase) {
 		t.Fatal("AssertSEP10Challenge() = true with no server signature")
 	}
@@ -334,7 +334,7 @@ func TestAssertSEP10ChallengeFailsOnWrongServerAccount(t *testing.T) {
 	envelope := sep10Challenge(t, server, client, sep10ChallengeOptions{skipClientSig: true})
 
 	other := newSEP10TestAccount(t)
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertSEP10Challenge(tb, envelope, other.address, "example.com", sep10Passphrase) {
 		t.Fatal("AssertSEP10Challenge() = true against the wrong server account")
 	}
@@ -342,7 +342,7 @@ func TestAssertSEP10ChallengeFailsOnWrongServerAccount(t *testing.T) {
 
 func TestAssertSEP10ChallengeNeverPanics(t *testing.T) {
 	t.Parallel()
-	tb := faketb.New()
+	tb := focustest.New()
 	defer func() {
 		if r := recover(); r != nil {
 			t.Fatalf("AssertSEP10Challenge panicked: %v", r)

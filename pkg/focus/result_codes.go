@@ -78,19 +78,20 @@ func describeWantedCode(want string) string {
 func AssertFeeBumpInnerResultCode(t TB, resultInput Value, wantInnerCode string, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertFeeBumpInnerResultCode"
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
-	s, ok := summarize(t, assertion, resultInput, "TransactionResult")
+	s, ok := summarize(t, name, resultInput, "TransactionResult")
 	if !ok {
 		return false
 	}
 	if s.Outcome == nil {
-		t.Errorf("%s: transaction result carries no outcome", assertion)
+		t.Errorf("%s: transaction result carries no outcome", name)
 		return false
 	}
 	if s.Outcome.InnerReason == nil {
 		t.Errorf("%s: transaction result (outer code %q) is not a fee-bump transaction with an inner result",
-			assertion, s.Outcome.Reason.Code)
+			name, s.Outcome.Reason.Code)
 		return false
 	}
 
@@ -101,7 +102,7 @@ func AssertFeeBumpInnerResultCode(t TB, resultInput Value, wantInnerCode string,
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s: inner transaction result code is %q, want %q\n\n",
-		assertion, gotInnerCode, wantInnerCode)
+		name, gotInnerCode, wantInnerCode)
 	fmt.Fprintf(&b, "  outer:      %s\n", describeReason(s.Outcome.Reason))
 	fmt.Fprintf(&b, "  got inner:  %s\n", describeReason(*s.Outcome.InnerReason))
 	if wantReason, ok := lens.ReasonByCode(wantInnerCode); ok {

@@ -7,8 +7,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // txMetaV2 builds a TransactionMeta V2 whose operations carry the given
@@ -81,7 +81,7 @@ func TestAssertBalanceChangedIncludesFeesByDefault(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertBalanceChanged(tb, meta, testSource, "native", tc.want, tc.opts...) {
 				t.Errorf("expected a delta of %d:\n%s", tc.want, tb.Output())
 			}
@@ -105,7 +105,7 @@ func TestAssertBalanceChangedAcceptsResultMetaValueForms(t *testing.T) {
 	}
 
 	for _, value := range []focus.Value{meta, &meta, encoded, raw} {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertBalanceChanged(tb, value, testSource, "native", -200) {
 			t.Errorf("%T was not accepted:\n%s", value, tb.Output())
 		}
@@ -140,12 +140,12 @@ func TestAssertBalanceChangedCountsSorobanRefunds(t *testing.T) {
 	}
 
 	for _, value := range []focus.Value{meta, encoded, raw} {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertBalanceChanged(tb, value, testSource, "native", -150) {
 			t.Fatalf("%T: expected the fee and refund to net out to -150:\n%s", value, tb.Output())
 		}
 
-		tb = faketb.New()
+		tb = focustest.New()
 		if !focus.AssertBalanceChanged(tb, value, testSource, "native", -100, focus.ExcludeFees()) {
 			t.Fatalf("%T: expected ExcludeFees to leave the operations alone:\n%s", value, tb.Output())
 		}
@@ -158,7 +158,7 @@ func TestAssertBalanceChangedFailureNamesThePhase(t *testing.T) {
 	fee, apply := feeAndPaymentPhases(t)
 	meta := resultMetaV0(testTxHash(1), fee, apply)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertBalanceChanged(tb, meta, testSource, "native", -100) {
 		t.Fatal("expected the full delta to differ from the operations-only delta")
 	}
@@ -177,12 +177,12 @@ func TestAssertBalanceChangeRangeAcceptsResultMeta(t *testing.T) {
 	fee, apply := feeAndPaymentPhases(t)
 	meta := resultMetaV0(testTxHash(1), fee, apply)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertBalanceChangeRange(tb, meta, testSource, "native", -250, -150) {
 		t.Fatalf("expected the fee to be inside the range:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertBalanceChangeRange(tb, meta, testSource, "native", -150, -50) {
 		t.Fatal("expected the fee to push the delta outside the range")
 	}
@@ -195,7 +195,7 @@ func TestLedgerEntryAssertionsAcceptResultMeta(t *testing.T) {
 	apply := txMetaV2([]xdr.LedgerEntryChange{createdChange(entry)})
 	meta := resultMetaV0(testTxHash(1), nil, apply)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertEntryCreated(tb, meta, ledgerKeyOf(t, entry)) {
 		t.Fatalf("the apply phase's created entry was not seen:\n%s", tb.Output())
 	}

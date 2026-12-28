@@ -260,7 +260,7 @@ func returnValue(t *testing.T, v uint32) string {
 
 func stringPtr(s string) *string { return &s }
 
-func TestSimulateWithOptionsSendsAuthModeAndResourceConfig(t *testing.T) {
+func TestWithOptionsSendsAuthModeAndResourceConfig(t *testing.T) {
 	t.Parallel()
 
 	src := fakesource.New("testnet", "https://fake.example")
@@ -268,14 +268,14 @@ func TestSimulateWithOptionsSendsAuthModeAndResourceConfig(t *testing.T) {
 		LatestLedger: 42,
 	}
 
-	opts := simulate.SimulateOptions{
+	opts := simulate.Options{
 		AuthMode: "enforce",
 		ResourceConfig: &protocol.ResourceConfig{
 			InstructionLeeway: 250_000,
 		},
 	}
-	if _, err := simulate.SimulateWithOptions(context.Background(), src, testEnvelope, opts); err != nil {
-		t.Fatalf("SimulateWithOptions() error = %v", err)
+	if _, err := simulate.WithOptions(context.Background(), src, testEnvelope, opts); err != nil {
+		t.Fatalf("WithOptions() error = %v", err)
 	}
 
 	if src.Calls != 1 {

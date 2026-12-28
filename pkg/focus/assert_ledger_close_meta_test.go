@@ -8,8 +8,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 // ledgerMetaV1 builds a V1 LedgerCloseMeta with one transaction, for the
@@ -97,7 +97,7 @@ func TestAssertEvictedKeys(t *testing.T) {
 	meta.V1.EvictedKeys = []xdr.LedgerKey{firstKey, secondKey}
 
 	// A set comparison ignores order and duplicates.
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertEvictedKeys(tb, meta, secondKey, firstKey, firstKey) {
 		t.Fatalf("set comparison failed:\n%s", tb.Output())
 	}
@@ -107,13 +107,13 @@ func TestAssertEvictedKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encoding the key: %v", err)
 	}
-	tb = faketb.New()
+	tb = focustest.New()
 	if !focus.AssertEvictedKeys(tb, meta, encoded, secondKey) {
 		t.Fatalf("base64 key did not match:\n%s", tb.Output())
 	}
 
 	// No keys asserts that nothing was evicted.
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertEvictedKeys(tb, meta) {
 		t.Fatal("expected an empty want to fail when keys were evicted")
 	}
@@ -121,7 +121,7 @@ func TestAssertEvictedKeys(t *testing.T) {
 		t.Errorf("failure does not list the evicted keys:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertEvictedKeys(tb, meta, firstKey) {
 		t.Fatal("expected a subset to fail")
 	}
@@ -134,7 +134,7 @@ func TestAssertEvictedKeysRejectsV0(t *testing.T) {
 	t.Parallel()
 
 	meta := buildLedgerCloseMeta(t, 0, 23, 1_700_000_000)
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertEvictedKeys(tb, meta) {
 		t.Fatal("expected a V0 ledger to fail")
 	}
@@ -150,13 +150,13 @@ func TestAssertKeyEvicted(t *testing.T) {
 	meta := ledgerMetaV1(t, testTxHash(1), xdr.TransactionMeta{V: 2, V2: &xdr.TransactionMetaV2{}})
 	meta.V1.EvictedKeys = []xdr.LedgerKey{key}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertKeyEvicted(tb, meta, key) {
 		t.Fatalf("expected the key to be reported as evicted:\n%s", tb.Output())
 	}
 
 	other := ledgerKeyOf(t, accountEntryValue(t, testDest, 1000, xdr.NewThreshold(1, 0, 0, 0)))
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertKeyEvicted(tb, meta, other) {
 		t.Fatal("expected a key that was not evicted to fail")
 	}
@@ -171,17 +171,17 @@ func TestAssertLiveSorobanStateSize(t *testing.T) {
 	meta := ledgerMetaV1(t, testTxHash(1), xdr.TransactionMeta{V: 2, V2: &xdr.TransactionMetaV2{}})
 	meta.V1.TotalByteSizeOfLiveSorobanState = xdr.Uint64(4096)
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertLiveSorobanStateSize(tb, meta, 4000, 4100) {
 		t.Fatalf("expected the size to be within bounds:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if !focus.AssertLiveSorobanStateSize(tb, meta, 4096, 4096) {
 		t.Fatalf("expected an exact bound to pass:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertLiveSorobanStateSize(tb, meta, 0, 1000) {
 		t.Fatal("expected an out-of-range size to fail")
 	}
@@ -189,7 +189,7 @@ func TestAssertLiveSorobanStateSize(t *testing.T) {
 		t.Errorf("failure does not name the actual size:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertLiveSorobanStateSize(tb, meta, 10, 5) {
 		t.Fatal("expected reversed bounds to fail")
 	}
@@ -202,7 +202,7 @@ func TestAssertLiveSorobanStateSizeRejectsV0(t *testing.T) {
 	t.Parallel()
 
 	meta := buildLedgerCloseMeta(t, 0, 23, 1_700_000_000)
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertLiveSorobanStateSize(tb, meta, 0, 100) {
 		t.Fatal("expected a V0 ledger to fail")
 	}
@@ -229,15 +229,15 @@ func TestAssertTransactionInLedgerAndMetaLookup(t *testing.T) {
 			t.Parallel()
 
 			// A hash may be a hex string, an xdr.Hash or raw bytes.
-			tb := faketb.New()
+			tb := focustest.New()
 			if !focus.AssertTransactionInLedger(tb, tc.meta, hashHex(hash)) {
 				t.Fatalf("hex hash did not match:\n%s", tb.Output())
 			}
-			tb = faketb.New()
+			tb = focustest.New()
 			if !focus.AssertTransactionInLedger(tb, tc.meta, hash) {
 				t.Fatalf("xdr hash did not match:\n%s", tb.Output())
 			}
-			tb = faketb.New()
+			tb = focustest.New()
 			if !focus.AssertTransactionInLedger(tb, tc.meta, hash[:]) {
 				t.Fatalf("raw hash bytes did not match:\n%s", tb.Output())
 			}
@@ -262,7 +262,7 @@ func TestAssertTransactionInLedgerRejectsAMissingTransaction(t *testing.T) {
 
 	meta := ledgerMetaV1(t, testTxHash(1), xdr.TransactionMeta{V: 2, V2: &xdr.TransactionMetaV2{}})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertTransactionInLedger(tb, meta, testTxHash(2)) {
 		t.Fatal("expected a missing transaction to fail")
 	}
@@ -293,13 +293,13 @@ func TestAssertUpgradeApplied(t *testing.T) {
 		xdr.LedgerUpgradeTypeLedgerUpgradeVersion,
 		xdr.LedgerUpgrade{Type: xdr.LedgerUpgradeTypeLedgerUpgradeVersion},
 	} {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertUpgradeApplied(tb, meta, want) {
 			t.Errorf("upgrade %v was not matched:\n%s", want, tb.Output())
 		}
 	}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if focus.AssertUpgradeApplied(tb, meta, "base_fee") {
 		t.Fatal("expected a missing upgrade to fail")
 	}
@@ -307,7 +307,7 @@ func TestAssertUpgradeApplied(t *testing.T) {
 		t.Errorf("failure does not list the upgrade that was applied:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertUpgradeApplied(tb, meta, "not-a-real-upgrade") {
 		t.Fatal("expected an unknown upgrade name to fail")
 	}
@@ -332,7 +332,7 @@ func TestLedgerCloseMetaAssertionsAcceptEveryValueForm(t *testing.T) {
 	}
 
 	for _, value := range []focus.Value{encoded, raw, meta, &meta, decoded} {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertLiveSorobanStateSize(tb, value, 10, 10) {
 			t.Errorf("%T was not accepted:\n%s", value, tb.Output())
 		}
@@ -351,7 +351,7 @@ func TestAssertUpgradeAppliedOnV0(t *testing.T) {
 		},
 	}}
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertUpgradeApplied(tb, meta, "protocol") {
 		t.Fatalf("a V0 ledger's upgrades were not read:\n%s", tb.Output())
 	}

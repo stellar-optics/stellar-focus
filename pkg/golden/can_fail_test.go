@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -25,18 +25,18 @@ func TestGoldenAssertionsCanFail(t *testing.T) {
 
 	cases := []struct {
 		name string
-		fn   func(tb *faketb.TB) bool
+		fn   func(tb *focustest.TB) bool
 	}{
-		{"Assert missing fixture", func(tb *faketb.TB) bool {
+		{"Assert missing fixture", func(tb *focustest.TB) bool {
 			return golden.New(tb, golden.WithDir(dir)).Assert("absent", env)
 		}},
-		{"Assert mismatched fixture", func(tb *faketb.TB) bool {
+		{"Assert mismatched fixture", func(tb *focustest.TB) bool {
 			return golden.New(tb, golden.WithDir(dir)).Assert("stored", buildEnvelope(t, 200))
 		}},
-		{"Require missing fixture", func(tb *faketb.TB) bool {
+		{"Require missing fixture", func(tb *focustest.TB) bool {
 			return golden.New(tb, golden.WithDir(dir)).Require("absent", env)
 		}},
-		{"AssertAll with mismatch", func(tb *faketb.TB) bool {
+		{"AssertAll with mismatch", func(tb *focustest.TB) bool {
 			return golden.New(tb, golden.WithDir(dir)).AssertAll([]golden.Case{{
 				Name: "stored", Value: buildEnvelope(t, 200),
 			}})
@@ -44,7 +44,7 @@ func TestGoldenAssertionsCanFail(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tb := faketb.New()
+			tb := focustest.New()
 			if tc.fn(tb) {
 				t.Fatalf("%s returned true", tc.name)
 			}

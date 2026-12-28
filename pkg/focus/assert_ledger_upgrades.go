@@ -116,7 +116,7 @@ func (u Upgrade) describe() string {
 //
 // Use AssertLedgerUpgradesUnordered when the test does not care about the
 // order the upgrades were applied in, only that each one was.
-func AssertLedgerUpgrades(t TB, meta xdr.LedgerCloseMeta, want ...Upgrade) bool {
+func AssertLedgerUpgrades(t TB, meta Value, want ...Upgrade) bool {
 	t.Helper()
 	const assertion = "AssertLedgerUpgrades"
 	return checkLedgerUpgrades(t, assertion, meta, want, false)
@@ -128,14 +128,19 @@ func AssertLedgerUpgrades(t TB, meta xdr.LedgerCloseMeta, want ...Upgrade) bool 
 // A ledger with two upgrades of different kinds applies them in a fixed
 // protocol order, not the order a test happens to list them in; this
 // assertion lets a test name them in whichever order is convenient.
-func AssertLedgerUpgradesUnordered(t TB, meta xdr.LedgerCloseMeta, want ...Upgrade) bool {
+func AssertLedgerUpgradesUnordered(t TB, meta Value, want ...Upgrade) bool {
 	t.Helper()
 	const assertion = "AssertLedgerUpgradesUnordered"
 	return checkLedgerUpgrades(t, assertion, meta, want, true)
 }
 
-func checkLedgerUpgrades(t TB, assertion string, meta xdr.LedgerCloseMeta, want []Upgrade, unordered bool) bool {
+func checkLedgerUpgrades(t TB, assertion string, metaVal Value, want []Upgrade, unordered bool) bool {
 	t.Helper()
+
+	meta, ok := ledgerCloseMetaFrom(t, assertion, metaVal)
+	if !ok {
+		return false
+	}
 
 	var applied []xdr.UpgradeEntryMeta
 	if !guard(t, assertion, func() { applied = meta.UpgradesProcessing() }) {
@@ -305,14 +310,14 @@ func contractAddressString(id xdr.ContractId) string {
 // AssertLedgerUpgradeVersion checks that meta's ledger applied a protocol
 // version upgrade to wantVersion, among whatever other upgrades it may have
 // applied.
-func AssertLedgerUpgradeVersion(t TB, meta xdr.LedgerCloseMeta, wantVersion uint32) bool {
+func AssertLedgerUpgradeVersion(t TB, meta Value, wantVersion uint32) bool {
 	t.Helper()
 	return assertOneLedgerUpgrade(t, "AssertLedgerUpgradeVersion", meta, UpgradeVersion(wantVersion))
 }
 
 // AssertLedgerUpgradeBaseFee checks that meta's ledger applied a base-fee
 // upgrade to wantBaseFee, among whatever other upgrades it may have applied.
-func AssertLedgerUpgradeBaseFee(t TB, meta xdr.LedgerCloseMeta, wantBaseFee uint32) bool {
+func AssertLedgerUpgradeBaseFee(t TB, meta Value, wantBaseFee uint32) bool {
 	t.Helper()
 	return assertOneLedgerUpgrade(t, "AssertLedgerUpgradeBaseFee", meta, UpgradeBaseFee(wantBaseFee))
 }
@@ -320,7 +325,7 @@ func AssertLedgerUpgradeBaseFee(t TB, meta xdr.LedgerCloseMeta, wantBaseFee uint
 // AssertLedgerUpgradeBaseReserve checks that meta's ledger applied a
 // base-reserve upgrade to wantBaseReserve, among whatever other upgrades it
 // may have applied.
-func AssertLedgerUpgradeBaseReserve(t TB, meta xdr.LedgerCloseMeta, wantBaseReserve uint32) bool {
+func AssertLedgerUpgradeBaseReserve(t TB, meta Value, wantBaseReserve uint32) bool {
 	t.Helper()
 	return assertOneLedgerUpgrade(t, "AssertLedgerUpgradeBaseReserve", meta, UpgradeBaseReserve(wantBaseReserve))
 }
@@ -328,7 +333,7 @@ func AssertLedgerUpgradeBaseReserve(t TB, meta xdr.LedgerCloseMeta, wantBaseRese
 // AssertLedgerUpgradeConfig checks that meta's ledger applied a config-setting
 // upgrade identified by wantKey, among whatever other upgrades it may have
 // applied.
-func AssertLedgerUpgradeConfig(t TB, meta xdr.LedgerCloseMeta, wantKey xdr.ConfigUpgradeSetKey) bool {
+func AssertLedgerUpgradeConfig(t TB, meta Value, wantKey xdr.ConfigUpgradeSetKey) bool {
 	t.Helper()
 	return assertOneLedgerUpgrade(t, "AssertLedgerUpgradeConfig", meta, UpgradeConfig(wantKey))
 }
@@ -336,8 +341,13 @@ func AssertLedgerUpgradeConfig(t TB, meta xdr.LedgerCloseMeta, wantKey xdr.Confi
 // assertOneLedgerUpgrade is the shared implementation behind the per-type
 // upgrade assertions: it checks that one of meta's applied upgrades matches
 // want, without requiring it to be the only one.
-func assertOneLedgerUpgrade(t TB, assertion string, meta xdr.LedgerCloseMeta, want Upgrade) bool {
+func assertOneLedgerUpgrade(t TB, assertion string, metaVal Value, want Upgrade) bool {
 	t.Helper()
+
+	meta, ok := ledgerCloseMetaFrom(t, assertion, metaVal)
+	if !ok {
+		return false
+	}
 
 	var applied []xdr.UpgradeEntryMeta
 	if !guard(t, assertion, func() { applied = meta.UpgradesProcessing() }) {

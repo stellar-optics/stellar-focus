@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 	"github.com/stellar-optics/stellar-focus/pkg/golden"
 )
 
@@ -31,14 +31,14 @@ func TestUpdateRunSelectsMatchingFixture(t *testing.T) {
 
 	dir := t.TempDir()
 	env := buildEnvelope(t, 100)
-	tb := faketb.New()
+	tb := focustest.New()
 	g := golden.New(tb, golden.WithDir(dir))
 	if !g.AssertAll([]golden.Case{{Name: "first", Value: env}, {Name: "second", Value: buildEnvelope(t, 200)}}) {
 		t.Fatalf("initial record failed: %s", tb.Output())
 	}
 
 	setFlags("true", "^first$")
-	tb = faketb.New()
+	tb = focustest.New()
 	g = golden.New(tb, golden.WithDir(dir))
 	if !g.AssertAll([]golden.Case{{Name: "first", Value: env}}) {
 		t.Fatalf("matching rewrite failed: %s", tb.Output())
@@ -48,7 +48,7 @@ func TestUpdateRunSelectsMatchingFixture(t *testing.T) {
 	}
 
 	// A non-matching fixture still fails, and hints at the specific command.
-	tb = faketb.New()
+	tb = focustest.New()
 	g = golden.New(tb, golden.WithDir(dir))
 	if g.AssertAll([]golden.Case{{Name: "second", Value: buildEnvelope(t, 300)}}) {
 		t.Fatal("non-matching case unexpectedly succeeded")

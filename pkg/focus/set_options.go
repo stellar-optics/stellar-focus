@@ -59,7 +59,7 @@ type SetOptionsWant struct {
 // The failure message lists every field that differs, not only the first one,
 // so a test correcting several fields at once does not have to re-run the
 // assertion field by field.
-func AssertSetOptions(t TestingT, opOrEntry any, want SetOptionsWant, opts ...Option) bool {
+func AssertSetOptions(t TB, opOrEntry Value, want SetOptionsWant, opts ...Option) bool {
 	t.Helper()
 	cfg := newConfig(opts...)
 	assertion := cfg.assertionName("AssertSetOptions")
@@ -86,7 +86,7 @@ type setOptionsSnapshot struct {
 	signers       []accountSigner
 }
 
-func checkSetOptions(t TB, assertion string, opOrEntry any, want SetOptionsWant) bool {
+func checkSetOptions(t TB, assertion string, opOrEntry Value, want SetOptionsWant) bool {
 	t.Helper()
 	if opOrEntry == nil {
 		t.Errorf("%s: opOrEntry is nil", assertion)

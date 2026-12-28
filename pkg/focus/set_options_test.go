@@ -6,8 +6,8 @@ import (
 
 	"github.com/stellar/go-stellar-sdk/xdr"
 
-	"github.com/stellar-optics/stellar-focus/internal/faketb"
 	"github.com/stellar-optics/stellar-focus/pkg/focus"
+	"github.com/stellar-optics/stellar-focus/pkg/focustest"
 )
 
 func u32(v uint32) *uint32  { return &v }
@@ -46,7 +46,7 @@ func TestAssertSetOptions_Operation(t *testing.T) {
 	t.Run("matches only the fields named", func(t *testing.T) {
 		t.Parallel()
 		op := setOptionsOpValue(strp("example.com"), u32(1), nil, nil, nil, nil)
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSetOptions(tb, op, focus.SetOptionsWant{HomeDomain: strp("example.com")}) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
 		}
@@ -55,7 +55,7 @@ func TestAssertSetOptions_Operation(t *testing.T) {
 	t.Run("unset want fields are not checked", func(t *testing.T) {
 		t.Parallel()
 		op := setOptionsOpValue(strp("example.com"), nil, nil, nil, nil, nil)
-		tb := faketb.New()
+		tb := focustest.New()
 		// want carries no fields at all: nothing to check, so it passes
 		// regardless of what the operation set.
 		if !focus.AssertSetOptions(tb, op, focus.SetOptionsWant{}) {
@@ -66,7 +66,7 @@ func TestAssertSetOptions_Operation(t *testing.T) {
 	t.Run("home domain mismatch", func(t *testing.T) {
 		t.Parallel()
 		op := setOptionsOpValue(strp("example.com"), nil, nil, nil, nil, nil)
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSetOptions(tb, op, focus.SetOptionsWant{HomeDomain: strp("other.com")}) {
 			t.Fatal("assertion passed with a different home domain")
 		}
@@ -78,7 +78,7 @@ func TestAssertSetOptions_Operation(t *testing.T) {
 	t.Run("home domain unset in the operation", func(t *testing.T) {
 		t.Parallel()
 		op := setOptionsOpValue(nil, nil, nil, nil, nil, nil)
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSetOptions(tb, op, focus.SetOptionsWant{HomeDomain: strp("example.com")}) {
 			t.Fatal("assertion passed when home domain was never set")
 		}
@@ -90,7 +90,7 @@ func TestAssertSetOptions_Operation(t *testing.T) {
 	t.Run("thresholds", func(t *testing.T) {
 		t.Parallel()
 		op := setOptionsOpValue(nil, u32(2), u32(3), u32(4), u32(5), nil)
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSetOptions(tb, op, focus.SetOptionsWant{
 			MasterWeight:  u32(2),
 			LowThreshold:  u32(3),
@@ -104,7 +104,7 @@ func TestAssertSetOptions_Operation(t *testing.T) {
 	t.Run("multiple field mismatches are all reported", func(t *testing.T) {
 		t.Parallel()
 		op := setOptionsOpValue(strp("example.com"), u32(2), nil, nil, nil, nil)
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSetOptions(tb, op, focus.SetOptionsWant{
 			HomeDomain:   strp("other.com"),
 			MasterWeight: u32(9),
@@ -125,7 +125,7 @@ func TestAssertSetOptions_Operation(t *testing.T) {
 		t.Parallel()
 		signer := signerValue(t, testDest, 3)
 		op := setOptionsOpValue(nil, nil, nil, nil, nil, &signer)
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSetOptions(tb, op, focus.SetOptionsWant{
 			Signers: map[string]uint32{testDest: 3},
 		}) {
@@ -137,7 +137,7 @@ func TestAssertSetOptions_Operation(t *testing.T) {
 		t.Parallel()
 		signer := signerValue(t, testDest, 0)
 		op := setOptionsOpValue(nil, nil, nil, nil, nil, &signer)
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSetOptions(tb, op, focus.SetOptionsWant{
 			Signers: map[string]uint32{testDest: 0},
 		}) {
@@ -149,7 +149,7 @@ func TestAssertSetOptions_Operation(t *testing.T) {
 		t.Parallel()
 		signer := signerValue(t, testDest, 3)
 		op := setOptionsOpValue(nil, nil, nil, nil, nil, &signer)
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSetOptions(tb, op, focus.SetOptionsWant{
 			Signers: map[string]uint32{testDest: 5},
 		}) {
@@ -164,7 +164,7 @@ func TestAssertSetOptions_Operation(t *testing.T) {
 		t.Parallel()
 		signer := signerValue(t, testIssuer, 7)
 		op := setOptionsOpValue(nil, nil, nil, nil, nil, &signer)
-		tb := faketb.New()
+		tb := focustest.New()
 		// want names a signer other than the one the operation carries, but
 		// Signers in want only contains that other signer, so testIssuer's
 		// signer is never checked.
@@ -175,7 +175,7 @@ func TestAssertSetOptions_Operation(t *testing.T) {
 
 	t.Run("rejects a non-SetOptions operation", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSetOptions(tb, xdr.Operation{
 			Body: xdr.OperationBody{Type: xdr.OperationTypePayment},
 		}, focus.SetOptionsWant{HomeDomain: strp("example.com")}) {
@@ -197,7 +197,7 @@ func TestAssertSetOptions_AccountEntry(t *testing.T) {
 
 	t.Run("matches every field at once", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSetOptions(tb, *account, focus.SetOptionsWant{
 			HomeDomain:    strp("example.com"),
 			MasterWeight:  u32(1),
@@ -212,7 +212,7 @@ func TestAssertSetOptions_AccountEntry(t *testing.T) {
 
 	t.Run("via a ledger entry", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		le := xdr.LedgerEntry{Data: xdr.LedgerEntryData{Type: xdr.LedgerEntryTypeAccount, Account: account}}
 		if !focus.AssertSetOptions(tb, le, focus.SetOptionsWant{HomeDomain: strp("example.com")}) {
 			t.Errorf("assertion failed unexpectedly:\n%s", tb.Output())
@@ -223,7 +223,7 @@ func TestAssertSetOptions_AccountEntry(t *testing.T) {
 		t.Parallel()
 		le := xdr.LedgerEntry{Data: xdr.LedgerEntryData{Type: xdr.LedgerEntryTypeAccount, Account: account}}
 		meta := metaV2(t, []xdr.LedgerEntryChange{updatedChange(le)})
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertSetOptions(tb, meta, focus.SetOptionsWant{
 			MasterWeight: u32(1),
 			Signers:      map[string]uint32{testDest: 5},
@@ -234,7 +234,7 @@ func TestAssertSetOptions_AccountEntry(t *testing.T) {
 
 	t.Run("rejects a non-account ledger entry", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertSetOptions(tb, trustlineEntryValue(t, 10, 100), focus.SetOptionsWant{HomeDomain: strp("x")}) {
 			t.Fatal("assertion passed for a trustline entry")
 		}

@@ -330,7 +330,8 @@ func describeScError(e xdr.ScError) string {
 func AssertContractPanicReason(t TB, resultOrMeta Value, wantReason any, opts ...Option) bool {
 	t.Helper()
 	const assertion = "AssertContractPanicReason"
-	_ = newConfig(opts...)
+	cfg := newConfig(opts...)
+	name := cfg.assertionName(assertion)
 
 	events, rawMeta, ok := extractTrapEvents(t, resultOrMeta)
 	if !ok {
@@ -343,7 +344,7 @@ func AssertContractPanicReason(t TB, resultOrMeta Value, wantReason any, opts ..
 	}
 
 	t.Errorf("%s: contract trapped with different reason: want %s, got %s\n\n%s",
-		assertion, wantDesc, actualDesc,
+		name, wantDesc, actualDesc,
 		indent(describeDiagnosticMiss(events, wantDesc)))
 	return false
 }

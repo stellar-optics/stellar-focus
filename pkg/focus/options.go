@@ -57,6 +57,9 @@ type config struct {
 	// TransactionResultMeta input. Nil means the default, which is to include
 	// them.
 	includeFees *bool
+	// trustlineExpectation records whether the caller expects a trustline to
+	// have been removed or kept. nil means no expectation was set.
+	trustlineExpectation *bool
 }
 
 // feesIncluded reports whether fee-phase changes should be read from a meta.
@@ -85,6 +88,24 @@ func ExcludeFees() Option {
 	return func(c *config) {
 		include := false
 		c.includeFees = &include
+	}
+}
+
+// ExpectTrustlineRemoved makes AssertClawbackRevocation fail when the trustline
+// was not removed from the ledger.
+func ExpectTrustlineRemoved() Option {
+	return func(c *config) {
+		removed := true
+		c.trustlineExpectation = &removed
+	}
+}
+
+// ExpectTrustlineKept makes AssertClawbackRevocation fail when the trustline was
+// removed from the ledger.
+func ExpectTrustlineKept() Option {
+	return func(c *config) {
+		removed := false
+		c.trustlineExpectation = &removed
 	}
 }
 

@@ -163,7 +163,7 @@ func TestAssertEventsEqualV4(t *testing.T) {
 		},
 	})
 
-	tb := faketb.New()
+	tb := focustest.New()
 	want := []focus.Event{
 		{Topics: []any{"init"}, Data: scU32(1)},
 		{Topics: []any{"deposit"}, Data: scU32(2)},
@@ -1301,7 +1301,7 @@ func TestOperationEventAssertions(t *testing.T) {
 
 	t.Run("an event matches the operation that emitted it", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertOperationEventEmitted(tb, v4, 2, refund) {
 			t.Fatalf("refund not found in operation 2: %s", tb.Output())
 		}
@@ -1316,7 +1316,7 @@ func TestOperationEventAssertions(t *testing.T) {
 
 	t.Run("the wrong operation fails and names positions", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertOperationEventEmitted(tb, v4, 0, refund) {
 			t.Fatal("the refund matched the deposit operation")
 		}
@@ -1333,7 +1333,7 @@ func TestOperationEventAssertions(t *testing.T) {
 
 	t.Run("a wrong count names the operation", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertOperationEventCount(tb, v4, 0, 2) {
 			t.Fatal("the count passed")
 		}
@@ -1355,11 +1355,11 @@ func TestOperationEventAssertions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			for name, check := range map[string]func(*faketb.TB) bool{
-				"emitted": func(tb *faketb.TB) bool { return focus.AssertOperationEventEmitted(tb, tc.meta, tc.op, refund) },
-				"count":   func(tb *faketb.TB) bool { return focus.AssertOperationEventCount(tb, tc.meta, tc.op, 0) },
+			for name, check := range map[string]func(*focustest.TB) bool{
+				"emitted": func(tb *focustest.TB) bool { return focus.AssertOperationEventEmitted(tb, tc.meta, tc.op, refund) },
+				"count":   func(tb *focustest.TB) bool { return focus.AssertOperationEventCount(tb, tc.meta, tc.op, 0) },
 			} {
-				tb := faketb.New()
+				tb := focustest.New()
 				if check(tb) {
 					t.Fatalf("%s: out-of-range operation passed", name)
 				}
@@ -1372,7 +1372,7 @@ func TestOperationEventAssertions(t *testing.T) {
 
 	t.Run("V3 events belong to operation 0", func(t *testing.T) {
 		t.Parallel()
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertOperationEventEmitted(tb, v3, 0, refund) {
 			t.Fatalf("V3 event not in operation 0: %s", tb.Output())
 		}
@@ -1384,7 +1384,7 @@ func TestOperationEventAssertions(t *testing.T) {
 
 	t.Run("Events reports each V4 event's operation", func(t *testing.T) {
 		t.Parallel()
-		events := focus.Events(faketb.New(), v4)
+		events := focus.Events(focustest.New(), v4)
 		if len(events) != 2 || *events[0].OperationIndex != 0 || *events[1].OperationIndex != 2 {
 			t.Fatalf("Events(V4) operations are wrong: %+v", events)
 		}
@@ -1397,7 +1397,7 @@ func TestAssertEventsEqualNamesOperationPositions(t *testing.T) {
 	v4 := depositRefundMeta(t)
 	op0, op2 := 0, 2
 
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertEventsEqual(tb, v4, []focus.Event{
 		{Topics: []any{"deposit"}, OperationIndex: &op0},
 		{Topics: []any{"refund"}, OperationIndex: &op2},
@@ -1405,7 +1405,7 @@ func TestAssertEventsEqualNamesOperationPositions(t *testing.T) {
 		t.Fatalf("matching per-operation events failed: %s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertEventsEqual(tb, v4, []focus.Event{
 		{Topics: []any{"deposit"}},
 		{Topics: []any{"withdraw"}},
@@ -1419,7 +1419,7 @@ func TestAssertEventsEqualNamesOperationPositions(t *testing.T) {
 		}
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertEventsEqual(tb, v4, []focus.Event{
 		{Topics: []any{"deposit"}},
 		{Topics: []any{"refund"}, OperationIndex: &op0},
@@ -1460,12 +1460,12 @@ func TestAssertEventsContainInOrder(t *testing.T) {
 		"payloads are matched":           {{Topics: []any{"transfer"}, Data: scU32(5)}, {Topics: []any{"burn"}}},
 	}
 	for name, want := range passing {
-		tb := faketb.New()
+		tb := focustest.New()
 		if !focus.AssertEventsContainInOrder(tb, meta, want) {
 			t.Errorf("%s: failed:\n%s", name, tb.Output())
 		}
 	}
-	tb := faketb.New()
+	tb := focustest.New()
 	if !focus.AssertEventsContainInOrder(tb, meta,
 		[]focus.Event{{Topics: []any{"approve"}, Data: scU32(99)}, {Topics: []any{"burn"}}},
 		focus.IgnoreEventData()) {
@@ -1496,7 +1496,7 @@ func TestAssertEventsContainInOrder(t *testing.T) {
 		}},
 	}
 	for _, tc := range failing {
-		tb := faketb.New()
+		tb := focustest.New()
 		if focus.AssertEventsContainInOrder(tb, meta, tc.want) {
 			t.Errorf("%s: passed", tc.name)
 			continue
@@ -1511,13 +1511,13 @@ func TestAssertEventsContainInOrder(t *testing.T) {
 		}
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	if focus.AssertEventsContainInOrder(tb, buildSorobanMeta(t), wanted("approve")) ||
 		!strings.Contains(tb.Output(), "the transaction emitted no contract events") {
 		t.Errorf("an empty meta was not described:\n%s", tb.Output())
 	}
 
-	tb = faketb.New()
+	tb = focustest.New()
 	require.EventsContainInOrder(tb, meta, wanted("burn", "approve"))
 	if tb.FatalCount() == 0 || tb.ErrorCount() != 0 {
 		t.Errorf("the require mirror did not stop the test:\n%s", tb.Output())

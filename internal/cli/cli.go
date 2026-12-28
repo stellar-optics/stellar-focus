@@ -163,6 +163,7 @@ precedence.`,
 		newDoctorCmd(cfg, stdout),
 		newStatsCmd(stdout),
 		newCacheCmd(cfg, stdout),
+		newInitCmd(stdout),
 		newGenCmd(cfg, stdout),
 		newMutateCmd(stdout),
 		newBundleCmd(cfg, stdout, stderr),
@@ -530,21 +531,11 @@ interesting part; the command then exits non-zero so a pipeline notices.`,
 				filter.ContractIDs = []string{evContract}
 			}
 			if evTopic != "" {
-				parts := strings.Split(evTopic, ",")
-				seg := make([]protocol.SegmentFilter, 0, len(parts))
-				for _, p := range parts {
-					p = strings.TrimSpace(p)
-					switch p {
-					case "*", "":
-						w := "*"
-						seg = append(seg, protocol.SegmentFilter{Wildcard: &w})
-					default:
-						sym := xdr.ScSymbol(p)
-						val := xdr.ScVal{Type: xdr.ScValTypeScvSymbol, Sym: &sym}
-						seg = append(seg, protocol.SegmentFilter{ScVal: &val})
-					}
+				topic, err := parseTopicFilter(evTopic)
+				if err != nil {
+					return usageErrorf("--topic: %v", err)
 				}
-				filter.Topics = []protocol.TopicFilter{seg}
+				filter.Topics = []protocol.TopicFilter{topic}
 			}
 			events, err := es.Events(cmd.Context(), filter, evFrom, evTo)
 			if err != nil {
@@ -612,11 +603,6 @@ talking about.`,
 
 	txCmd.Flags().Uint32Var(&ledger, "ledger", 0,
 		"ledger the transaction closed in; needed to find it in a history archive")
-
-	simCmd.Flags().StringVar(&authMode, "auth-mode", "",
-		"authMode to send with the simulation: enforce, record, or record_allow_nonroot")
-	simCmd.Flags().Uint64Var(&instructionLeeway, "instruction-leeway", 0,
-		"resourceConfig.instructionLeeway to send with the simulation")
 
 	cfg.bindCaptureFlags(cmd)
 	cfg.bindFilterFlags(txCmd)
