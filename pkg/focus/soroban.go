@@ -1376,12 +1376,12 @@ func sorobanMeta(t TB, assertion string, meta Value) (*xdr.SorobanTransactionMet
 
 	var soroban *xdr.SorobanTransactionMeta
 	if !guard(t, assertion, func() {
-		switch {
-		case m.V == 3:
+		switch m.V {
+		case 3:
 			if v3, has := m.GetV3(); has {
 				soroban = v3.SorobanMeta
 			}
-		case m.V == 4:
+		case 4:
 			if v4, has := m.GetV4(); has && v4.SorobanMeta != nil {
 				soroban = &xdr.SorobanTransactionMeta{
 					Ext:         v4.SorobanMeta.Ext,
